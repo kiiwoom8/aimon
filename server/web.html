@@ -70,7 +70,7 @@ window.AIMON_FIRST = (function () {
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --e1:0 0 0 0 transparent; --e2:0 8px 24px -6px rgba(0,0,0,.55), 0 0 0 1px var(--line); --e3:0 20px 56px -12px rgba(0,0,0,.7), 0 0 0 1px var(--line); --shadow:var(--e1);
+      --e1:0 0 0 0 transparent; --e2:0 8px 24px -6px rgba(0,0,0,.55), 0 0 0 1px var(--line-strong); --e3:0 20px 56px -12px rgba(0,0,0,.7), 0 0 0 1px var(--line-strong); --shadow:var(--e1);
       /* aimon-colors:dark:begin */
       --bg:#10191b; --surface:#172326; --surface-2:#1d2c2f; --surface-3:#26383b; --ink:#e8f1f1; --ink-2:#b7c9cb; --ink-3:#91a5a8;
       --line:#2b3b3e; --line-strong:#455a5e; --acc:#75c8be; --acc-ink:#102527; --acc-soft:#203d3b;
@@ -145,6 +145,7 @@ window.AIMON_FIRST = (function () {
   /* narrow screen or large font: buttons that do not fit drop to the next line instead of leaving the card */
   .chip { display:inline-flex; align-items:center; gap:var(--sp-1); height:24px; padding:0 9px; border-radius:var(--r-xs); background:var(--surface-2);
     color:var(--ink-2); font-size:var(--fs-cap); font-weight:650; white-space:nowrap; }
+  button.chip { border-radius:var(--r-sm); } /* a chip you press is sm; a static badge stays xs (DESIGN.md) */
   .chip.acc { background:var(--acc-soft); color:var(--acc); }
   .chip .ms { font-size:var(--fs-body); }
   .row { display:flex; align-items:center; gap:10px; min-width:0; }

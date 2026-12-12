@@ -11,8 +11,8 @@
      web/aimon-ops.py writes on the VM ({"checked": unix s, "backup": {"last": unix s, "ok": true}}). tools/build_web.py fills the API address
      in below. -->
 <style>
-  :root { /*@aimon-scales*/ color-scheme: light dark; --bg: #f4f5f7; --surface: #fff; --ink: #15171a; --ink-2: #6a7078; --ok: #1a8f4c; --bad: #d33b3b; --ink-3: #8a9099; --line: #e2e5ea; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0b0c0f; --surface: #15171b; --ink: #eef0f3; --ink-2: #9aa1ab; --ok: #3ccf7a; --bad: #ff6b6b; --ink-3: #7d8590; --line: #262a30; } }
+  :root { /*@aimon-scales*/ /*@aimon-roles*/ color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { /*@aimon-roles-dark*/ } }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
   main { max-width: 560px; margin: 0 auto; padding: var(--sp-7) var(--sp-4) 48px; }

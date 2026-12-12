@@ -67,10 +67,34 @@ def scales() -> str:
     return "\n".join(l.strip() for l in m.group(1).splitlines())
 
 
+ROLE_NAMES = "bg surface surface-2 surface-3 ink ink-2 ink-3 line line-strong acc acc-ink acc-soft ok warn bad gold".split()
+
+
+def roles(mode: str) -> dict:
+    """The colour roles of web.html's `aimon-colors:<mode>` block (written by tools/design_tokens.py): {name: value}"""
+    m = re.search(r"/\* aimon-colors:%s:begin \*/\n(.*?)[ \t]*/\* aimon-colors:%s:end \*/" % (mode, mode),
+                  (ROOT / "server" / "web.html").read_text(encoding="utf-8"), re.S)
+    if not m:
+        sys.exit("server/web.html: no aimon-colors:%s block" % mode)
+    found = dict(re.findall(r"--([\w-]+):([^;]+);", m.group(1)))
+    missing = [r for r in ROLE_NAMES if r not in found]
+    if missing:
+        sys.exit("server/web.html: aimon-colors:%s lacks %s" % (mode, " ".join(missing)))
+    return {r: found[r] for r in ROLE_NAMES}
+
+
 def with_scales(text: str, name: str) -> str:
-    if text.count(SCALES_MARK) != 1:
-        sys.exit("%s: expected one %s" % (name, SCALES_MARK))
-    return text.replace(SCALES_MARK, "\n" + scales() + "\n")
+    """The standalone pages take the scales (`/*@aimon-scales*/`) and the colour roles (`/*@aimon-roles*/` in :root,
+    `/*@aimon-roles-dark*/` in the dark rule, `@BG_LIGHT@` / `@BG_DARK@` for a theme-color meta) from web.html, so one
+    set of values (tools/design_tokens.py) moves every page."""
+    marks = (SCALES_MARK, "/*@aimon-roles*/", "/*@aimon-roles-dark*/")
+    for mark in marks:
+        if text.count(mark) != 1:
+            sys.exit("%s: expected one %s" % (name, mark))
+    light, dark = roles("light"), roles("dark")
+    decl = lambda r: "".join("--%s:%s;" % (k, v) for k, v in r.items())
+    text = text.replace(SCALES_MARK, "\n" + scales() + "\n").replace("/*@aimon-roles*/", decl(light)).replace("/*@aimon-roles-dark*/", decl(dark))
+    return text.replace("@BG_LIGHT@", light["bg"]).replace("@BG_DARK@", dark["bg"])
 
 
 def check_studio() -> None:
@@ -226,12 +250,12 @@ def build(out: pathlib.Path) -> pathlib.Path:
     head = ('<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
             '<title>아이몬</title>\n'
-            '<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">\n'
-            '<meta name="theme-color" content="#0b0c0f" media="(prefers-color-scheme: dark)">\n'
+            '<meta name="theme-color" content="%s" media="(prefers-color-scheme: light)">\n'
+            '<meta name="theme-color" content="%s" media="(prefers-color-scheme: dark)">\n'
             '<link rel="icon" href="/favicon.png" type="image/png">\n'
             '<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n'
             '<link rel="manifest" href="/manifest.webmanifest">\n'
-            '<script>window.AIMON_API = %s; window.AIMON_PICS = %s;</script>' % (_js(api), _json(pics)))
+            '<script>window.AIMON_API = %s; window.AIMON_PICS = %s;</script>' % (roles("light")["bg"], roles("dark")["bg"], _js(api), _json(pics)))
     page = fill(page, '<meta charset="utf-8">', head)
     if "<?" in page:
         sys.exit("server/web.html: an Apps Script template tag is left: %s" % page[page.index("<?"):][:60])

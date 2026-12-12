@@ -15,6 +15,8 @@ only). Then, with no --print, it rewrites between the markers
 
   server/web.html   /* aimon-colors:light:begin */ ... :end */  in :root, and  aimon-colors:dark  in the dark :root
   studio/studio.html  the three  --acc-ink:/*aimon-ink:light|dark*/#rrggbb  values (studio keeps its own palette)
+  web/static/manifest.webmanifest  background_color = the light bg
+build_web.py copies web.html's role values into login, welcome, status and the privacy pages (/*@aimon-roles*/), so they move with it.
 
 web.html keeps its non-role colours (notes, Google button, on-fill) by hand. The phone and the PC are not edited here: 기주
 owns PetBubble.java and 지우 owns aimon_theme.h, so --print gives them the rows to paste (the numbers are the same ones).
@@ -158,6 +160,16 @@ def studio(tokens):
     return p, t, new
 
 
+def manifest(tokens):
+    """the installed web app's splash ground is the light bg (theme_color is the icon's teal and stays)"""
+    p = ROOT / "web" / "static" / "manifest.webmanifest"
+    t = p.read_text(encoding="utf-8")
+    new, n = re.subn(r'("background_color":\s*")#[0-9a-fA-F]{6}(")', lambda m: m.group(1) + css(tokens["light"]["bg"]) + m.group(2), t)
+    if n != 1:
+        fail("web/static/manifest.webmanifest: needs one background_color")
+    return p, t, new
+
+
 # ---------------------------------------------------------------- phone and PC rows
 def java(tokens):
     out = ["// ---- PetBubble.java (design_tokens.py): colours are 0xAARRGGBB ----",
@@ -259,7 +271,7 @@ def main():
         print(java(tokens) if a.show == "java" else c_rows(tokens))
         return
     bad = []
-    for p, old, new in (web(tokens), studio(tokens)):
+    for p, old, new in (web(tokens), studio(tokens), manifest(tokens)):
         if new == old:
             print(f"unchanged {p.relative_to(ROOT)}")
         elif a.check:

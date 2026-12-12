@@ -185,4 +185,6 @@ Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that updat
   colour block of `server/web.html` (`aimon-colors:light|dark` markers: roles, six accents, themes, `--accent-soft-a`) and `studio.html`'s
   `--acc-ink`; `--check` writes nothing and exits 1 when they differ. `--print java` and `--print c` print the rows for `PetBubble.java` and
   `aimon_theme.h` (their owners paste them). Without `themes` in the tokens, web.html keeps today's theme lines.
+  `build_web.py` copies the same roles from web.html into login, welcome, status and privacy (`/*@aimon-roles*/`, `/*@aimon-roles-dark*/`), the `theme-color` metas and the
+  manifest `background_color`; the Google sign-in button alone keeps Google's own colours.
 - Looks are judged by ChatGPT on the screenshots above. The agents measure contrast, overflow and alignment.
