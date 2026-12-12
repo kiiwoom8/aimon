@@ -120,6 +120,39 @@ def run():
                     check(True, "%s: tab %s renders" % (name, tab))
                 noscroll("form tabs")
 
+                # keyboard focus survives a redraw (part focus): a form tab link, a refresh after a new commit (with the scroll), a typed field
+                def active():
+                    return fr.evaluate("(() => { const e = document.activeElement; return e && e !== document.body ? e.tagName + ':' + (e.getAttribute('href') || e.id || e.getAttribute('aria-label') || '') : '' })()")
+
+                goto("#/form/dambi/damkong", ".tabs")
+                fr.focus(".tabs a[href$='/hubs']")
+                page.keyboard.press("Enter")
+                fr.wait_for_selector(".hubs figure", timeout=30000)
+                time.sleep(0.5)
+                check(active().endswith("/damkong/hubs"), "%s: focus stays on the tab link after it is pressed (%s)" % (name, active()))
+                goto("#/form/dambi/damkong", ".ct")
+                fr.evaluate("window.scrollTo(0, 500)")
+                fr.focus(".tabs a[href$='/clips']")
+                fr.evaluate("window.scrollTo(0, 500)")
+                y0 = fr.evaluate("scrollY")
+                fr.evaluate("reload(false)")
+                time.sleep(2.5)
+                check(active().endswith("/damkong/clips") and abs(fr.evaluate("scrollY") - y0) <= 2, "%s: a refresh keeps focus and scroll (%s, %s -> %s)" % (name, active(), y0, fr.evaluate("scrollY")))
+                goto("#/new", "#f-eyes")
+                fr.focus("#f-eyes")
+                page.keyboard.type("ab")
+                fr.evaluate("reload(false)")
+                time.sleep(2)
+                page.keyboard.type("cd")
+                check(fr.input_value("#f-eyes").endswith("abcd") and active() == "INPUT:f-eyes", "%s: typing continues across a refresh (%r)" % (name, fr.input_value("#f-eyes")))
+                fr.evaluate("document.querySelector('#col-pick').value = '#112233'")
+                fr.click("#col-add")
+                check(active() == "BUTTON:col-add", "%s: 색 추가 keeps focus (%s)" % (name, active()))
+                fr.focus(".col button")
+                page.keyboard.press("Enter")
+                check(active() != "", "%s: removing a colour leaves focus on a control (%s)" % (name, active()))
+                fr.evaluate("document.querySelector('#draft-reset') && document.querySelector('#draft-reset').click()")
+
                 # analyzer
                 # 전체 검사: every clip of the form, same checks as the clip page
                 clip_dir = REPO / "assets/species/dambi/art/dambi/clips"
@@ -186,6 +219,12 @@ def run():
                 page.keyboard.press("ArrowRight")
                 txt = fr.inner_text(".ctl .mu.sm")
                 check(txt.strip().startswith("2 /"), "%s: step right shows 2nd drawing (%r)" % (name, txt))
+                fr.focus("button:has-text('어니언')")
+                on0 = fr.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '어니언').classList.contains('on')")
+                page.keyboard.press("Space")
+                time.sleep(0.2)
+                on1 = fr.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '어니언').classList.contains('on')")
+                check(on0 != on1 and fr.evaluate("document.querySelector(\"button[title^='재생']\") !== null"), "%s: Space on a focused button presses it, the clip stays paused" % name)
                 check(fr.locator(".charts .ch").count() >= 9, name + ": metric charts incl. 반투명 / 색 이탈 / 발 번짐 (%d)" % fr.locator(".charts .ch").count())
                 check("반투명" in fr.inner_text(".charts") and "색 이탈" in fr.inner_text(".charts"), name + ": new chart titles")
                 check(fr.locator(".tl .f").count() == py_frames, name + ": timeline bars")

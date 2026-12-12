@@ -48,4 +48,9 @@ Embedded in z (`window.parent.__combo`) the page uses `__comboClaude`
     python -X utf8 studio/dev.py [--port 8765]   # serves the page + a GitHub API emulation over the local HEAD + a fake z bridge
     python -X utf8 studio/ui_test.py             # Playwright test (1280x800 and 360x780); prints PASS; screenshots in studio/out/
 
+Keyboard focus survives every redraw (`focusSig` / `focusRestore` / `keepFocus` / `lock` in `studio.html`): a new commit's refresh,
+the batch table's repaint, a select that changes the route, a busy button. The control is found again by `data-fk`, id, label, href
+or text and its place among the same; a refresh also keeps the scroll position. One tab stop per batch row (its link), Space and Enter
+on a focused button press that button (they do not play the clip), a form page's colour swatches are buttons.
+
 Keys: `/` search, space play, left/right step, `[` `]` speed, `o` onion, `m` mirror.

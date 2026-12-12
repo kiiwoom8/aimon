@@ -524,20 +524,64 @@ function lazyImg(path, attrs) {
   if (!f) { img.alt = "없음"; return img; }
   return lazy(img, () => getURL(f.sha).then(u => { img.src = u; }, () => { img.alt = "읽지 못함"; img.classList.add("bad"); }));
 }
-function swatches(pal) {
-  return h("div", {class: "sw"}, (pal || []).map(c => h("i", {style: {background: c}, title: c, onclick: ev => { ev.preventDefault(); copyText(c); toast(c + " 복사"); }})));
+function swatches(pal, kbd) {   // kbd: a tab stop per colour; not inside a dex tile (a link), where 6 stops per tile would bury the tiles
+  return h("div", {class: "sw"}, (pal || []).map(c => h("i", {style: {background: c}, title: c, tabindex: kbd ? 0 : null, role: kbd ? "button" : null, "aria-label": kbd ? c + " 복사" : null, onclick: ev => { ev.preventDefault(); copyText(c); toast(c + " 복사"); }, onkeydown: ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); copyText(c); toast(c + " 복사"); } }})));
 }
 
 /* ---------- router ---------- */
 let cleanup = null;
 function go(hash) { location.hash = hash; }
-function route() {
+/* Keyboard focus survives a re-render: a control is found again by a key (data-fk, id, aria-label, its text) plus its place among
+   controls with the same key. Without this every redraw (new commit, table repaint, a select that changes the route) dropped
+   the focused control and Tab started again from the top of the page. */
+const fkey = el => (el.dataset && el.dataset.fk) || el.id || el.getAttribute("aria-label") || el.getAttribute("name") || el.getAttribute("placeholder") || (el.tagName === "A" && el.getAttribute("href")) || (el.matches("a,button,summary,label,td,th") ? (el.textContent || "").trim().slice(0, 40) : "") || el.title || "";
+function focusSig(root) {
+  const el = document.activeElement;
+  if (!root || !el || el === root || el === document.body || !root.contains(el)) return null;
+  const key = fkey(el), same = [...root.querySelectorAll(el.tagName)].filter(x => fkey(x) === key);
+  let sel = null; try { if (el.selectionStart != null) sel = [el.selectionStart, el.selectionEnd]; } catch (e) { /* not a text field */ }
+  return {tag: el.tagName, key, nth: Math.max(0, same.indexOf(el)), sel};
+}
+function focusFind(root, sig) {
+  const same = [...root.querySelectorAll(sig.tag)].filter(x => fkey(x) === sig.key && !x.disabled && x.getClientRects().length);
+  return same[Math.min(sig.nth, same.length - 1)] || null;
+}
+/* put focus back once the control exists again (views fill in asynchronously, so wait up to `ms`); any other focus or click cancels */
+function focusRestore(root, sig, ms = 4000) {
+  if (!sig || !sig.key) return;
+  const mine = () => document.activeElement === document.body || document.activeElement === null;
+  const done = () => { mo.disconnect(); clearTimeout(tm); document.removeEventListener("pointerdown", done, true); document.removeEventListener("focusin", out, true); };
+  const out = e => { if (e.target !== document.body) done(); };
+  const try_ = () => {
+    if (!mine()) return done();
+    const el = focusFind(root, sig); if (!el) return;
+    done(); el.focus({preventScroll: true});
+    if (sig.sel) { try { el.setSelectionRange(sig.sel[0], sig.sel[1]); } catch (e) { /* not a text field */ } }
+  };
+  const mo = new MutationObserver(try_), tm = setTimeout(done, ms);
+  mo.observe(root, {childList: true, subtree: true});
+  document.addEventListener("pointerdown", done, true); document.addEventListener("focusin", out, true);
+  try_();
+}
+/* a button that is busy: disabling it would drop keyboard focus to the page, so focus comes back when it is enabled again */
+function lock(b, on) {
+  if (on) { b.__had = document.activeElement === b; b.disabled = true; return; }
+  b.disabled = false;
+  if (b.__had && (!document.activeElement || document.activeElement === document.body) && b.getClientRects().length) b.focus({preventScroll: true});
+  b.__had = false;
+}
+/* repaint a container and keep the focused control in it */
+function keepFocus(root, fn) { const sig = focusSig(root); fn(); if (sig) { const el = focusFind(root, sig); if (el) { el.focus({preventScroll: true}); if (sig.sel) { try { el.setSelectionRange(sig.sel[0], sig.sel[1]); } catch (e) { /* not a text field */ } } } } }
+function route(keep) {
   if (cleanup) { try { cleanup(); } catch (e) { /* ignore */ } cleanup = null; }
   const seg = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  const main = $("#main"); main.textContent = "";
+  const main = $("#main"), sig = focusSig(main), y = window.scrollY;
+  if (keep) main.style.minHeight = main.offsetHeight + "px";   // so the page keeps its scroll position while the new view fills in
+  main.textContent = "";
   const v = seg[0] === "form" ? "dex" : seg[0] === "clip" || seg[0] === "analyze" ? "clip" : seg[0] === "new" ? "new" : "dex";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v));
-  window.scrollTo(0, 0);
+  if (keep) { window.scrollTo(0, y); setTimeout(() => { main.style.minHeight = ""; }, 4000); } else { main.style.minHeight = ""; window.scrollTo(0, 0); }
+  focusRestore(main, sig);
   if (!S.head) return main.append(h("div", {class: "empty"}, bannerKind ? "데이터를 불러오지 못했어요" : h("span", {class: "spin"})));
   try {
     if (seg[0] === "form" && seg[1] && seg[2]) viewForm(main, seg[1], seg[2], seg[3] || "clips");
@@ -547,7 +591,7 @@ function route() {
     else viewDex(main);
   } catch (e) { console.warn(e); main.append(h("div", {class: "panel"}, h("span", {class: "tag bad"}, "이 화면을 그리지 못했어요"), " ", h("a", {href: "#/"}, "도감으로"))); }
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => route());
 
 /* ---------- top bar ---------- */
 function renderHead() {
@@ -708,9 +752,9 @@ function viewForm(root, lineId, formId, tab) {
       h("div", {class: "kv"}, kv("캔버스", (f.canvas || []).join(" × ")), kv("피벗", (f.pivot || []).join(", ")), kv("몸 높이", f.body_height + " px"), kv("방향", f.facing + (f.asymmetric ? " · 비대칭" : "")),
         kv("클립", `${form.done}/${form.req.length}` + (form.has > form.done ? ` (+${form.has - form.done})` : "")), kv("진화", evo.length ? h("span", null, evo.map((x, i) => [i ? ", " : "", x])) : "없음"), kv("기술", (f.moves || []).join(", ") || "-")),
       stats.length ? h("div", {class: "stats"}, stats) : null,
-      h("div", {style: {marginTop: "8px"}}, swatches(f.palette)),
+      h("div", {style: {marginTop: "8px"}}, swatches(f.palette, true)),
       hr ? h("details", null, h("summary", null, "머리 자 (head_ruler)"), h("div", {class: "sm mu"}, hr.about || "", h("br"), `hue ${(hr.hue || []).join("-")} · sat ${hr.sat} · val ${hr.val} · 표정 허브 ${(hr.expression_hubs || []).join(", ") || "-"} · 고정 ${(hr.pin || []).join(", ") || "-"}`)) : null))));
-  root.append(h("div", {class: "tabs", role: "tablist"}, TABS.map(([k, t]) => h("a", {href: `#/form/${lineId}/${formId}/${k}`, class: k === tab ? "on" : "", role: "tab"}, t))));
+  root.append(h("div", {class: "tabs", role: "group", "aria-label": "형태 보기"}, TABS.map(([k, t]) => h("a", {href: `#/form/${lineId}/${formId}/${k}`, class: k === tab ? "on" : "", "aria-current": k === tab ? "page" : null}, t))));
   const body = h("div"); root.append(body);
   const safe = (fn) => { try { fn(); } catch (e) { console.warn(e); body.append(h("span", {class: "tag bad"}, "이 탭을 그리지 못했어요")); } };
   if (tab === "hubs") safe(() => tabHubs(body, form));
@@ -785,7 +829,7 @@ async function tabLog(body, form) {
   const list = h("div", {class: "log"}), bar = h("div", {class: "row", style: {marginBottom: "8px"}});
   body.append(bar, list);
   const show = async (i) => {
-    bar.textContent = ""; dirs.forEach((d, j) => bar.append(h("button", {class: "btn sm" + (i === j ? " on" : ""), onclick: () => show(j)}, d[1])));
+    keepFocus(bar, () => { bar.textContent = ""; dirs.forEach((d, j) => bar.append(h("button", {class: "btn sm" + (i === j ? " on" : ""), "aria-pressed": i === j, onclick: () => show(j)}, d[1]))); });
     list.textContent = ""; list.append(h("span", {class: "spin"}));
     try {
       const cs = await gh(repoPath(`/commits?path=${encodeURIComponent(dirs[i][0])}&per_page=10`)); list.textContent = "";
@@ -1061,14 +1105,14 @@ function batchView(root, form) {
     const th = (t, c) => h("th", {class: c || ""}, t), rows = vis.map(x => {
       const sm = x.sm, href = `#/clip/${x.form.line.id}/${x.form.id}/${x.id}`;
       const cell = (v, c) => h("td", {class: c || ""}, v);
-      return h("tr", {class: "r", tabindex: 0, "data-clip": x.id, onclick: ev => { if (!ev.target.closest("a")) go(href); }, onkeydown: ev => { if (ev.key === "Enter") go(href); }},
-        B.all ? cell(x.form.id) : null, cell(h("a", {href}, x.id)),
+      return h("tr", {class: "r", "data-clip": x.id, onclick: ev => { if (!ev.target.closest("a")) go(href); }},
+        B.all ? cell(x.form.id) : null, cell(h("a", {href, "data-fk": `${x.form.id}/${x.id}`}, x.id)),
         sm ? [cell(sm.n, "n"), cell(sm.ms, "n"), cell(sm.e || "-", "n" + (sm.e ? " e" : "")), cell(sm.w || "-", "n" + (sm.w ? " w" : "")), cell(sm.ids.join(", ") || "-"), cell(sm.pack < 0 ? "-" : sm.pack ? sm.pack + "장 밖" : "통과", sm.pack > 0 ? "w" : "")]
           : [cell(x.err ? "읽지 못함" : h("span", {class: "spin"}), x.err ? "e" : ""), cell(""), cell(""), cell(""), cell(""), cell("")]);
     });
-    wrap.textContent = "";
+    keepFocus(wrap, () => { wrap.textContent = "";
     wrap.append(h("table", {class: "bt"}, h("thead", null, h("tr", null, B.all ? th("형태") : null, th("클립"), th("장", "n"), th("ms", "n"), th("오류", "n"), th("경고", "n"), th("주요 문제"), th("팩 60Hz"))), h("tbody", null, rows)));
-    if (!vis.length) wrap.append(h("div", {class: "empty"}, total ? "문제 있는 클립이 없어요" : "이 형태에는 클립이 없어요"));
+    if (!vis.length) wrap.append(h("div", {class: "empty"}, total ? "문제 있는 클립이 없어요" : "이 형태에는 클립이 없어요")); });
     panel.dataset.done = B.busy ? "0" : "1"; panel.dataset.rows = rows.length;
   }
   const later = () => { if (!timer.t) timer.t = setTimeout(() => { timer.t = 0; paint(); }, 150); };
@@ -1267,10 +1311,11 @@ function viewClip(root, lineId, formId, clipId) {
   function onKey(e) {
     if (!dec || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
+    if ((k === " " || k === "Enter") && e.target.closest && e.target.closest("a,button,summary,[role=button]")) return;   // Space on a focused button presses that button, it does not play
     if (k === " ") { e.preventDefault(); play(!st.playing); }
     else if (k === "ArrowLeft") { e.preventDefault(); play(false); setFrame(st.i - 1); }
     else if (k === "ArrowRight") { e.preventDefault(); play(false); setFrame(st.i + 1); }
-    else if (k === "Home") setFrame(0); else if (k === "End") setFrame(dec.frames.length - 1);
+    else if (k === "Home") { e.preventDefault(); setFrame(0); } else if (k === "End") { e.preventDefault(); setFrame(dec.frames.length - 1); }
     else if (k === "[" || k === "]") { const sp = [0.1, 0.25, 0.5, 1, 1.5, 2], j = Math.max(0, Math.min(sp.length - 1, sp.indexOf(st.speed) + (k === "]" ? 1 : -1))); st.speed = sp[j]; els.speed.value = sp[j]; }
     else if (k === "o") { st.onion = !st.onion; els.onion.classList.toggle("on", st.onion); draw(); }
     else if (k === "m") { st.mirror = !st.mirror; els.mirror.classList.toggle("on", st.mirror); sizeCanvas(); }
@@ -1484,7 +1529,7 @@ function viewClip(root, lineId, formId, clipId) {
     async function run() {
       const picks = sels.map(s => s.value).filter(Boolean);
       if (picks.length < 2) { toast("클립을 2개 이상 골라 주세요"); return; }
-      stop(); out.textContent = ""; out.append(h("span", {class: "spin"})); btn.disabled = true;
+      stop(); out.textContent = ""; out.append(h("span", {class: "spin"})); lock(btn, true);
       try {
         const parts = await Promise.all(picks.map(analyzed)); if (!st.alive) return;
         ch.seq = []; parts.forEach((p, ci) => p.dec.frames.forEach((f, k) => ch.seq.push({bmp: f.bmp, ms: f.ms, ci, k, w: p.dec.w, h: p.dec.h})));
@@ -1500,7 +1545,7 @@ function viewClip(root, lineId, formId, clipId) {
         }
         ch.t = 0; ch.last = 0; ch.on = true; setBtn(); cancelAnimationFrame(craf); craf = requestAnimationFrame(tick);
       } catch (e) { console.warn(e); out.textContent = ""; out.append(h("span", {class: "tag bad"}, "이어 재생을 준비하지 못했어요")); }
-      btn.disabled = false;
+      lock(btn, false);
     }
     setBtn();
     return h("div", {class: "panel", id: "chain"}, h("h3", null, "이어 재생"), h("div", {class: "mu sm"}, "같은 형태의 클립 2-4개를 이어서 한 화면에 재생하고, 이어지는 곳의 이음새를 재요"),
@@ -1607,7 +1652,7 @@ function orderDialog(o) {
   const pre = h("pre", {class: "pre"}), pk = pcPicker(), sendB = h("button", {class: "btn pri"}, icon("send"), EMBEDDED ? "보내기" : "복사하기");
   const upd = () => { pre.textContent = o.build(note.value.trim()); };
   note.addEventListener("input", upd); upd();
-  sendB.onclick = async () => { sendB.disabled = true; try { if (await sendOrder(o.build(note.value.trim()), [], o.title, pk)) { dlg.close(); } } catch (e) { console.warn(e); toast("보내지 못했어요. 다시 시도해 주세요"); } sendB.disabled = false; };
+  sendB.onclick = async () => { lock(sendB, true); try { if (await sendOrder(o.build(note.value.trim()), [], o.title, pk)) { dlg.close(); } } catch (e) { console.warn(e); toast("보내지 못했어요. 다시 시도해 주세요"); } lock(sendB, false); };
   dlg.textContent = "";
   dlg.append(h("h2", null, "작업 지시"), h("div", {class: "mu sm", style: {margin: "4px 0 8px"}}, o.title), h("label", {class: "fld"}, h("span", null, o.noteLabel), note), h("div", {class: "mu sm"}, "보낼 글"), pre,
     h("div", {style: {margin: "8px 0"}}, pk), h("div", {class: "row"}, sendB, h("button", {class: "btn", onclick: () => dlg.close()}, "닫기")), h("details", null, h("summary", null, "보낸 지시"), sentList()));
@@ -1977,9 +2022,9 @@ function build(root, life, reset) {
   /* --- the form --- */
   const txt = (k, label, ph, req, id) => h("label", {class: "fld"}, h("span", null, label + (req ? " *" : "")), h("input", {type: "text", id, value: NEW[k], placeholder: ph || "", required: !!req, oninput: e => { NEW[k] = e.target.value; all(); }}));
   const area = (k, label) => h("label", {class: "fld"}, h("span", null, label), h("textarea", {oninput: e => { NEW[k] = e.target.value; all(); }}, NEW[k]));
-  const colors = h("div"), drawColors = () => {
+  const colors = h("div"), drawColors = () => keepFocus(colors, drawColors0), drawColors0 = () => {
     colors.textContent = "";
-    NEW.colors.forEach((c, i) => colors.append(h("span", {class: "col"}, h("i", {style: {background: c}}), c, h("button", {"aria-label": c + " 지우기", onclick: () => { NEW.colors.splice(i, 1); drawColors(); all(); }}, icon("x")))));
+    NEW.colors.forEach((c, i) => colors.append(h("span", {class: "col"}, h("i", {style: {background: c}}), c, h("button", {"aria-label": c + " 지우기", onclick: () => { NEW.colors.splice(i, 1); drawColors(); all(); const bs = colors.querySelectorAll(".col button"); (bs[Math.min(i, bs.length - 1)] || colors.querySelector("#col-pick")).focus(); }}, icon("x")))));
     if (NEW.colors.length < 6) { const p = h("input", {type: "color", id: "col-pick", value: "#ef9483", "aria-label": "색 고르기", style: {width: "36px", height: "28px", padding: 0, border: "1px solid var(--bd)", borderRadius: "6px", background: "none"}}); colors.append(p, h("button", {class: "btn sm", id: "col-add", onclick: () => { NEW.colors.push(p.value); drawColors(); all(); }}, icon("plus"), "색 추가")); }
   };
   drawColors();
@@ -2085,7 +2130,7 @@ function build(root, life, reset) {
     for (const x of r.rows) { const bad = x.rate > 0.6 || x.rate < 0.4; ul.append(h("li", {class: bad ? "n" : "y", "data-opp": x.id}, h("b", null, bad ? "✗" : "✓"), h("span", null, `${x.name} (${x.id}): ${num(x.rate * 100, 1)}%  (${x.w}승 ${x.d}무)`, x.sub.length ? h("span", {class: "mu sm"}, ` · 엔진에 없는 기술 ${x.sub.join(", ")}은 같은 칸의 냐모 기술로 대신했어요`) : null))); }
   };
   btRun.onclick = async () => {
-    if (running) return; running = true; bst = {cancel: false}; btRun.disabled = true; btCancel.style.display = ""; btProg.style.display = ""; btProg.value = 0; btStat.textContent = "";
+    if (running) return; running = true; bst = {cancel: false}; lock(btRun, true); btCancel.style.display = ""; if (btRun.__had) btCancel.focus({preventScroll: true}); btProg.style.display = ""; btProg.value = 0; btStat.textContent = "";
     try {
       if (!B) B = await loadBattle(); fillMoves();
       const N = Math.max(20, Math.min(20000, Math.round(+btN.value) || 2000)), id = nameSet().id || "new";
@@ -2093,7 +2138,7 @@ function build(root, life, reset) {
       if (rows && life.alive) { X.battle = {n: N, rows, stale: false}; btStat.textContent = `끝났어요 · ${rows.filter(r => r.rate > 0.6 || r.rate < 0.4).length ? "40~60%를 벗어난 상대가 있어요" : "모두 40~60% 안이에요"}`; }
       else if (life.alive) btStat.textContent = "멈췄어요";
     } catch (e) { console.warn(e); btStat.textContent = e && /invalid_argument/.test(e.message) ? "스탯이나 기술이 전투 엔진에 맞지 않아요: " + e.message.replace("invalid_argument: ", "") : "모의 전투를 하지 못했어요"; }
-    running = false; if (life.alive) { btRun.disabled = false; btCancel.style.display = "none"; btProg.style.display = "none"; renderBattle(); all(); }
+    running = false; if (life.alive) { if (document.activeElement === btCancel) btRun.__had = true; btCancel.style.display = "none"; lock(btRun, false); btProg.style.display = "none"; renderBattle(); all(); }
   };
   btCancel.onclick = () => { bst.cancel = true; };
   life.stops.push(() => { bst.cancel = true; });
@@ -2153,12 +2198,12 @@ function build(root, life, reset) {
   sendB.onclick = async () => {
     if (X.ids && X.ids.hard) { toast("ID를 먼저 고쳐 주세요: " + X.ids.items.find(x => x.hard).t); (root.querySelector("#t-ids") || {}).open = true; root.querySelector("#f-id").focus(); return; }
     if (!NEW.ko.trim() || !NEW.eyes.trim()) { toast("이름(한국어)과 눈은 꼭 필요해요"); (NEW.ko.trim() ? root.querySelector("#f-eyes") : root.querySelector("#f-ko")).focus(); return; }
-    sendB.disabled = true;
+    lock(sendB, true);
     try {
       const files = NEW.files.slice(); if (EMBEDDED) { files.push(new File([X.draft.text], "species.json", {type: "application/json"}), new File([X.job.text], "concept-job.json", {type: "application/json"})); }
       if (await sendOrder(newOrderText(), files, "새 아이몬 · " + NEW.ko, pk)) { sent.textContent = ""; sent.append(sentList()); }
     } catch (e) { console.warn(e); toast("보내지 못했어요. 다시 시도해 주세요"); }
-    sendB.disabled = false;
+    lock(sendB, false);
   };
   sent.append(sentList());
   const sendPanel = h("section", {class: "panel"}, h("h2", null, "만드는 순서"), h("div", {class: "steps"}, PIPE.map((t, i) => [i ? h("i", null, "→") : null, h("span", null, `${i + 1} ${t}`)])),
@@ -2178,7 +2223,7 @@ async function reload(first) {
       try { if (window.parent !== window && window.parent.__zAimon) { sessionStorage.setItem("aimon.studio.hash", location.hash); window.parent.__zAimon.reload(); return; } } catch (e) { /* stay on this copy */ }
     }
     if (!first) toast("새 커밋 반영됨");
-    route();
+    route(!first);
   } catch (e) {
     if (!(e instanceof ApiError)) console.warn(e);
     showError(e instanceof ApiError ? e : new ApiError("net"), () => reload(first));
