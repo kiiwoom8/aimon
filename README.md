@@ -576,7 +576,7 @@ a small menu asks what to record (keys `1` `2` `3`, `4` is the capture, `5` the 
 3. **Aimon만**: only Tailmon, on the monitor she is on, over chroma green (`#00FF00`), for keying her out in a video
    editor. Her own pictures are recorded, so nothing behind her shows.
 5. **음성만**: no picture, only sound, an AAC `.m4a` (`Aimon <date> <time> 음성.m4a`): your microphone and the PC's sound
-   as set below; with both switched off the microphone is used.
+   as set below; with both switched off it does not start and a notice says to turn one on.
 
 The video is an H.264 MP4 (`record_fps` frames a second, default 30, up to 60) with the sound the PC plays
 (`record_audio = 1`, AAC) and your microphone (`record_mic = 1`; 모듈 → 화면 녹화 on the web page, or the PC's private

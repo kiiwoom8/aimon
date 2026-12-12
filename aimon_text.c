@@ -1738,6 +1738,12 @@ static const TextRow rows[T__COUNT] = {
     /* T_NC_MIC_OFF_H */ {{L"마이크는 녹음되지 않고 PC 소리만 들어가요 · 아이몬 메뉴 → 모듈에서 켜요",
         L"The microphone is not recorded, only the PC's sound · turn it on in Aimon menu → Modules",
         L"マイクは録音されず、PCの音だけが入ります · アイモンメニュー → モジュールでオン"}},
+    /* T_NC_VOICE_NONE */ {{L"음성만: 녹음할 소리가 없어요",
+        L"Sound only: nothing to record",
+        L"音声のみ: 録音する音がありません"}},
+    /* T_NC_VOICE_NONE_H */ {{L"마이크와 기기 소리가 둘 다 꺼져 있어요 · 웹 페이지의 화면 녹화 설정에서 하나를 켜요",
+        L"The microphone and the device's sound are both off · turn one on in the web page's Screen recording settings",
+        L"マイクと端末の音がどちらもオフです · ウェブページの画面録画の設定でどちらかをオンにします"}},
 };
 
 static int auto_lang(void)

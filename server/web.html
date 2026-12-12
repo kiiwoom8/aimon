@@ -2758,10 +2758,10 @@ var modLabels = {note:'메모 사용', note_cal:'달력 탭 사용', shortcuts:'
 var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
 function keyText(v) { return !v || v === 'none' ? t('없음') : showKey(v); }
 /* a number select for module key k: the values given, plus the stored one when it is none of them */
-function modSelect(k, list, cur) {
+function modSelect(k, list, cur, lab) {
   cur = Number(cur);
   return '<select aria-label="' + esc(modLabels[k] || k) + '" data-mod="' + k + '">' + (list.indexOf(cur) < 0 ? list.concat([cur]).sort(function (a, b) { return a - b; }) : list).map(function (x) {
-    return '<option value="' + x + '"' + (x === cur ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>';
+    return '<option value="' + x + '"' + (x === cur ? ' selected' : '') + '>' + esc(lab ? lab(x) : x) + '</option>'; }).join('') + '</select>';
 }
 function onoff(k, on, dis) {
   return '<label class="sw"><input type="checkbox" aria-label="' + modLabels[k] + '" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
@@ -2803,7 +2803,7 @@ function renderModules(m) {
         (Number(m.record_mic === undefined ? 1 : m.record_mic) ? '<span class="mute">마이크 크기 (dB)</span>' + modSelect('record_mic_gain', [-12, -6, 0, 6, 12, 18, 24], m.record_mic_gain === undefined ? 0 : m.record_mic_gain) +
           (PHONE ? '<span class="mute">잡음 줄이기</span>' + onoff('record_mic_ns', m.record_mic_ns === undefined ? 0 : m.record_mic_ns) : '') +
           '<span class="mute">소리 트랙</span><select aria-label="소리 트랙" data-mod="record_tracks"><option value="mix"' + (m.record_tracks === 'split' ? '' : ' selected') + '>하나로 섞기</option><option value="split"' + (m.record_tracks === 'split' ? ' selected' : '') + '>기기 소리와 마이크 따로</option></select>' : '') +
-        '<span class="mute">소리 품질 (kbps)</span>' + modSelect('record_audio_kbps', PHONE ? [96, 128, 192, 256, 320] : [96, 128, 192], m.record_audio_kbps === undefined ? 192 : m.record_audio_kbps) +
+        '<span class="mute">소리 품질 (kbps)</span>' + modSelect('record_audio_kbps', PHONE ? [96, 128, 192, 256, 320] : [96, 128, 192], m.record_audio_kbps === undefined ? 192 : m.record_audio_kbps, PHONE ? null : function (x) { return x > 192 ? t('{n} (이 PC는 192)', { n: x }) : x; }) +
         (PHONE ? '' : '<span class="mute">포인터</span>' + onoff('record_cursor', m.record_cursor));
       var smodes = PHONE ? PHONE_SNIP_MODES : SNIP_MODES, smode = SNIP_MODES[m.snip_mode] ? m.snip_mode : 'rect';   // a value this page does not know is the default, as the tools read it
       h += '<span class="opts-h">캡처</span>' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" data-key="snip_hotkey">' + esc(keyText(m.snip_hotkey === undefined ? 'Ctrl+Alt+S' : m.snip_hotkey)) + '</button>') +

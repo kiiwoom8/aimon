@@ -334,7 +334,7 @@ public class ScreenRecorder extends Service {
             }
         }
         hasAudio = sysRec != null || micRec != null;
-        if (audioOnly && !hasAudio) throw new IOException(Tx.t("SR_E_MIC"));   // 음성만 with nothing to record
+        if (audioOnly && !hasAudio) throw new IOException(Tx.t("SR_E_MIC"));   // 음성만 and no sound could be opened (the switches are checked by RecordActivity)
         if (hasAudio) {
             split = split && sysRec != null && micRec != null;     // two tracks only when there are two sounds
             acodec = openAac();

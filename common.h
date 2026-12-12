@@ -1289,6 +1289,7 @@ enum {
     NOTICE_SLIDE_OFF,
     NOTICE_MIC_ON,          // the recording's microphone switched (tray, web page) while the record module is on
     NOTICE_MIC_OFF,
+    NOTICE_VOICE_NONE,      // 음성만 started with the microphone and the PC's sound both off: it does not start, and says why
     NOTICE__COUNT
 };
 void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)

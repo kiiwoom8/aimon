@@ -1547,6 +1547,10 @@ void recorder_start(int mode, HWND window)
         tray_balloon(TX(T_REC_TITLE), TX(T_REC_NO_WINDOW));   // 녹화할 창을 찾지 못해서 화면을 녹화해요.
         mode = REC_MODE_SCREEN;
     }
+    if (mode == REC_MODE_AUDIO && !g_cfg.record_audio && !g_cfg.record_mic) {
+        notice_post(NOTICE_VOICE_NONE);       // 음성만 honours both switches (F3, board #139): nothing to record, so it says why and does not start
+        return;
+    }
     r = (Rec *)calloc(1, sizeof(*r));
     if (!r) return;
     r->mode = mode;
@@ -1554,7 +1558,6 @@ void recorder_start(int mode, HWND window)
     r->fps = g_cfg.record_fps < 10 ? 10 : g_cfg.record_fps > 60 ? 60 : g_cfg.record_fps;
     r->audio = g_cfg.record_audio != 0;
     r->mic = r->mic_asked = g_cfg.record_mic != 0;
-    if (mode == REC_MODE_AUDIO && !r->audio && !r->mic) r->mic = r->mic_asked = TRUE;   // "voice only" with both off: the voice
     r->mic_gain = g_cfg.record_mic_gain;
     r->kbps = g_cfg.record_audio_kbps;
     r->tracks = g_cfg.record_tracks;

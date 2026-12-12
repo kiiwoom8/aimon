@@ -29,6 +29,7 @@ void app_log(const WCHAR *fmt, ...)
 }
 void tray_balloon(const WCHAR *title, const WCHAR *text) { app_log(L"[balloon] %ls: %ls", title, text); }
 void tray_balloon_record(const WCHAR *title, const WCHAR *text) { tray_balloon(title, text); }
+void notice_post(int id) { app_log(L"[notice] %d", id); }
 void tray_update(void) {}
 void tailmon_presence_menu_changed(void) {}
 void snip_open(int mode) { (void)mode; }

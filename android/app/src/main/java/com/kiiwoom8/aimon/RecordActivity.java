@@ -99,7 +99,11 @@ public class RecordActivity extends Activity {
     private void proceed() {
         if (started) return;
         started = true;
-        if (mode.equals("audio") && !audio && !mic) mic = true;     // 음성만 with both sounds off: the microphone (as on the PC)
+        if (mode.equals("audio") && !audio && !mic) {               // 음성만 honours both switches (board #139): nothing to record
+            Toast.makeText(this, Tx.t("R_VOICE_OFF"), Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         if ((audio || mic) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
             return;

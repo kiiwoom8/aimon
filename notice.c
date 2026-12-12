@@ -289,6 +289,11 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
         t = T_NC_MIC_OFF;
         _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_MIC_OFF_H));
         break;
+    case NOTICE_VOICE_NONE:
+        *look = LOOK_OFF;
+        t = T_NC_VOICE_NONE;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_VOICE_NONE_H));
+        break;
     case NOTICE_DISMISSED:
         *look = LOOK_OFF;
         t = T_NC_DISMISSED;
