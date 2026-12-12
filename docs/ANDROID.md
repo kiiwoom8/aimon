@@ -81,7 +81,7 @@ The active Aimon shows on the phone as on the PC (docs/SPECIES.md 8): `whoami` g
 ## Roaming and the phone in use
 
 She walks only above the bottom 88 dp (bottom bars; the whole work area on a short screen). A touch anywhere
-outside her window makes her window let taps through for 1.5 s (80 % opacity) and she starts no new walk for 30 s.
+outside her window makes her window let taps through for 1.5 s (80 % opacity). She starts no new walk for 30 s: a walk in progress ends, and with roaming off she stops at once.
 The keyboard and other apps' full screen hide her as before. Fixed behaviour, no setting.
 
 ## Updates

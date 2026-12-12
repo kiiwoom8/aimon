@@ -7574,7 +7574,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | 소환 해제 leaves her nobody's and `away`: no claim of any reason takes her until a 소환 | 2026-12-08 | No way to send her off a screen except 아이몬 종료 (which stopped the app) |
 | The phone app shows one card instead of its menu while she cannot appear there (permission or pet off), and comes back by itself when the permission is granted | 2026-12-08 | The menu with an off switch; she and the summon icon silently absent |
 | Tick, delete, 맨 위로 and a move to the other list on the web page can be undone for 6 s; a delete is sent after that | 2026-12-07 | Deleted at one click, no undo |
-| On the phone she roams only above the bottom 88 dp (bottom nav, chat input, FAB; `petArea`), and yields to the user: a touch outside her window (`FLAG_WATCH_OUTSIDE_TOUCH`) lets taps pass through her for 1.5 s (alpha 0.8, never above: Android 12+ drops a touch under a more opaque overlay) and starts no new walk for 30 s (`userTouched`, `roamNow`, `applyWindow`); fixed, no setting, PC unchanged | 2026-12-12 | She walked onto the bottom bars and kept walking and stealing taps while the phone was in use |
+| On the phone she roams only above the bottom 88 dp (bottom nav, chat input, FAB; `petArea`), and yields to the user: a touch outside her window (`FLAG_WATCH_OUTSIDE_TOUCH`) lets taps pass through her for 1.5 s (alpha 0.8, never above: Android 12+ drops a touch under a more opaque overlay) and stops walking at once if roaming is off, and starts no new walk for 30 s (`userTouched`, `roamNow`, `applyWindow`); fixed, no setting, PC unchanged | 2026-12-12 | She walked onto the bottom bars and kept walking and stealing taps while the phone was in use |
 
 ## 7. Open threads
 
