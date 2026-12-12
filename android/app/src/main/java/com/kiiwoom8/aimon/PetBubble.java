@@ -140,10 +140,17 @@ final class PetBubble {
             this.line = line; this.acc = acc; this.accInk = accInk; this.accSoft = accSoft; this.bad = bad;
             this.ripple = ripple; this.shadow = shadow;
             boolean dark = (ink >>> 24 == 0xff) && ((ink >> 16 & 0xff) + (ink >> 8 & 0xff) + (ink & 0xff)) > 3 * 128;
-            this.bg = surface2; this.surface3 = surface2; this.lineStrong = (ink & 0xffffff) | 0x33000000;
+            this.bg = surface2; this.surface3 = dark ? lighter(surface2) : 0xffffffff;   // light: white, raised by its shadow; dark: one step above surface2
+             this.lineStrong = (ink & 0xffffff) | 0x33000000;
             this.ok = dark ? 0xff5fdc86 : 0xff15803d; this.warn = dark ? 0xfffb923c : 0xffc2610c; this.gold = dark ? 0xffe5b13a : 0xffb7791f;
         }
     }
+    /** one step lighter (6 % toward white), for the dark themes' surface3 */
+    private static int lighter(int c) {
+        int r = c >> 16 & 0xff, g = c >> 8 & 0xff, b = c & 0xff;
+        return 0xff000000 | (r + (255 - r) * 6 / 100) << 16 | (g + (255 - g) * 6 / 100) << 8 | (b + (255 - b) * 6 / 100);
+    }
+
     /* the accent presets (web.html ACCENTS, secretary.c accent_light / accent_dark): teal, blue, violet, pink, orange, green */
     private static final int[] ACCENT_LIGHT = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
     private static final int[] ACCENT_DARK = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
