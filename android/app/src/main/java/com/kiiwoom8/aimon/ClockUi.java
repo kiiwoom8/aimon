@@ -59,7 +59,7 @@ final class ClockUi {
     GradientDrawable round(int color, float radius) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(px(radius));
+        g.setCornerRadius(px(Ui.role(radius)));
         return g;
     }
 

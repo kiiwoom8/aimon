@@ -360,7 +360,7 @@ final class NoteSheet extends FrameLayout {
         field = new EditText(c);
         field.setBackground(round(t.surface2, 22));
         field.setPadding(px(16), px(11), px(16), px(11));
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * ts);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.T_BODY * ts);
         field.setTextColor(t.ink);
         field.setHintTextColor(t.ink3);
         field.setHighlightColor(t.accSoft);
@@ -1810,7 +1810,7 @@ final class NoteSheet extends FrameLayout {
     private GradientDrawable round(int color, float radius) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(px(radius));
+        g.setCornerRadius(px(Ui.role(radius)));
         return g;
     }
 

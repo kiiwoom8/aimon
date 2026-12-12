@@ -32,7 +32,7 @@ final class PetCard {
     private static GradientDrawable round(Context c, int color, int radius) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(dp(c, radius));
+        g.setCornerRadius(dp(c, Math.round(Ui.role(radius))));
         return g;
     }
 
@@ -104,7 +104,7 @@ final class PetCard {
         dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         dialog.setCanceledOnTouchOutside(true);
         ScrollView scroll = new ScrollView(a);
-        scroll.setBackground(round(a, t.surface, 22));
+        scroll.setBackground(round(a, t.surface, Ui.R_LG));
         scroll.setClipToOutline(true);
         cardView[0] = scroll;
         LinearLayout card = new LinearLayout(a);
@@ -112,18 +112,19 @@ final class PetCard {
         int pad = dp(a, 12);
         card.setPadding(pad, pad, pad, pad);
         scroll.addView(card);
-        TextView head = label(a, title, t.ink, 18);
+        TextView head = label(a, title, t.ink, Ui.T_TITLE);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(head);
         if (picker != null) card.addView(picker);
-        if (message != null) card.addView(label(a, message, t.ink2, 15));
+        if (message != null) card.addView(label(a, message, t.ink2, Ui.T_BODY));
         for (int i = 0; i < choices.length; i++) {
             final int index = i;
-            TextView row = label(a, choices[i], t.ink, 16);
-            row.setMinHeight(dp(a, 48));
+            TextView row = label(a, choices[i], t.ink, Ui.T_BODY);
+            row.setMinHeight(dp(a, 44));
+            row.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             row.setGravity(Gravity.CENTER);
             row.setBackground(new RippleDrawable(ColorStateList.valueOf(t.ripple),
-                    round(a, (message != null || picker != null) && i == 0 ? t.accSoft : t.surface2, 12), null));
+                    round(a, (message != null || picker != null) && i == 0 ? t.accSoft : t.surface2, Ui.R_SM), null));
             row.setOnClickListener(v -> {
                 if (!dialog.isShowing()) return;
                 dialog.dismiss();
@@ -142,8 +143,8 @@ final class PetCard {
 
     static TextView hint(Context c, WindowManager wm, WindowManager.LayoutParams pet, String text) {
         PetBubble.Theme t = PetBubble.themeOf(c);
-        TextView v = label(c, text, t.ink, 14);
-        v.setBackground(round(c, t.surface, 16));
+        TextView v = label(c, text, t.surface, Ui.T_SM);   // the toast: inverse, ink ground, surface text
+        v.setBackground(round(c, t.ink, Ui.R_SM));
         int width = Math.min(dp(c, 260), c.getResources().getDisplayMetrics().widthPixels);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(width, -2, pet.type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE

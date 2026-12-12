@@ -154,7 +154,7 @@ final class SummonWidget {
         card.setPadding(dp(6), dp(6), dp(6), dp(6));
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setColor(0xf0181626);
-        bg.setCornerRadius(dp(16));
+        bg.setCornerRadius(dp(Ui.R_LG));
         bg.setStroke(Math.max(1, dp(1)), 0x33ffffff);
         card.setBackground(bg);
         card.setElevation(dp(8));
@@ -208,7 +208,7 @@ final class SummonWidget {
         t.setPadding(dp(14), 0, dp(14), 0);
         android.graphics.drawable.GradientDrawable pressedBg = new android.graphics.drawable.GradientDrawable();
         pressedBg.setColor(0x2effffff);
-        pressedBg.setCornerRadius(dp(10));
+        pressedBg.setCornerRadius(dp(Ui.R_SM));
         android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, pressedBg);
         states.addState(new int[0], new android.graphics.drawable.ColorDrawable(0));

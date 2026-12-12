@@ -16,5 +16,8 @@ final class Ui {
     static TimeInterpolator easeOut() { return new PathInterpolator(.2f, .8f, .2f, 1f); }
     static TimeInterpolator easeIn() { return new PathInterpolator(.4f, 0f, 1f, 1f); }
 
+    /** the radius role of a literal corner (UI 2): hairlines and dots stay, 6-10 -> sm, 11-13 -> md, 14-20 -> lg, above -> xl */
+    static float role(float r) { return r < 6 ? r : r <= 10 ? R_SM : r <= 13 ? R_MD : r <= 20 ? R_LG : R_XL; }
+
     static int px(float density, float v) { return Math.round(v * density); }
 }

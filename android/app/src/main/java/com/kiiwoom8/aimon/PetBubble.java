@@ -115,9 +115,9 @@ final class PetBubble {
     }
 
     // secretary.c's geometry, in dp
-    private static final int CARD_X = 14, CARD_Y = 10, CARD_R = 16, TAIL_LEN = 12, TAIL_HALF = 10;
+    private static final int CARD_X = 14, CARD_Y = 10, CARD_R = Ui.R_LG, TAIL_LEN = 12, TAIL_HALF = 10;
     private int W = 260, CARD_W = 232, ITEM_W = 220;   // widen with the text size (setTextSize), so no fixed label truncates
-    private static final int ITEM_X = 20, ROW_H = 38, ROW_GAP = 2, BTN_H = 34, BTN_GAP = 4, EMPTY_H = 60;
+    private static final int ITEM_X = 20, ROW_H = 44, ROW_GAP = 2, BTN_H = 44, BTN_GAP = 4, EMPTY_H = 60;
     /** How long a card stays (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set time
      *  limit so after that close automatically"): a card without a button NOTE_MS, a card with an action button (a
      *  received file with 열기, the 일정 알림 schedule card) NOTE_ACTION_MS. A touch of the card starts the time again; when it
@@ -125,8 +125,8 @@ final class PetBubble {
      *  SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS (common.h) are the same two numbers. */
     static final long NOTE_MS = 8000, NOTE_ACTION_MS = 20000;
     private static final long NOTE_BEAT_MS = 100;
-    private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130, ROWS_SHOWN = 8;
-    private static final int QUICK_ROW_H = 30, QUICK_LABEL_W = 40, UNDO_MS = 8000;
+    private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130, ROWS_SHOWN = 7;
+    private static final int QUICK_ROW_H = 36, QUICK_LABEL_W = 40, UNDO_MS = 8000;
     private static final int TONE_OPEN = 0, TONE_CLOSE = 1, TONE_TAP = 2;
 
     /* web.html's colours and its dark block (secretary.c bubble_light / bubble_dark, build_theme); NoteSheet uses them too */
@@ -724,7 +724,7 @@ final class PetBubble {
             search.setHint(Tx.t("B_SEARCH"));
             search.setHintTextColor(t.ink3);
             search.setTextColor(t.ink);
-            search.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f * ts);
+            search.setTextSize(TypedValue.COMPLEX_UNIT_DIP, Ui.T_SM * ts);
             search.setSingleLine(true);
             search.setInputType(InputType.TYPE_CLASS_TEXT);
             search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -836,7 +836,7 @@ final class PetBubble {
                     pulse.start();
                 }
             }
-            b.addView(fit(text(label(kind), 12.5f, primary ? t.accInk : danger ? t.bad : t.ink, false), 12.5f));
+            b.addView(fit(text(label(kind), Ui.T_SM, primary ? t.accInk : danger ? t.bad : t.ink, false), Ui.T_SM));
             tappable(b, () -> host.action(kind));
             final int at = i;
             btnViews.add(b);
@@ -1312,7 +1312,7 @@ final class PetBubble {
     }
 
     private void addMenuButton(LinearLayout row, String label, int ink, final Runnable run) {
-        TextView b = fit(text(label, 12.5f, ink, true), 12.5f);
+        TextView b = fit(text(label, Ui.T_SM, ink, true), Ui.T_SM);
         b.setGravity(Gravity.CENTER);
         b.setBackground(ripple(t.surface, 8));
         b.setClickable(true);
@@ -1334,7 +1334,7 @@ final class PetBubble {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(px(10), 0, px(6), 0);
         row.addView(text(Tx.t("B_DELETED"), 13, t.ink2, false), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        TextView b = fit(text(Tx.t("B_UNDO"), 12.5f, t.acc, true), 12.5f);
+        TextView b = fit(text(Tx.t("B_UNDO"), Ui.T_SM, t.acc, true), Ui.T_SM);
         b.setGravity(Gravity.CENTER);
         b.setBackground(ripple(t.accSoft, 9));
         b.setClickable(true);
@@ -1367,7 +1367,7 @@ final class PetBubble {
             chip.setGravity(Gravity.CENTER_VERTICAL);
             chip.setPadding(px(10), 0, px(9), 0);
             chip.setBackground(ripple(t.surface2, 10));
-            chip.addView(fit(text(roam ? Tx.t("B_ROAM_CHIP") : Tx.t("B_PLAY"), 12.5f, t.ink, false), 12.5f), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            chip.addView(fit(text(roam ? Tx.t("B_ROAM_CHIP") : Tx.t("B_PLAY"), Ui.T_SM, t.ink, false), Ui.T_SM), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             final FrameLayout track = new FrameLayout(context);
             final View knob = new View(context);
             track.addView(knob, new FrameLayout.LayoutParams(px(12), px(12), Gravity.CENTER_VERTICAL));
@@ -1391,7 +1391,7 @@ final class PetBubble {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(QUICK_ROW_H));
         sp.topMargin = px(4);
         card.addView(sizeRow, sp);
-        TextView sizeLabel = fit(text(Tx.t("B_SIZE"), 12.5f, t.ink2, false), 12.5f);
+        TextView sizeLabel = fit(text(Tx.t("B_SIZE"), Ui.T_SM, t.ink2, false), Ui.T_SM);
         sizeLabel.setPadding(px(4), 0, 0, 0);
         sizeRow.addView(sizeLabel, new LinearLayout.LayoutParams(px(QUICK_LABEL_W), LinearLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout steps = new LinearLayout(context);
@@ -1425,7 +1425,7 @@ final class PetBubble {
     }
 
     private void switchLook(FrameLayout track, View knob, boolean on) {
-        track.setBackground(round(on ? t.acc : fade(t.ink3, 0.55f), 8));
+        track.setBackground(round(on ? t.acc : fade(t.ink3, 0.55f), Ui.R_PILL));
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(on ? t.accInk : t.surface);
@@ -1595,7 +1595,7 @@ final class PetBubble {
     private GradientDrawable round(int color, float radius) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(px(radius));
+        g.setCornerRadius(px(Ui.role(radius)));
         return g;
     }
 
@@ -1603,7 +1603,7 @@ final class PetBubble {
         GradientDrawable g = new GradientDrawable();
         g.setColor(0);
         g.setStroke(Math.max(1, px(1)), color);
-        g.setCornerRadius(px(radius));
+        g.setCornerRadius(px(Ui.role(radius)));
         return g;
     }
 
@@ -1612,7 +1612,7 @@ final class PetBubble {
         return new RippleDrawable(ColorStateList.valueOf(t.ripple), fill == 0 ? null : round(fill, radius), round(0xffffffff, radius));
     }
 
-    /* the card: a soft shadow, the 1 dp border and 16 dp corners, the tail pointing at her, one outline */
+    /* the card: a soft shadow, the 1 dp border and 20 dp corners (Ui.R_LG), the tail pointing at her, one outline */
     private final class Card extends LinearLayout {
         float tailY = 45;
         Runnable touched;                    // a note card: a touch starts its time again

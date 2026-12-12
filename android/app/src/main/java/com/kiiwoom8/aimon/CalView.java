@@ -114,7 +114,7 @@ final class CalView extends LinearLayout {
         head.setPadding(px(8), px(2), px(12), 0);
         head.addView(nav("‹", Tx.t("CAL_PREV"), () -> shiftMonth(-1)));
         monthTitle = new FitTitle(getContext());
-        monthTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * ts);
+        monthTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.T_TITLE_S * ts);
         monthTitle.setTextColor(th.ink);
         monthTitle.setSingleLine(true);
         monthTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -1422,7 +1422,7 @@ final class CalView extends LinearLayout {
     private GradientDrawable round(int color, float radius) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(px(radius));
+        g.setCornerRadius(px(Ui.role(radius)));
         return g;
     }
 
