@@ -2080,6 +2080,7 @@ static void apply_doc(TpResult *r, const char *where)
     // 소환 brings her, so she is not takeable, not shown ahead of a claim and not kept on a claim's word
     BOOL free_doc = !r->away && (!r->has_owner || r->parked || r->lease <= r->nowms);
     BOOL pending = (long)(GetTickCount() - g_pending_until) < 0;
+    char prev_dev[TP_OWNER_MAX];
 
     // an answer the server wrote before the last applied one (a long poll and a claim crossing) is old news, and so is one
     // of the same millisecond with a lower seq (a renew answered in the dismiss's millisecond came back after it)
@@ -2096,6 +2097,7 @@ static void apply_doc(TpResult *r, const char *where)
         if (r->has_state) memcpy(g_doc_state, r->state, sizeof(g_doc_state));
     }
     g_got_reply = TRUE;
+    snprintf(prev_dev, sizeof(prev_dev), "%s", g_prov && g_prov_from[0] ? g_prov_from : g_known_dev);   // who held her before this answer
     if (owner_me) {   // the device that may still show her: from while she is not clear, else the owner (the relay's `gone` is believed from it)
         snprintf(g_known_dev, sizeof(g_known_dev), "%s", r->has_from && !r->clear ? r->from : "");
         g_known_free = FALSE;
@@ -2109,7 +2111,9 @@ static void apply_doc(TpResult *r, const char *where)
     if (!owner_me || r->seq != g_seq) g_lease_hidden = FALSE;
     if (owner_me && r->seq != g_seq) {   // this PC just took her: from whom, at which seq (a summon from that device made just before it may still arrive)
         g_took_seq = r->seq;
-        snprintf(g_took_from, sizeof(g_took_from), "%s", r->has_from ? r->from : "");
+        // the document drops `from` for a parked or lapsed holder (a wake claim): then the device this PC knew as her holder
+        // (or showed her on the word of) is the one; only a step of one seq counts (S -> S+1, nothing in between unseen)
+        snprintf(g_took_from, sizeof(g_took_from), "%s", r->has_from ? r->from : r->seq == g_seq + 1 ? prev_dev : "");
     }
     g_seq = r->seq;
     g_has_owner = r->has_owner;
