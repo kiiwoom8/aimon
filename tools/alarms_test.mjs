@@ -126,8 +126,9 @@ const get = id => dev(kim.pc, 'alarms').items.find(i => i.id === id);
   eq(item.tone, tone, 'custom tone on add');
   eq(web(kim, 'alarms').items.find(i => i.id === item.id).tone, tone, 'web sees custom tone');
   for (const bad of [{ ...tone, e: 181201 }, { ...tone, s: -1 }, { ...tone, e: 1200 },
-    { ...tone, n: 'wake.ogg' }, { ...tone, n: '../wake.wav' }, { ...tone, k: 'bad' }])
+    { ...tone, n: 'wake.ogg' }, { ...tone, k: 'bad' }])
     refuses(() => set(item.id, { tone: bad }), /invalid_argument/, 'invalid tone');
+  ok(!set(item.id, { tone: { ...tone, n: '../wake.wav' } }).tone.n.includes('/'), 'a path-like name is stored with no separator');
   eq(set(item.id, { tone: null }).tone, null, 'clear custom tone');
   dev(kim.pc, 'alarmDel', { req: req(), id: item.id });
   const beforeGc = clock;
@@ -141,6 +142,24 @@ const get = id => dev(kim.pc, 'alarms').items.find(i => i.id === id);
   dev(kim.pc, 'alarmToneBegin', { k: tone.k, n: tone.n, size: 123 });
   refuses(() => dev(kim.pc, 'alarmToneFinish', { k: tone.k, r: receipt }), /invalid_argument/, 'old receipt cannot be replayed');
   setNow(beforeGc);
+}
+
+// Names another device saves as they are (over 120 characters, a ':' in a title) are normalized, not refused: Begin, Finish
+// and an alarm all take the name, and the alarm and the list show the same stored name.
+{
+  const long = 'Artist - Album - 01 - Title (feat. X) [Remastered] ' + 'x'.repeat(100) + '.flac';
+  const colon = 'Mix: Live 2.mp3';
+  for (const [k, raw] of [['c'.repeat(64), long], ['d'.repeat(64), colon]]) {
+    const begin = dev(kim.pc, 'alarmToneBegin', { k, n: raw, size: 123 });
+    ok(begin.url.includes('/parcel/tone-up/'), 'upload of a name another device sends: ' + raw.slice(0, 20));
+    const r = createHmac('sha256', BACKUP).update('tone-ok\n' + env.toneAccount_(kim.aid) + '\n' + k + '\n123\n' + begin.exp).digest('hex');
+    dev(kim.pc, 'alarmToneFinish', { k, r });
+    const stored = dev(kim.pc, 'alarmToneList', {}).find(x => x.k === k);
+    ok(stored && stored.n.length <= 120 && !stored.n.includes(':') && stored.n.endsWith(raw.slice(-5)), 'stored name is normalized: ' + (stored && stored.n));
+    const [item] = add(kim.pc, { alarm: { t: '08:00', tone: { k, n: raw, s: 0, e: 1000 } } });
+    eq(item.tone, { k, n: stored.n, s: 0, e: 1000 }, 'alarm stores the same normalized name');
+    dev(kim.pc, 'alarmDel', { req: req(), id: item.id });
+  }
 }
 
 

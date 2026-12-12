@@ -186,8 +186,8 @@ function toneKey_(key) {
 function toneList_(aid) { return toneDoc_(aid).list.slice().sort(function (a, b) { return b.at - a.at; }); }
 function toneBegin_(aid, a) {
   parcelSetup_(); a = a || {};
-  var k = toneKey_(a.k), n = String(a.n || ''), size = Number(a.size), now = Date.now();
-  if (!/\.(mp3|m4a|aac|wav|flac)$/i.test(n) || parcelName_(n) !== n ||
+  var k = toneKey_(a.k), n = parcelName_(String(a.n || '')), size = Number(a.size), now = Date.now();   // a name another device saves as it is: normalized, not refused
+  if (!/\.(mp3|m4a|aac|wav|flac)$/i.test(n) ||
       !Number.isSafeInteger(size) || size < 1 || size > 40 * 1024 * 1024)
     throw new Error('invalid_argument: unsupported tone name or size');
   return locked_(function () {
@@ -229,18 +229,19 @@ function toneGet_(aid, a) {
 function toneGcPlan_() {
   var now = Date.now(), out = [];
   props_().getKeys().filter(function (k) { return k.indexOf('tone:') === 0; }).forEach(function (name) {
-    var aid = name.slice(5), d = toneDoc_(aid), used = {};
+    var aid = name.slice(5), d = toneDoc_(aid), used = {}, changed = false;
     alarmsDoc_(aid).items.forEach(function (x) { if (x.tone && x.tone.k) used[x.tone.k] = 1; });
     d.list.forEach(function (x) {
-      if (used[x.k]) { x.unusedAt = 0; return; }
-      if (!x.unusedAt) { x.unusedAt = now; return; }
+      if (used[x.k]) { if (x.unusedAt) { x.unusedAt = 0; changed = true; } return; }
+      if (!x.unusedAt) { x.unusedAt = now; changed = true; return; }
       if (!x.gc && now - x.unusedAt < 30 * 86400000) return;
+      if (!x.gc) changed = true;
       x.gc = 1;
       var account = toneAccount_(aid), exp = now + 3600000;
       var sig = opsHmac_('tone-del\n' + account + '\n' + x.k + '\n' + exp);
       out.push({ aid: aid, k: x.k, path: '/parcel/tone-del/' + account + '/' + x.k + '?e=' + exp + '&s=' + sig });
     });
-    write_(name, d);
+    if (changed) write_(name, d);   // the daily run writes only what it changed
   });
   return out;
 }
@@ -259,12 +260,12 @@ function alarmTone_(tone) {
   if (tone === null) return null;
   if (!tone || typeof tone !== 'object' || Array.isArray(tone) ||
       typeof tone.k !== 'string' || !/^[0-9a-f]{64}$/.test(tone.k) || typeof tone.n !== 'string' ||
-      !/\.(mp3|m4a|aac|wav|flac)$/i.test(tone.n) ||
       !Number.isSafeInteger(tone.s) || !Number.isSafeInteger(tone.e) ||
       tone.s < 0 || tone.e <= tone.s || tone.e - tone.s > 180000)
     throw alarmErr_('invalid_argument', 'patch');
+  // the stored name is the normalized one (the same as alarmToneList shows), so the extension is checked on it
   var n = parcelName_(tone.n);
-  if (!n || n !== tone.n) throw alarmErr_('invalid_argument', 'patch');
+  if (!/\.(mp3|m4a|aac|wav|flac)$/i.test(n)) throw alarmErr_('invalid_argument', 'patch');
   return { k: tone.k, n: n, s: tone.s, e: tone.e };
 }
 

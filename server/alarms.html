@@ -384,7 +384,13 @@ function alToneFill() {
   sel.value = st.cur ? st.cur.k : '';
 }
 function alToneListLoad() {
-  call('alarmToneList', [], function (v) { alToneState.list = Array.isArray(v) ? v : []; alToneFill(); });
+  call('alarmToneList', [], function (v) {
+    var st = alToneState;
+    st.list = Array.isArray(v) ? v : [];
+    var mine = st.cur && st.list.filter(function (x) { return x.k === st.cur.k; })[0];
+    if (mine) st.cur.n = mine.n;   // the server's normalized name, as the alarm will store it
+    alToneFill();
+  });
 }
 /* the editor is open: its state comes from the alarm's tone (or nothing) */
 function alToneOpen(tone) {
