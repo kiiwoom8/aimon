@@ -851,6 +851,9 @@ double tone_rise_gain(DWORD ms, BOOL rise);
 DWORD tone_pcm_fill(const BYTE *wav, DWORD len, DWORD *pos, short *out, DWORD frames, BOOL loop, double g0, double g1);
 void tone_ring_state(BOOL on);
 BOOL tone_parse(const char *obj, AlarmTone *t);   // the `tone` of the alarm object at obj; FALSE: none or not valid
+void tone_peaks_add(BYTE *bars, int nbars, long long total, long long frame0, const short *pcm, int frames, int ch);
+void tone_peaks_norm(BYTE *bars, int nbars);
+BOOL tone_peaks(const WCHAR *file, BYTE *bars, int nbars, long long *dur_ms);   // worker: peak bars of the whole file
 long long tone_duration_ms(const WCHAR *file);   // the length of the sound in a file, 0 = unknown
 BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why);   // a chosen file -> its whole tone, the file copied into the cache; why: "kind" "size" "read"
 int  tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int cch);   // worker: 1 stored, 0 later (why), -1 refused

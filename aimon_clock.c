@@ -34,6 +34,7 @@
 #define CL_CLASS      L"AimonClockWindow"
 #define WM_CL_VIEW    (WM_APP + 1)            // the worker to the window: a new list (or a failed first read)
 #define WM_CL_FAIL    (WM_APP + 2)            // the worker to the window: a change was refused or given up
+#define WM_CL_WF      (WM_APP + 3)            // the peak worker to the window: a waveform is ready
 #define CL_TM_UNDO    1
 #define CL_TM_TICK    2                       // once a second while a timer counts down
 #define CL_TM_FRAME   3                       // 30 ms while the stopwatch shows a running time
@@ -127,7 +128,7 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 #define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
        H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY };   // 알람 추가 (저장 while the draft is open) and the draft's controls: i 0 hour, 1 minute, d +1 / -1
 typedef struct { int k, i, d; RECT r; } Hit;
 #define CL_HITS 600
@@ -1145,7 +1146,7 @@ static void hit_add(int k, int i, int d, RECT r)
 // A text box's height grows with the text size setting (g_tsc scales the fonts, not the window): the label and its days line need it.
 #define ST(v) ((int)(S(v) * g_tsc + 0.5))
 static int row_closed_h(void) { return S(72) + ST(48) - S(48); }
-static int row_open_extra(const ClItem *a) { return S(160) + S(42) + (a->has_tone ? S(42) : 0); }
+static int row_open_extra(const ClItem *a) { return S(160) + S(42) + (a->has_tone ? S(42) + S(86) : 0); }
 
 static BOOL has_field(void) { return g_tab == TAB_TIMER || g_tab == TAB_WORLD; }   // an alarm is added by its button, the stopwatch has nothing to type
 
@@ -1533,6 +1534,8 @@ static void layout(void)
                         hit_add(H_TONE, i, 0, R(x, yy, x + full - S(112) - S(8), yy + S(34)));
                         hit_add(H_TOFF, i, 0, R(x + full - S(112), yy, x + full, yy + S(34)));
                         yy += S(42);
+                        hit_add(H_WF, i, 0, R(x, yy, x + full, yy + S(74)));
+                        yy += S(86);
                         hit_add(H_TS, i, 0, R(x, yy, x + third, yy + S(34)));
                         hit_add(H_TE, i, 0, R(x + third + S(8), yy, x + 2 * third + S(8), yy + S(34)));
                         hit_add(H_TPLAY, i, 0, R(x + 2 * third + 2 * S(8), yy, x + full, yy + S(34)));
@@ -1723,7 +1726,105 @@ static void draw_world(GpGraphics *g, GpSolidFill *br)
 
 // The tone's part: ms <-> "m:ss.d"
 static BOOL g_prev_on;                        // 미리 듣기 plays (CL_TM_PREV ends it)
+static DWORD g_prev_t0;                       // when it began (the play-head)
 #define CL_TM_PREV 4
+#define CL_TM_HEAD 5                          // 40 ms while the play-head moves
+
+// The waveform strip: peak bars of a tone's whole file (decoded once off the UI thread, kept per file hash), two handles for the part.
+#define WF_BARS 240
+#define WF_SLOTS 4
+typedef struct { char k[65]; BYTE bars[WF_BARS]; long long dur; volatile LONG state; DWORD at; } WfSlot;   // state: 0 not asked, 1 loading, 2 ready, 3 failed
+static WfSlot g_wf[WF_SLOTS];
+static struct { BOOL on; int which; char id[16]; RECT r; long long dur; AlarmTone was; } g_wfd;   // a handle being dragged (which 0 start, 1 end)
+
+// x of a time on a strip `w` wide starting at x0, and back (the time snapped to 100 ms); both clamp to the file.
+static int wf_x_of_ms(long long ms, long long dur, int x0, int w)
+{
+    if (dur <= 0 || w <= 0) return x0;
+    if (ms < 0) ms = 0;
+    if (ms > dur) ms = dur;
+    return x0 + (int)(ms * w / dur);
+}
+
+static long long wf_ms_of_x(int x, long long dur, int x0, int w)
+{
+    long long ms;
+    if (dur <= 0 || w <= 0) return 0;
+    if (x < x0) x = x0;
+    if (x > x0 + w) x = x0 + w;
+    ms = (long long)(x - x0) * dur / w;
+    ms = (ms + 50) / 100 * 100;
+    return ms > dur ? dur : ms;
+}
+
+// A handle moved to `ms`: the part stays 0.1 s .. 3 min inside the file; the handle that moves pushes nothing, it stops.
+static void wf_drag_to(AlarmTone *t, int which, long long ms, long long dur)
+{
+    if (which == 0) {
+        if (ms > t->e - 100) ms = t->e - 100;
+        if (t->e - ms > TONE_MAX_MS) ms = t->e - TONE_MAX_MS;
+        if (ms < 0) ms = 0;
+        t->s = ms;
+    } else {
+        if (dur > 0 && ms > dur) ms = dur;
+        if (ms < t->s + 100) ms = t->s + 100;
+        if (ms - t->s > TONE_MAX_MS) ms = t->s + TONE_MAX_MS;
+        t->e = ms;
+    }
+}
+
+static WfSlot *wf_find(const char *k, BOOL make)
+{
+    int i, pick = -1;
+    for (i = 0; i < WF_SLOTS; ++i) if (strcmp(g_wf[i].k, k) == 0) return &g_wf[i];
+    if (!make) return NULL;
+    for (i = 0; i < WF_SLOTS; ++i) {
+        if (g_wf[i].state == 1) continue;
+        if (!g_wf[i].k[0]) { pick = i; break; }
+        if (pick < 0 || (long)(g_wf[pick].at - g_wf[i].at) > 0) pick = i;
+    }
+    if (pick < 0) return NULL;
+    ZeroMemory(&g_wf[pick], sizeof(g_wf[pick]));
+    snprintf(g_wf[pick].k, sizeof(g_wf[pick].k), "%s", k);
+    g_wf[pick].at = GetTickCount();
+    return &g_wf[pick];
+}
+
+typedef struct { WfSlot *slot; WCHAR file[APP_PATH_MAX]; HWND wnd; } WfJob;
+
+static DWORD WINAPI wf_thread(LPVOID param)
+{
+    WfJob *j = (WfJob *)param;
+    BOOL ok = tone_peaks(j->file, j->slot->bars, WF_BARS, &j->slot->dur);
+    j->slot->at = GetTickCount();
+    InterlockedExchange(&j->slot->state, ok ? 2 : 3);
+    PostMessageW(j->wnd, WM_CL_WF, 0, 0);
+    free(j);
+    return 0;
+}
+
+// The strip of tone `t`: its slot, the peaks asked for when the file is on this PC (a failure is tried again after 15 s).
+static WfSlot *wf_want(const AlarmTone *t)
+{
+    WfSlot *z = wf_find(t->k, TRUE);
+    WCHAR path[APP_PATH_MAX];
+    if (!z) return NULL;
+    if (z->state == 0 || (z->state == 3 && (long)(GetTickCount() - z->at) > 15000)) {
+        if (tone_path(t, path, APP_PATH_MAX) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+            WfJob *j = (WfJob *)calloc(1, sizeof(*j));
+            HANDLE th;
+            if (!j) return z;
+            j->slot = z;
+            j->wnd = g_win;
+            lstrcpynW(j->file, path, APP_PATH_MAX);
+            InterlockedExchange(&z->state, 1);
+            th = CreateThread(NULL, 0, wf_thread, j, 0, NULL);
+            if (th) CloseHandle(th);
+            else { InterlockedExchange(&z->state, 3); free(j); }
+        }
+    }
+    return z;
+}
 
 static void tone_ms_text(long long ms, WCHAR *out, int cch)
 {
@@ -1851,6 +1952,38 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
         case H_TPLAY:
             draw_chip(g, br, h->r, TX(g_prev_on ? T_CL_TONE_STOP : T_CL_TONE_PLAY), is_hot(h), g_prev_on, FALSE);
             break;
+        case H_WF: {
+            RECT r = h->r;
+            WfSlot *z = a->has_tone ? wf_want(&a->tone) : NULL;
+            int pad = S(8), x0 = r.left + pad, w = r.right - r.left - 2 * pad, mid = (r.top + r.bottom) / 2, i;
+            aimon_draw_fillrr(g, br, &r, S(10), P.surface);
+            if (z && z->state == 2 && z->dur > 0) {
+                int xs = wf_x_of_ms(a->tone.s, z->dur, x0, w), xe = wf_x_of_ms(a->tone.e, z->dur, x0, w);
+                GdipSetSolidFillColor(br, P.acc_soft);
+                GdipFillRectangleI(g, (GpBrush *)br, xs, r.top + S(4), xe - xs, r.bottom - r.top - S(8));
+                for (i = 0; i < WF_BARS; ++i) {
+                    int bx = x0 + i * w / WF_BARS, bw = (i + 1) * w / WF_BARS - i * w / WF_BARS - 1, bh = S(2) + z->bars[i] * (r.bottom - r.top - S(22)) / 255;
+                    if (bw < 1) bw = 1;
+                    GdipSetSolidFillColor(br, bx + bw > xs && bx < xe ? P.acc : P.ink3);
+                    GdipFillRectangleI(g, (GpBrush *)br, bx, mid - bh / 2, bw, bh);
+                }
+                if (g_prev_on) {
+                    int hx = wf_x_of_ms(a->tone.s + (long long)(GetTickCount() - g_prev_t0), z->dur, x0, w);
+                    if (hx > xe) hx = xe;
+                    GdipSetSolidFillColor(br, P.ink);
+                    GdipFillRectangleI(g, (GpBrush *)br, hx, r.top + S(4), S(2), r.bottom - r.top - S(8));
+                }
+                GdipSetSolidFillColor(br, P.acc);
+                GdipFillRectangleI(g, (GpBrush *)br, xs - S(1), r.top + S(2), S(3), r.bottom - r.top - S(4));
+                GdipFillRectangleI(g, (GpBrush *)br, xe - S(1), r.top + S(2), S(3), r.bottom - r.top - S(4));
+                circle(g, br, xs, r.top + S(6), S(5), P.acc);
+                circle(g, br, xe, r.bottom - S(6), S(5), P.acc);
+            } else {
+                GdipSetSolidFillColor(br, P.ink3);
+                GdipFillRectangleI(g, (GpBrush *)br, x0, mid, w, S(2));
+            }
+            break;
+        }
         case H_DEL:
             draw_chip(g, br, h->r, TX(a->timer ? T_CL_CANCEL : T_CL_DEL), is_hot(h), FALSE, TRUE);
             break;
@@ -2525,6 +2658,8 @@ static void activate(const Hit *h)
             if (g_ed_what) edit_end(TRUE);
             tone_preview(path, a->tone.s, a->tone.e);
             g_prev_on = TRUE;
+            g_prev_t0 = GetTickCount();
+            SetTimer(g_win, CL_TM_HEAD, 40, NULL);
             SetTimer(g_win, CL_TM_PREV, (UINT)(a->tone.e - a->tone.s) + 400, NULL);
         }
         break;
@@ -2672,6 +2807,15 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSEMOVE: {
         const Hit *h = hit_at((short)LOWORD(lp), (short)HIWORD(lp));
+        if (g_wfd.on && (wp & MK_LBUTTON)) {
+            ClItem *a = row_by_id(g_wfd.id);
+            if (a && a->has_tone) {
+                int pad = S(8), x0 = g_wfd.r.left + pad, w = g_wfd.r.right - g_wfd.r.left - 2 * pad;
+                wf_drag_to(&a->tone, g_wfd.which, wf_ms_of_x((short)LOWORD(lp), g_wfd.dur, x0, w), g_wfd.dur);
+                InvalidateRect(wnd, NULL, FALSE);
+            }
+            return 0;
+        }
         if (!g_tracking) {
             TRACKMOUSEEVENT te = {sizeof(te), TME_LEAVE, wnd, 0};
             TrackMouseEvent(&te);
@@ -2697,12 +2841,46 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         const Hit *h = hit_at((short)LOWORD(lp), (short)HIWORD(lp));
         if (g_ed_what && !(h && (h->k == H_TIME || h->k == H_LABEL))) edit_end(TRUE);
         if (h) g_press = *h; else g_press.k = H_NONE;
+        if (h && h->k == H_WF && h->i >= 0 && h->i < g_nrows) {   // the strip: the nearer handle follows the pointer
+            ClItem *a = &g_rows[h->i];
+            WfSlot *z = a->has_tone ? wf_find(a->tone.k, FALSE) : NULL;
+            if (z && z->state == 2 && z->dur > 0 && a->pending != PEND_NEW) {
+                int pad = S(8), x0 = h->r.left + pad, w = h->r.right - h->r.left - 2 * pad, x = (short)LOWORD(lp);
+                int xs = wf_x_of_ms(a->tone.s, z->dur, x0, w), xe = wf_x_of_ms(a->tone.e, z->dur, x0, w);
+                g_press.k = H_NONE;
+                g_wfd.on = TRUE;
+                g_wfd.which = abs(x - xs) <= abs(x - xe) ? 0 : 1;
+                snprintf(g_wfd.id, sizeof(g_wfd.id), "%s", a->id);
+                g_wfd.r = h->r;
+                g_wfd.dur = z->dur;
+                g_wfd.was = a->tone;
+                wf_drag_to(&a->tone, g_wfd.which, wf_ms_of_x(x, z->dur, x0, w), z->dur);
+                InvalidateRect(wnd, NULL, FALSE);
+            }
+        }
         SetCapture(wnd);
         return 0;
     }
     case WM_LBUTTONUP: {
         const Hit *h = hit_at((short)LOWORD(lp), (short)HIWORD(lp));
         Hit p = g_press;
+        if (g_wfd.on) {   // a handle let go: the part goes up with the change (the typed fields already follow it)
+            ClItem *a = row_by_id(g_wfd.id);
+            g_wfd.on = FALSE;
+            if (GetCapture() == wnd) ReleaseCapture();
+            if (a && a->has_tone && (a->tone.s != g_wfd.was.s || a->tone.e != g_wfd.was.e)) {
+                ClItem q;
+                ZeroMemory(&q, sizeof(q));
+                q.has_tone = TRUE;
+                q.tone = a->tone;
+                a->tone = g_wfd.was;   // set_patch compares with what the row held
+                tone_preview_stop();
+                g_prev_on = FALSE;
+                set_patch(g_wfd.id, PM_TONE, &q);
+            }
+            InvalidateRect(wnd, NULL, FALSE);
+            return 0;
+        }
         g_press.k = H_NONE;
         if (GetCapture() == wnd) ReleaseCapture();
         if (h && p.k != H_NONE && h->k == p.k && h->i == p.i && h->d == p.d) { Hit c = *h; activate(&c); }
@@ -2743,6 +2921,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_TIMER:
         if (wp == CL_TM_UNDO) { flush_gone(); relayout(); }
+        else if (wp == CL_TM_HEAD) { if (!g_prev_on) KillTimer(wnd, CL_TM_HEAD); InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == CL_TM_PREV) { KillTimer(wnd, CL_TM_PREV); g_prev_on = FALSE; InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == CL_TM_FRAME && wnd == g_win) {
             RECT d = R(0, L.sw_y, L.W, L.sw_y + S(88));
@@ -2761,6 +2940,9 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_CL_FAIL:
         if (wnd == g_win) on_fails();
+        return 0;
+    case WM_CL_WF:
+        if (wnd == g_win) InvalidateRect(wnd, NULL, FALSE);
         return 0;
     case WM_ACTIVATE:
         if (wnd != g_win) break;

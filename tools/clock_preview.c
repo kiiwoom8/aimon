@@ -943,6 +943,113 @@ static void identity(void)
     CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && g_tab == TAB_ALARM, "and back to the alarms");
 }
 
+// The waveform strip: the time <-> x mapping, the handles' limits, the peak reduction, and the real peaks of a committed FLAC.
+static void waveform(void)
+{
+    AlarmTone t;
+    BYTE bars[10];
+    short pcm[8];
+    BYTE fb[WF_BARS];
+    long long dur = 0;
+    ZeroMemory(&t, sizeof(t));
+    CHECK(wf_x_of_ms(0, 10000, 100, 200) == 100 && wf_x_of_ms(10000, 10000, 100, 200) == 300 && wf_x_of_ms(5000, 10000, 100, 200) == 200, "wf: ms -> x");
+    CHECK(wf_x_of_ms(-5, 10000, 100, 200) == 100 && wf_x_of_ms(99999, 10000, 100, 200) == 300 && wf_x_of_ms(5, 0, 100, 200) == 100, "wf: ms -> x clamps");
+    CHECK(wf_ms_of_x(200, 10000, 100, 200) == 5000 && wf_ms_of_x(0, 10000, 100, 200) == 0 && wf_ms_of_x(999, 10000, 100, 200) == 10000, "wf: x -> ms");
+    CHECK(wf_ms_of_x(103, 10000, 100, 200) % 100 == 0 && wf_ms_of_x(103, 10000, 100, 200) == 200, "wf: x -> ms snaps to 0.1 s");
+    t.s = 1000; t.e = 5000;
+    wf_drag_to(&t, 0, 4950, 600000);
+    CHECK(t.s == 4900 && t.e == 5000, "wf: the start stops 0.1 s before the end");
+    wf_drag_to(&t, 1, 100, 600000);
+    CHECK(t.e == t.s + 100, "wf: the end stops 0.1 s after the start");
+    t.s = 0; t.e = 5000;
+    wf_drag_to(&t, 1, 500000, 600000);
+    CHECK(t.e == TONE_MAX_MS && t.s == 0, "wf: the end stops 3 minutes after the start");
+    t.s = 100000; t.e = 200000;
+    wf_drag_to(&t, 0, 1000, 600000);
+    CHECK(t.s == t.e - TONE_MAX_MS && t.s == 20000, "wf: the start stops 3 minutes before the end");
+    wf_drag_to(&t, 1, 700000, 600000);
+    CHECK(t.e <= 600000 && t.e - t.s <= TONE_MAX_MS, "wf: the end stays inside the file");
+    // peaks: 4 frames into 2 bars, a negative peak counts, loud ones cap at 255, and a quiet file is raised
+    memset(bars, 0, sizeof(bars));
+    pcm[0] = 1280; pcm[1] = -2560; pcm[2] = 32767; pcm[3] = -32768;
+    tone_peaks_add(bars, 2, 4, 0, pcm, 4, 1);
+    CHECK(bars[0] == 20 && bars[1] == 255, "peaks: the loudest sample of each bar, capped");
+    memset(bars, 0, sizeof(bars));
+    pcm[0] = 128; pcm[1] = 0; pcm[2] = 64; pcm[3] = 0;   // stereo: 2 frames, the louder channel counts
+    tone_peaks_add(bars, 2, 4, 2, pcm, 2, 2);
+    CHECK(bars[0] == 0 && bars[1] == 1 && bars[2] == 0, "peaks: frame0 places the block, a stereo frame counts its louder channel");
+    bars[0] = 10; bars[1] = 20;
+    tone_peaks_norm(bars, 2);
+    CHECK(bars[0] == 127 && bars[1] == 255, "peaks: the loudest bar becomes 255");
+    memset(fb, 0, sizeof(fb));
+    CHECK(tone_peaks(L"tools\\tone_test.flac", fb, WF_BARS, &dur) && dur > 900 && dur < 1100, "peaks: a real FLAC decodes to its length");
+    {
+        int i, zero = 0, top = 0;
+        for (i = 0; i < WF_BARS; ++i) { if (!fb[i]) ++zero; if (fb[i] > top) top = fb[i]; }
+        CHECK(zero == 0 && top == 255, "peaks: every bar of the FLAC has sound and the loudest is 255");
+    }
+    CHECK(!tone_peaks(L"tools\\no_such_file.flac", fb, WF_BARS, &dur), "peaks: a missing file fails");
+}
+
+// The strip in the open row: peaks load off the UI thread, the handles drag, and let go queues one tone patch.
+static void waveform_ui(void)
+{
+    AlarmTone t;
+    WCHAR cache[APP_PATH_MAX], dir[APP_PATH_MAX];
+    int i, strip = -1, x0, w;
+    ClJob j;
+    ZeroMemory(&t, sizeof(t));
+    if (!tone_file_hash(L"tools\\tone_test.flac", t.k)) { CHECK(0, "wf ui: hash of the FLAC"); return; }
+    snprintf(t.n, sizeof(t.n), "tone_test.flac");
+    t.s = 100; t.e = 900;
+    if (!tone_dir(dir, APP_PATH_MAX)) { CHECK(0, "wf ui: the cache folder"); return; }
+    CreateDirectoryW(dir, NULL);
+    if (!tone_path(&t, cache, APP_PATH_MAX) || !CopyFileW(L"tools\\tone_test.flac", cache, FALSE)) { CHECK(0, "wf ui: the FLAC is cached"); return; }
+    open_win(pal_light, 0, 96);
+    for (i = 0; i < g_nview; ++i) if (strcmp(g_view[i].id, "a0000003") == 0) { g_view[i].has_tone = TRUE; g_view[i].tone = t; }
+    rows_rebuild();
+    relayout();
+    g_open_id[0] = 0;
+    click_hit(H_ROW, "a0000003", 0);
+    g_scroll = L.scroll_max;   // the strip is below the fold of this small window
+    relayout();
+    save(L"wf-loading");   // a paint asks for the peaks
+    pump(100);
+    for (i = 0; i < 40 && !(wf_find(t.k, FALSE) && wf_find(t.k, FALSE)->state >= 2); ++i) { relayout(); pump(100); }
+    CHECK(wf_find(t.k, FALSE) && wf_find(t.k, FALSE)->state == 2 && wf_find(t.k, FALSE)->dur > 900, "wf ui: the peaks arrive off the UI thread");
+    relayout();
+    save(L"wf-open");
+    for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_WF) strip = i;
+    CHECK(strip >= 0, "wf ui: the strip is on the layout");
+    if (strip < 0) return;
+    {
+        RECT r = g_h[strip].r;
+        long long dur = wf_find(t.k, FALSE) ? wf_find(t.k, FALSE)->dur : 0;
+        int pad = S(8), y = (r.top + r.bottom) / 2, xs, xm;
+        ClItem *a;
+        clear_jobs();
+        x0 = r.left + pad;
+        w = r.right - r.left - 2 * pad;
+        xs = wf_x_of_ms(t.s, dur, x0, w);
+        xm = wf_x_of_ms(500, dur, x0, w);
+        SendMessageW(g_win, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(xs + 1, y));
+        SendMessageW(g_win, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(xm, y));
+        a = row_by_id("a0000003");
+        CHECK(a && a->tone.s >= 400 && a->tone.s <= 600 && a->tone.e == 900, "wf ui: dragging the start moves it, the end stays");
+        CHECK(njobs() == 0, "wf ui: nothing is queued while dragging");
+        save(L"wf-drag");
+        SendMessageW(g_win, WM_LBUTTONUP, 0, MAKELPARAM(xm, y));
+        CHECK(njobs() == 1, "wf ui: letting go queues one change");
+        j = last_job();
+        CHECK(j.mask == PM_TONE && j.p.has_tone && j.p.tone.s == a->tone.s && j.p.tone.e == 900 && strcmp(j.p.tone.k, t.k) == 0, "wf ui: the patch holds the new part");
+        a = row_by_id("a0000003");
+        CHECK(a && a->tone.s == j.p.tone.s, "wf ui: the typed field shows the dragged start");
+    }
+    clear_jobs();
+    if (g_win) { g_gone_id[0] = 0; g_closing = TRUE; DestroyWindow(g_win); g_closing = FALSE; }
+    DeleteFileW(cache);
+}
+
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
@@ -961,7 +1068,9 @@ int main(void)
     g_inited = TRUE;   // no worker: the queue is read here
     CreateDirectoryW(g_folder, NULL);
 
+    waveform();
     behaviour();
+    waveform_ui();
     stopwatch();
     world();
     identity();

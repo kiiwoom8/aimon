@@ -303,6 +303,88 @@ done:
 }
 
 // ---------------------------------------------------------------------------
+// The waveform (the clock window's strip): peak bars of the whole file, from one streaming decode
+
+// Fold `frames` interleaved frames, the first being file frame `frame0` of `total`, into `nbars` peak bars (0..255).
+void tone_peaks_add(BYTE *bars, int nbars, long long total, long long frame0, const short *pcm, int frames, int ch)
+{
+    int f, c;
+    if (total <= 0 || nbars <= 0 || ch < 1) return;
+    for (f = 0; f < frames; ++f) {
+        long long idx = (frame0 + f) * nbars / total;
+        if (idx < 0 || idx >= nbars) continue;
+        for (c = 0; c < ch; ++c) {
+            int v = pcm[f * ch + c];
+            if (v < 0) v = -v;
+            v >>= 7;
+            if (v > 255) v = 255;
+            if (v > bars[idx]) bars[idx] = (BYTE)v;
+        }
+    }
+}
+
+// The loudest bar becomes 255 (a quiet file still draws).
+void tone_peaks_norm(BYTE *bars, int nbars)
+{
+    int i, top = 0;
+    for (i = 0; i < nbars; ++i) if (bars[i] > top) top = bars[i];
+    if (top <= 0 || top >= 255) return;
+    for (i = 0; i < nbars; ++i) bars[i] = (BYTE)(bars[i] * 255 / top);
+}
+
+// Worker: the peaks of the whole file -> bars[nbars], its length -> *dur_ms. FALSE: not readable (or its length unknown).
+BOOL tone_peaks(const WCHAR *file, BYTE *bars, int nbars, long long *dur_ms)
+{
+    HRESULT co = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    ToneReader *rd = NULL;
+    ToneAttrs *type = NULL, *cur = NULL;
+    UINT32 ch = 0, rate = 0, bits = 0;
+    long long total, done_f = 0, dur = tone_duration_ms(file);
+    BOOL ok = FALSE;
+    memset(bars, 0, (size_t)nbars);
+    if (dur <= 0 || !file || !mf_ready() || FAILED(t_reader(file, NULL, &rd)) || !rd) goto done;
+    rd->v->SetStreamSelection(rd, T_ALL_STREAMS, FALSE);
+    if (FAILED(rd->v->SetStreamSelection(rd, T_FIRST_AUDIO, TRUE)) || FAILED(t_type(&type))) goto done;
+    type->v->SetGUID(type, &T_MAJOR, &T_AUDIO);
+    type->v->SetGUID(type, &T_SUBTYPE, &T_PCM);
+    if (FAILED(rd->v->SetCurrentMediaType(rd, T_FIRST_AUDIO, NULL, type))) goto done;
+    if (FAILED(rd->v->GetCurrentMediaType(rd, T_FIRST_AUDIO, (void **)&cur)) || !cur) goto done;
+    cur->v->GetUINT32(cur, &T_CHANNELS, &ch);
+    cur->v->GetUINT32(cur, &T_RATE, &rate);
+    cur->v->GetUINT32(cur, &T_BITS, &bits);
+    if (bits != 16 || ch < 1 || ch > 2 || rate < 8000 || rate > 192000) goto done;
+    total = dur * (long long)rate / 1000;
+    for (;;) {
+        DWORD flags = 0, got = 0, size = 0;
+        LONGLONG ts = 0;
+        ToneSample *smp = NULL;
+        ToneBuffer *buf = NULL;
+        BYTE *data = NULL;
+        if (FAILED(rd->v->ReadSample(rd, T_FIRST_AUDIO, 0, &got, &flags, &ts, (void **)&smp))) goto done;
+        if (smp && SUCCEEDED(smp->v->ConvertToContiguousBuffer(smp, (void **)&buf)) && buf) {
+            if (SUCCEEDED(buf->v->Lock(buf, &data, NULL, &size)) && data) {
+                long long first = ts * (long long)rate / 10000000;
+                tone_peaks_add(bars, nbars, total, first, (const short *)(const void *)data, (int)(size / (ch * 2)), (int)ch);
+                done_f = first + (long long)size / (ch * 2);
+                buf->v->Unlock(buf);
+            }
+            TREL(buf);
+        }
+        if (smp) TREL(smp);
+        if ((flags & T_EOS) || done_f >= total) break;
+    }
+    tone_peaks_norm(bars, nbars);
+    *dur_ms = dur;
+    ok = TRUE;
+done:
+    TREL(cur);
+    TREL(type);
+    TREL(rd);
+    if (SUCCEEDED(co)) CoUninitialize();
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
 // The file: SHA-256, the download (a worker)
 
 BOOL tone_file_hash(const WCHAR *path, char out[65])
@@ -614,6 +696,7 @@ static DWORD WINAPI preview_thread(LPVOID param)
 
 void tone_preview(const WCHAR *file, long long s, long long e)
 {
+    tone_init();   // idempotent, UI thread
     PreviewJob *j = (PreviewJob *)calloc(1, sizeof(*j));
     HANDLE th;
     if (!j) return;
@@ -627,6 +710,7 @@ void tone_preview(const WCHAR *file, long long s, long long e)
 
 void tone_preview_stop(void)
 {
+    tone_init();   // idempotent, UI thread
     InterlockedIncrement(&g_prev_gen);
     prev_lock();
     tone_player_stop(g_prev_player);
@@ -637,6 +721,7 @@ void tone_preview_stop(void)
 // An alarm starts (on) or stops ringing: the preview gives way, and keeps away while it rings.
 void tone_ring_state(BOOL on)
 {
+    tone_init();   // idempotent, UI thread
     prev_lock();
     InterlockedIncrement(&g_prev_gen);
     if (on) { tone_player_stop(g_prev_player); g_prev_player = NULL; }
