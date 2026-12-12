@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.mjs';
 import { createGasEnv } from './gas-env.mjs';
 import { createCalCycle } from './cal-cycle.mjs';
+import { createToneCycle } from './tone-cycle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const E = process.env;
@@ -56,6 +57,8 @@ export const CFG = {
   compactBytes: Number(E.AIMON_API_COMPACT || 8 * 1024 * 1024),
   agenda: E.AIMON_AGENDA_URL || 'http://127.0.0.1:8788',   // web/agenda.py: the calendar tab's Google sync (cal-cycle.mjs)
   calEvery: Number(E.AIMON_CAL_EVERY || 300000), calDebounce: Number(E.AIMON_CAL_DEBOUNCE || 5000),
+  toneCycle: E.AIMON_TONE_CYCLE !== '0',
+  toneParcel: E.AIMON_TONE_PARCEL || 'http://127.0.0.1:8790',
   calCycle: E.AIMON_CAL_CYCLE !== '0'
 };
 const SIG_TTL = 300000;
@@ -105,6 +108,7 @@ export function startApi(cfg = CFG) {
   let mode = readMode(cfg.modeFile), draining = false;
   const used = new Map();   // signature -> expiry, one use each
   if (cfg.calCycle) cal = createCalCycle({ ctx, store, agenda: cfg.agenda, every: cfg.calEvery, debounce: cfg.calDebounce, enabled: () => mode === 'local' && !draining, log }).start();
+  const tones = cfg.toneCycle ? createToneCycle({ ctx, store, base: cfg.toneParcel, enabled: () => mode === 'local' && !draining, log }).start() : null;
   const t0 = Date.now();
   const counts = { calls: 0, waits: 0, proxied: 0, limited: 0 };
   const loadedFile = path.join(cfg.data, 'loaded.json');
@@ -347,6 +351,7 @@ export function startApi(cfg = CFG) {
     server.closeAllConnections?.();
     clearInterval(sweeper);
     if (cal) cal.stop();
+    if (tones) tones.stop();
     store.close();
   }
   return new Promise((resolve, reject) => {

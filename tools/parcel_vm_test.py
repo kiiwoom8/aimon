@@ -93,6 +93,35 @@ def main():
         st, _, d = req(port, "GET", "/parcel/ping")
         check("ping", st == 200 and js(d).get("ok") is True)
 
+        # Retained alarm tones use account-scoped tickets and content hashes.
+        account = "a" * 64
+        payload = b"alarm tone test"
+        key = hashlib.sha256(payload).hexdigest()
+        exp = int(time.time() * 1000) + 60000
+        up = "/parcel/tone-up/%s/%s?n=%d&e=%d&s=%s" % (account, key, len(payload), exp, sig("tone-up", account, key, len(payload), exp))
+        get = "/parcel/tone/%s/%s?e=%d&s=%s" % (account, key, exp, sig("tone-get", account, key, exp))
+        st, _, _ = req(port, "POST", "/parcel/tone-up/%s/%s?n=%d&e=%d" % (account, key, len(payload), exp), payload)
+        check("tone upload requires a ticket", st == 403)
+        past = exp - 120000
+        expired = "/parcel/tone-up/%s/%s?n=%d&e=%d&s=%s" % (account, key, len(payload), past, sig("tone-up", account, key, len(payload), past))
+        st, _, _ = req(port, "POST", expired, payload)
+        check("expired tone ticket refused", st == 403)
+        st, _, _ = req(port, "POST", up, b"x" * len(payload))
+        check("tone checksum mismatch refused", st == 400)
+        st, _, _ = req(port, "GET", get)
+        check("mismatched tone not kept", st == 404)
+        st, _, receipt = req(port, "POST", up, payload)
+        check("tone upload and receipt", st == 200 and js(receipt).get("r") == sig("tone-ok", account, key, len(payload), exp))
+        st, headers, data = req(port, "GET", get)
+        check("tone download preserves bytes and safe headers", st == 200 and data == payload and headers.get("x-content-type-options") == "nosniff")
+        huge = 40 * 1024 * 1024 + 1
+        oversized = "/parcel/tone-up/%s/%s?n=%d&e=%d&s=%s" % (account, key, huge, exp, sig("tone-up", account, key, huge, exp))
+        st, _, _ = req(port, "POST", oversized, b"")
+        check("tone size cap", st == 413)
+        delete = "/parcel/tone-del/%s/%s?e=%d&s=%s" % (account, key, exp, sig("tone-del", account, key, exp))
+        st, _, _ = req(port, "POST", delete, b"")
+        check("tone delete", st == 200)
+
         a = "0123456789abcdef"
         body = bytes(range(256)) * 100   # 25,600 bytes
         n = len(body)

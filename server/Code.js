@@ -106,7 +106,7 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
                 notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1, noteArc: 1, noteImport: 1,
                  links: 1, linkAdd: 1, linkSet: 1, linkDel: 1, linkMove: 1, linkFolder: 1, linkUsed: 1, linkIcon: 1, linkIcons: 1,
-                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, clock: 1, clockSet: 1,
+                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, alarmToneBegin: 1, alarmToneFinish: 1, alarmToneGet: 1, alarmToneList: 1, clock: 1, clockSet: 1,
                  calList: 1, calOne: 1, calAdd: 1, calSet: 1, calDel: 1, calParse: 1, calSync: 1 };
 /* documents `wait` reports by seq only (a big list, asked for with `since` through its own call; an old client would download all of it at every change) */
 var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal|notesarc)$/;
@@ -526,6 +526,10 @@ var API_ = {
   clockSet: function (me, a) { return clockSet_(me.account, me.device, a); },
   alarms: function (me) { return alarmsView_(me.account); },
   alarmParse: function (me, a) { return alarmPreview_(me.account, a); },
+  alarmToneBegin: function (me, a) { return toneBegin_(me.account, a); },
+  alarmToneFinish: function (me, a) { return toneFinish_(me.account, a); },
+  alarmToneGet: function (me, a) { return toneGet_(me.account, a); },
+  alarmToneList: function (me) { return toneList_(me.account); },
   alarmAdd: function (me, a) { return alarmDo_(me.account, me.device, 'add', a); },
   alarmSet: function (me, a) { return alarmDo_(me.account, me.device, 'set', a); },
   alarmDel: function (me, a) { return alarmDo_(me.account, me.device, 'del', a); },
@@ -2188,6 +2192,10 @@ var WEB_ = {
   clockSet: function (token, a) { return clockSet_(webSession_(token).a, 'web', a[0]); },
   alarms: function (token) { return alarmsView_(webSession_(token).a); },
   alarmParse: function (token, a) { return alarmPreview_(webSession_(token).a, a[0]); },
+  alarmToneBegin: function (token, a) { return toneBegin_(webSession_(token).a, a[0]); },
+  alarmToneFinish: function (token, a) { return toneFinish_(webSession_(token).a, a[0]); },
+  alarmToneGet: function (token, a) { return toneGet_(webSession_(token).a, a[0]); },
+  alarmToneList: function (token) { return toneList_(webSession_(token).a); },
   alarmAdd: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'add', a[0]); },
   alarmSet: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'set', a[0]); },
   alarmDel: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'del', a[0]); },

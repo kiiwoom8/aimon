@@ -119,6 +119,13 @@ def used():
                 total += os.path.getsize(os.path.join(d, f))
         except OSError:
             pass
+    tone_root = os.path.join(ROOT, "tones")
+    for directory, _, files in os.walk(tone_root):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(directory, name))
+            except OSError:
+                pass
     return total
 
 
@@ -226,6 +233,9 @@ class Handler(BaseHTTPRequestHandler):
         return path, (m.group(1), m.group(2)) if m else (None, None), query(q)
 
     def do_GET(self):
+        if self.path.startswith("/parcel/tone/"):
+            self.tone("get")
+            return
         try:
             path, (op, id_), q = self.route()
             if path == "/parcel/ping":
@@ -260,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"ok": False, "error": "internal: error"})
 
     def do_POST(self):
+        if self.path.startswith(("/parcel/tone-up/", "/parcel/tone-del/")):
+            self.tone("post")
+            return
         try:
             n = int(self.headers.get("Content-Length", "-1"))
         except ValueError:
@@ -307,6 +320,103 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:   # noqa: BLE001
             print("parcel: internal %s" % type(e).__name__, file=sys.stderr, flush=True)
             self.reply(500, {"ok": False, "error": "internal: error"})
+
+    def tone(self, method):
+        n = -1
+        part = None
+        admitted = False
+        try:
+            path, _, query_string = self.path.partition("?")
+            if len(self.path) > URL_MAX:
+                raise Bad(414, "invalid_argument: address too long")
+            m = re.fullmatch(r"/parcel/(tone-up|tone|tone-del)/([0-9a-f]{64})/([0-9a-f]{64})", path)
+            if not m:
+                raise Bad(404, "not_found: no such path")
+            op, account, key = m.groups()
+            if (method == "get") != (op == "tone"):
+                raise Bad(404, "not_found: no such path")
+            q = query(query_string)
+            if method == "post":
+                try:
+                    n = int(self.headers.get("Content-Length", "-1"))
+                except ValueError:
+                    n = -1
+            d = os.path.join(ROOT, "tones", account)
+            target = os.path.join(d, key)
+            if op == "tone-up":
+                want = q("n")
+                if not re.fullmatch(r"[1-9]\d{0,9}", want):
+                    raise Bad(400, "invalid_argument: bad size")
+                check_ticket(("tone-up", account, key, want), q("e"), q("s"))
+                size = int(want)
+                if size > 40 * 1024 * 1024:
+                    raise Bad(413, "invalid_argument: a tone is at most 40 MiB")
+                if n != size:
+                    raise Bad(400, "invalid_argument: body size mismatch")
+                if used() + size > MAX_TOTAL or shutil.disk_usage(ROOT).free - size < MIN_FREE:
+                    raise Bad(507, "busy: the parcel store is full")
+                admit()
+                admitted = True
+                os.makedirs(d, mode=0o700, exist_ok=True)
+                part = os.path.join(d, key + ".part." + str(threading.get_ident()))
+                digest = hashlib.sha256()
+                remaining = size
+                with open(part, "wb") as f:
+                    while remaining:
+                        chunk = self.rfile.read(min(CHUNK, remaining))
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        f.write(chunk)
+                        remaining -= len(chunk)
+                n = 0
+                if remaining or digest.hexdigest() != key:
+                    raise Bad(400, "invalid_argument: tone checksum or size mismatch")
+                os.replace(part, target)
+                part = None
+                self.reply(200, {"ok": True, "bytes": size, "r": sign("tone-ok", account, key, size, q("e"))})
+                return
+            if op == "tone-del":
+                check_ticket(("tone-del", account, key), q("e"), q("s"))
+                if n > 0:
+                    self.drain(n)
+                    n = 0
+                try:
+                    os.remove(target)
+                except FileNotFoundError:
+                    pass
+                self.reply(200, {"ok": True})
+                return
+            check_ticket(("tone-get", account, key), q("e"), q("s"))
+            try:
+                f = open(target, "rb")
+            except OSError:
+                raise Bad(404, "not_found: no such tone")
+            with f:
+                self.head(200, "application/octet-stream", os.fstat(f.fileno()).st_size, {
+                    "Content-Disposition": "attachment; filename=\"tone\"",
+                    "Content-Security-Policy": "default-src 'none'; sandbox",
+                    "Cross-Origin-Resource-Policy": "same-origin",
+                })
+                while True:
+                    chunk = f.read(CHUNK)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except Bad as e:
+            if n > 0:
+                self.drain(n)
+            self.reply(e.status, {"ok": False, "error": e.text})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            print("parcel tone: internal %s" % type(e).__name__, file=sys.stderr, flush=True)
+            self.close_connection = True
+        finally:
+            if part and os.path.exists(part):
+                os.remove(part)
+            if admitted:
+                leave()
 
     def upload(self, id_, n):
         d = folder(id_)

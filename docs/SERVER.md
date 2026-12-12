@@ -1185,6 +1185,8 @@ docs/I18N.md is the full picture; the server's part:
 
 ## Parcels (since 2026-12-04)
 
+Alarm tones use account-hashed, SHA-256-addressed files under the parcel service `tones/` directory. `alarmToneBegin {k,n,size}` returns `{have:true}` or a signed raw upload URL; a successful POST returns `{ok,bytes,r}`. `alarmToneFinish {k,r}` verifies the receipt, bound to the upload ticket expiry, before listing the file. `alarmToneGet {k}` returns a one-hour download URL and `alarmToneList` returns the account's tones newest first. An alarm's `{k,n,s,e}` tone must name an owned file and a part of at most 180 seconds. Files are at most 40 MiB; mp3, m4a, aac, wav and flac are accepted. The ordinary parcel sweep does not expire tones; the VM tone cycle deletes only tones unused by any alarm for 30 days, and blocks new references while deletion is in flight. The web editor is a separate change. Checks: `tools/alarms_test.mjs`, `tools/parcel_vm_test.py`, `tools/tone_cycle_test.mjs`, `tools/api_vm_test.mjs`.
+
 Kim 2026-12-04: "aimon is synced with any device. using this feature, i want to implement file transfer module (for ex load up
 an image to nyamo then send to wanted device, then nyamo delivers that to the device with bag on her)". A file goes from one
 device of an account to another, and the pet carries it there. Code: `server/Parcel.js` (one scope with `Code.js`), `web/parcel.py`

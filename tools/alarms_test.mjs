@@ -111,6 +111,39 @@ const done = (id, at, act, who = kim.pc, w) => dev(who, 'alarmDone', { req: req(
 const del = id => dev(kim.pc, 'alarmDel', { req: req(), id });
 const get = id => dev(kim.pc, 'alarms').items.find(i => i.id === id);
 
+// Custom tone metadata round-trips on both surfaces and rejects invalid selections.
+{
+  const tone = { k: 'a'.repeat(64), n: 'wake.flac', s: 1200, e: 181200 };
+  const begin = dev(kim.pc, 'alarmToneBegin', { k: tone.k, n: tone.n, size: 123 });
+  ok(begin.url.includes('/parcel/tone-up/'), 'upload URL');
+  refuses(() => dev(kim.pc, 'alarmToneFinish', { k: tone.k, r: '0'.repeat(64) }), /invalid_argument/, 'bad receipt');
+  refuses(() => dev(mia.pc, 'alarmToneGet', { k: tone.k }), /not_found/, 'other account cannot get tone');
+  const receipt = createHmac('sha256', BACKUP).update('tone-ok\n' + env.toneAccount_(kim.aid) + '\n' + tone.k + '\n123\n' + begin.exp).digest('hex');
+  dev(kim.pc, 'alarmToneFinish', { k: tone.k, r: receipt });
+  ok(dev(kim.pc, 'alarmToneGet', { k: tone.k }).url.includes('/parcel/tone/'), 'download URL');
+  eq(dev(kim.pc, 'alarmToneBegin', { k: tone.k, n: tone.n, size: 123 }).have, true, 'deduplicated upload');
+  const [item] = add(kim.pc, { alarm: { t: '07:00', tone } });
+  eq(item.tone, tone, 'custom tone on add');
+  eq(web(kim, 'alarms').items.find(i => i.id === item.id).tone, tone, 'web sees custom tone');
+  for (const bad of [{ ...tone, e: 181201 }, { ...tone, s: -1 }, { ...tone, e: 1200 },
+    { ...tone, n: 'wake.ogg' }, { ...tone, n: '../wake.wav' }, { ...tone, k: 'bad' }])
+    refuses(() => set(item.id, { tone: bad }), /invalid_argument/, 'invalid tone');
+  eq(set(item.id, { tone: null }).tone, null, 'clear custom tone');
+  dev(kim.pc, 'alarmDel', { req: req(), id: item.id });
+  const beforeGc = clock;
+  later(29 * DAY);
+  ok(!env.toneGcPlan_().some(x => x.k === tone.k), 'unused tone kept for 30 days');
+  later(2 * DAY);
+  const plan = env.toneGcPlan_();
+  ok(plan.some(x => x.k === tone.k), 'unused tone scheduled for cleanup');
+  refuses(() => add(kim.pc, { alarm: { t: '07:00', tone } }), /not_found/, 'cannot attach tone during cleanup');
+  ok(env.toneGcApply_(kim.aid, tone.k), 'completed cleanup removes metadata');
+  dev(kim.pc, 'alarmToneBegin', { k: tone.k, n: tone.n, size: 123 });
+  refuses(() => dev(kim.pc, 'alarmToneFinish', { k: tone.k, r: receipt }), /invalid_argument/, 'old receipt cannot be replayed');
+  setNow(beforeGc);
+}
+
+
 const r1 = req();
 v = dev(kim.phone, 'alarmAdd', { req: r1, text: '내일 7시 기상' });
 const id1 = v.id;

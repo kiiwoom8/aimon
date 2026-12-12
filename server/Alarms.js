@@ -154,7 +154,7 @@ function alarmsView_(aid) {
   var items = alarmSettle_(doc.items, now).map(function (it) {
     return { id: it.id, kind: it.kind, label: it.label, on: it.on, t: it.t, days: it.days, at: it.at, mins: it.mins, dev: it.dev, rise: it.rise,
       hol: it.hol, snz: it.snz, hard: it.hard, pre: it.pre, skip: it.skip > now ? it.skip : 0, since: it.since, ack: it.ack, snooze: it.snooze, autos: it.autos, rev: it.rev,
-      fires: alarmFires_(it, now, doc.tz), live: alarmLive_(it, now, doc.tz) };
+      tone: it.tone || null, fires: alarmFires_(it, now, doc.tz), live: alarmLive_(it, now, doc.tz) };
   });
   return { now: now, seq: d ? Number(d.seq) || 0 : 0, tz: doc.tz, max: ALARMS_.MAX, phone: phone, armed: armed, items: items };
 }
@@ -173,10 +173,110 @@ function alarmLabel_(v) {
   return s;
 }
 
+/* Account-private tone metadata: a pending upload is not a usable tone until its signed receipt is checked. */
+function toneDoc_(aid) {
+  var d = read_('tone:' + aid) || {};
+  return { list: Array.isArray(d.list) ? d.list : [], pending: Array.isArray(d.pending) ? d.pending : [] };
+}
+function toneAccount_(aid) { return hash_('tone-account\n' + aid); }
+function toneKey_(key) {
+  if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) throw new Error('invalid_argument: invalid tone key');
+  return key;
+}
+function toneList_(aid) { return toneDoc_(aid).list.slice().sort(function (a, b) { return b.at - a.at; }); }
+function toneBegin_(aid, a) {
+  parcelSetup_(); a = a || {};
+  var k = toneKey_(a.k), n = String(a.n || ''), size = Number(a.size), now = Date.now();
+  if (!/\.(mp3|m4a|aac|wav|flac)$/i.test(n) || parcelName_(n) !== n ||
+      !Number.isSafeInteger(size) || size < 1 || size > 40 * 1024 * 1024)
+    throw new Error('invalid_argument: unsupported tone name or size');
+  return locked_(function () {
+    var d = toneDoc_(aid), existing = d.list.filter(function (x) { return x.k === k; })[0];
+    if (existing && existing.gc) throw new Error('busy: tone cleanup in progress');
+    if (existing) return { have: true };
+    d.pending = d.pending.filter(function (x) { return x.exp > now && x.k !== k; });
+    if (d.list.length + d.pending.length >= 30) throw new Error('busy: too many tones');
+    var exp = now + 1800000, account = toneAccount_(aid);
+    d.pending.push({ k: k, n: n, size: size, exp: exp });
+    write_('tone:' + aid, d);
+    var ticket = opsHmac_('tone-up\n' + account + '\n' + k + '\n' + size + '\n' + exp);
+    return { url: PARCEL_.VM + '/parcel/tone-up/' + account + '/' + k + '?n=' + size + '&e=' + exp + '&s=' + ticket, exp: exp };
+  });
+}
+function toneFinish_(aid, a) {
+  a = a || {}; var k = toneKey_(a.k), r = String(a.r || ''), now = Date.now();
+  return locked_(function () {
+    var d = toneDoc_(aid), item = d.list.filter(function (x) { return x.k === k; })[0];
+    if (item) return item;
+    var p = d.pending.filter(function (x) { return x.k === k && x.exp > now; })[0];
+    if (!p || !/^[0-9a-f]{64}$/.test(r) || r !== opsHmac_('tone-ok\n' + toneAccount_(aid) + '\n' + k + '\n' + p.size + '\n' + p.exp))
+      throw new Error('invalid_argument: invalid tone receipt');
+    item = { k: k, n: p.n, size: p.size, at: now, unusedAt: now };
+    d.pending = d.pending.filter(function (x) { return x.k !== k; });
+    d.list.push(item); write_('tone:' + aid, d); return item;
+  });
+}
+function toneGet_(aid, a) {
+  var k = toneKey_(a && a.k), item = toneDoc_(aid).list.filter(function (x) { return x.k === k; })[0];
+  if (!item) throw new Error('not_found: no such tone');
+  if (item.gc) throw new Error('busy: tone cleanup in progress');
+  var account = toneAccount_(aid), exp = Date.now() + 3600000;
+  var sig = opsHmac_('tone-get\n' + account + '\n' + k + '\n' + exp);
+  return { url: PARCEL_.VM + '/parcel/tone/' + account + '/' + k + '?e=' + exp + '&s=' + sig, exp: exp, n: item.n, size: item.size };
+}
+
+/* The VM alone calls these. A gc-marked tone cannot be newly attached while the delete is in flight. */
+function toneGcPlan_() {
+  var now = Date.now(), out = [];
+  props_().getKeys().filter(function (k) { return k.indexOf('tone:') === 0; }).forEach(function (name) {
+    var aid = name.slice(5), d = toneDoc_(aid), used = {};
+    alarmsDoc_(aid).items.forEach(function (x) { if (x.tone && x.tone.k) used[x.tone.k] = 1; });
+    d.list.forEach(function (x) {
+      if (used[x.k]) { x.unusedAt = 0; return; }
+      if (!x.unusedAt) { x.unusedAt = now; return; }
+      if (!x.gc && now - x.unusedAt < 30 * 86400000) return;
+      x.gc = 1;
+      var account = toneAccount_(aid), exp = now + 3600000;
+      var sig = opsHmac_('tone-del\n' + account + '\n' + x.k + '\n' + exp);
+      out.push({ aid: aid, k: x.k, path: '/parcel/tone-del/' + account + '/' + x.k + '?e=' + exp + '&s=' + sig });
+    });
+    write_(name, d);
+  });
+  return out;
+}
+function toneGcApply_(aid, k) {
+  return locked_(function () {
+    var d = toneDoc_(aid), used = alarmsDoc_(aid).items.some(function (x) { return x.tone && x.tone.k === k; });
+    if (used) return false;
+    var before = d.list.length;
+    d.list = d.list.filter(function (x) { return x.k !== k || !x.gc; });
+    if (before !== d.list.length) write_('tone:' + aid, d);
+    return before !== d.list.length;
+  });
+}
+
+function alarmTone_(tone) {
+  if (tone === null) return null;
+  if (!tone || typeof tone !== 'object' || Array.isArray(tone) ||
+      typeof tone.k !== 'string' || !/^[0-9a-f]{64}$/.test(tone.k) || typeof tone.n !== 'string' ||
+      !/\.(mp3|m4a|aac|wav|flac)$/i.test(tone.n) ||
+      !Number.isSafeInteger(tone.s) || !Number.isSafeInteger(tone.e) ||
+      tone.s < 0 || tone.e <= tone.s || tone.e - tone.s > 180000)
+    throw alarmErr_('invalid_argument', 'patch');
+  var n = parcelName_(tone.n);
+  if (!n || n !== tone.n) throw alarmErr_('invalid_argument', 'patch');
+  return { k: tone.k, n: n, s: tone.s, e: tone.e };
+}
+
 /* lays the fields of `p` (a new alarm or a patch) over `it`; a change of when it rings starts it afresh, so no past time rings */
-function alarmApply_(it, p, now, tz) {
+function alarmApply_(it, p, now, tz, aid) {
   var any = false, when = false, k, c;
   if (p.label !== undefined) { it.label = alarmLabel_(p.label); any = true; }
+  if (p.tone !== undefined) {
+    var t = alarmTone_(p.tone);
+    if (t && !toneDoc_(aid).list.some(function (x) { return x.k === t.k && !x.gc; })) throw new Error('not_found: no such tone');
+    it.tone = t; any = true;
+  }
   if (p.dev !== undefined) {
     if (['auto', 'phone', 'pc', 'all'].indexOf(p.dev) < 0) throw alarmErr_('invalid_argument', 'patch');
     it.dev = p.dev; any = true;
@@ -282,8 +382,8 @@ function alarmDo_(aid, by, op, a) {
       do id = 'a' + random_().slice(0, 8); while (doc.items.some(function (x) { return x.id === id; }));
       it = { id: id, kind: timer ? 'timer' : 'alarm', label: '', on: 1, t: '00:00', days: 0, at: 0, mins: 0, dev: 'auto', rise: 1, hol: 0, snz: 5,
         hard: 0, pre: 30, skip: 0, since: now, ack: 0, act: '', org: 0, snooze: 0, autos: 0, rev: 0 };
-      ['t', 'days', 'at', 'mins', 'label', 'dev', 'rise', 'hol', 'snz', 'hard', 'pre'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) q[k] = p[k]; });
-      alarmApply_(it, q, now, doc.tz);
+      ['t', 'days', 'at', 'mins', 'label', 'dev', 'rise', 'hol', 'snz', 'hard', 'pre', 'tone'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) q[k] = p[k]; });
+      alarmApply_(it, q, now, doc.tz, aid);
       doc.items.push(it);
     } else {
       doc.items.forEach(function (x) { if (x.id === String(a.id || '')) it = x; });
@@ -299,7 +399,7 @@ function alarmDo_(aid, by, op, a) {
             view = alarmsView_(aid); view.stored = false; view.reason = 'stale'; return view;
           }
         }
-        alarmApply_(it, patch, now, doc.tz);
+        alarmApply_(it, patch, now, doc.tz, aid);
       }
       else if (!alarmDone_(doc, it, Math.floor(Number(a.at)), String(a.act || ''), a.w, now)) return alarmsView_(aid);
     }
@@ -308,6 +408,10 @@ function alarmDo_(aid, by, op, a) {
     doc.reqs.push(req);
     while (doc.reqs.length > ALARMS_.REQ_KEEP) doc.reqs.shift();
     write_(docKey_(aid, 'alarms'), { seq: n, value: { tz: doc.tz, items: doc.items, reqs: doc.reqs }, at: now, by: by });
+    var tones = toneDoc_(aid), referenced = {};
+    doc.items.forEach(function (x) { if (x.tone && x.tone.k) referenced[x.tone.k] = 1; });
+    tones.list.forEach(function (x) { if (referenced[x.k]) x.unusedAt = 0; else if (!x.unusedAt) x.unusedAt = now; });
+    if (tones.list.length) write_('tone:' + aid, tones);
     view = alarmsView_(aid);
     if (op === 'add') view.id = it.id;
     return view;
