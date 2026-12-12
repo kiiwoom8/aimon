@@ -259,7 +259,8 @@
    "action": "NODDING HELLO while sitting: a happy bow and a raised front paw",
    "detail": "1 exactly as the reference. 2 the near front paw lifts a little. 3 the paw raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the wings bouncing. 8 the paw lowers. 9 almost down. 10 exactly as the reference. The far front paw stays planted. Keep her sitting body and both hind legs and paws exactly in place in every drawing, as in cell 1: only the head, one raised arm, ears, wings and tail move, and each drawing moves only a little from the one before.",
    "refine_max_step": 0.025,
-   "order": "1,2,3,5,7,8,9,10"
+   "order": "1,2,3,5,7,8,9,10",
+   "no_refine": true
   },
   {
    "id": "grab_start",
@@ -488,7 +489,8 @@
    "ms": "60",
    "action": "SLOWING FROM A RUN TO A WALK (in place, no forward travel)",
    "detail": "1 exactly as cell 1: the gathered gallop pose. 2 the front paws land and brace, the body rises and slows, ears and wings coming up. 3 a long walking step, the hind paw coming through under the body. 4 exactly as the last cell: a walking contact pose.",
-   "hub_ends": true
+   "hub_ends": true,
+   "refine_max_step": 0.09
   }
  ],
  "derived_commands": {

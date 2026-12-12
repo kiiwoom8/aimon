@@ -196,7 +196,11 @@
           "sleep_shift": "art/porong/clips/sleep_shift.png",
           "guard": "art/porong/clips/guard.png",
           "react_tap": "art/porong/clips/react_tap.png",
-          "skill": "art/porong/clips/skill.png"
+          "skill": "art/porong/clips/skill.png",
+          "run_start": "art/porong/clips/run_start.png",
+          "blink": "art/porong/clips/blink.png",
+          "wave": "art/porong/clips/wave.png",
+          "run_stop": "art/porong/clips/run_stop.png"
         },
         "hubs": {
           "sit": "art/porong/hubs/sit.png",
