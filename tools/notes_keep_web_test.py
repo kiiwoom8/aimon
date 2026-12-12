@@ -301,13 +301,19 @@ def archive(pg):
     c = last_call(pg)
     check(c['fn'] == 'noteSet' and c['args'][2] == {'arc': 1}, '보관: noteSet {arc: 1} (%r)' % c)
     pg.wait_for_function("document.querySelectorAll('.nt-row').length === 2")
+    try: pg.wait_for_function("document.getElementById('msg').classList.contains('undo')", timeout=5000)   # the row hides at once; the toast comes with the server's answer
+    except Exception: pass
     check(pg.evaluate("document.getElementById('msg').classList.contains('undo')"), '보관: 되돌리기 shows')
     check('(1)' in pg.evaluate("document.getElementById('noteMenuArc').textContent"), '보관: the menu counts it')
     reset(pg)
     pg.click('#undoBtn')
     pg.wait_for_function("document.querySelectorAll('.nt-row').length === 3")
-    c = pg.evaluate("__fake.calls.map(function (c) { return c.args[2]; })")
-    check(c[0] == {'arc': 0} and 'after' in c[1], '보관: 되돌리기 restores, then puts it back in place (%r)' % c)
+    # only the noteSet calls: the archive list's own reload (noteArc) may land before or after reset()
+    sets = "__fake.calls.filter(function (c) { return c.fn === 'noteSet'; })"
+    try: pg.wait_for_function(sets + ".length >= 2", timeout=5000)
+    except Exception: pass
+    c = pg.evaluate(sets + ".map(function (c) { return c.args[2]; })")
+    check(len(c) == 2 and c[0] == {'arc': 0} and 'after' in c[1], '보관: 되돌리기 restores, then puts it back in place (%r)' % c)
     # the archive view
     pg.evaluate("__fake.arc = [{ id: 'n000000aa', text: 'old [x] note', k: 1, c: 2, at: 1, arc: 1700000000000 }, { id: 'n000000bb', text: 'older', k: 1, c: 0, at: 1, arc: 1600000000000 }]; ntRender(__fake.view())")
     pg.click('#noteMenuBtn')
