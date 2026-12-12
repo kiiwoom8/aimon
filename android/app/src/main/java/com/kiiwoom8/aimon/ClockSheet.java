@@ -193,9 +193,10 @@ final class ClockSheet extends FrameLayout {
         for (int i = 0; i < tabViews.size(); i++) {
             boolean on = i == k;
             TextView tv = tabViews.get(i);
-            tv.setTextColor(on ? ui.t.accInk : ui.t.ink2);
-            tv.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tv.setBackground(on ? ui.round(ui.t.acc, 15) : null);
+            tv.setTextColor(on ? ui.t.acc : ui.t.ink2);   // surface-3 thumb, raised in light (docs/DESIGN.md "Segmented")
+            tv.setTypeface(Typeface.create("sans-serif-medium", on ? Typeface.BOLD : Typeface.NORMAL));
+            tv.setBackground(on ? ui.round(ui.t.surface3, 15) : null);
+            tv.setElevation(on && (ui.t.surface >> 16 & 0xff) + (ui.t.surface >> 8 & 0xff) + (ui.t.surface & 0xff) > 384 ? ui.px(1.5f) : 0);   // light only
         }
         String line = counts.get(pages.get(k));
         count.setText(line == null ? "" : line);

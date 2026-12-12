@@ -47,7 +47,11 @@ final class PetCard {
     }
 
     static Dialog show(Activity a, String title, String message, String[] choices, DialogInterface.OnClickListener pick) {
-        Dialog dialog = card(a, title, message, null, choices, pick);
+        return show(a, title, message, choices, pick, false);
+    }
+
+    static Dialog show(Activity a, String title, String message, String[] choices, DialogInterface.OnClickListener pick, boolean danger) {
+        Dialog dialog = card(a, title, message, null, choices, pick, danger);
         dialog.setOnCancelListener(d -> a.finish());
         return dialog;
     }
@@ -81,7 +85,12 @@ final class PetCard {
 
     private static Dialog card(Context a, String title, String message, View picker, String[] choices,
                                DialogInterface.OnClickListener pick) {
-        Dialog dialog = build(a, title, message, picker, choices, pick);
+        return card(a, title, message, picker, choices, pick, false);
+    }
+
+    private static Dialog card(Context a, String title, String message, View picker, String[] choices,
+                               DialogInterface.OnClickListener pick, boolean danger) {
+        Dialog dialog = build(a, title, message, picker, choices, pick, danger);
         dialog.show();
         int width = Math.min(dp(a, 380), a.getResources().getDisplayMetrics().widthPixels - dp(a, 32));
         dialog.getWindow().setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
@@ -91,6 +100,12 @@ final class PetCard {
     /** the card's dialog with its content, not shown (UiShotsTest draws its decor view; a Dialog on a plain Context cannot be shown) */
     static Dialog build(Context a, String title, String message, View picker, String[] choices,
                         DialogInterface.OnClickListener pick) {
+        return build(a, title, message, picker, choices, pick, false);
+    }
+
+    /** `danger`: the first choice destroys something, so it is filled `bad` with `surface` text */
+    static Dialog build(Context a, String title, String message, View picker, String[] choices,
+                        DialogInterface.OnClickListener pick, boolean danger) {
         PetBubble.Theme t = PetBubble.themeOf(a);
         // A tap outside the card closes it. Dialog's own test measures against the decor view, which a translucent
         // activity's theme can leave screen-sized (Kim 2026-12-12: PageAccessActivity's card stayed): test the card itself.
@@ -130,11 +145,13 @@ final class PetCard {
         for (int i = 0; i < choices.length; i++) {
             final int index = i;
             TextView row = label(a, choices[i], t.ink, Ui.T_BODY);
-            row.setMinHeight(dp(a, 44));
+            boolean confirm = message != null || picker != null;   // a confirm card: the first choice is the action (filled), the rest ghost
+            row.setMinHeight(dp(a, 40));
             row.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             row.setGravity(Gravity.CENTER);
+            row.setTextColor(confirm ? (i == 0 ? (danger ? t.surface : t.accInk) : t.ink2) : t.ink);
             row.setBackground(new RippleDrawable(ColorStateList.valueOf(t.ripple),
-                    round(a, (message != null || picker != null) && i == 0 ? t.accSoft : t.surface2, Ui.R_SM), null));
+                    confirm && i > 0 ? null : round(a, confirm ? (danger ? t.bad : t.acc) : t.surface2, Ui.R_SM), null));
             row.setOnClickListener(v -> {
                 if (!dialog.isShowing()) return;
                 dialog.dismiss();

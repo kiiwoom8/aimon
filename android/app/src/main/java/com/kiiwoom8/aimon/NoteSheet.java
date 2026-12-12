@@ -496,9 +496,10 @@ final class NoteSheet extends FrameLayout {
         for (int i = 0; i < 3; i++) {
             TextView tv = i == 0 ? tabTodo : i == 1 ? tabMemo : tabCal;
             boolean on = i == tab;
-            tv.setTextColor(on ? t.accInk : t.ink2);
-            tv.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tv.setBackground(on ? round(t.acc, 15) : null);
+            tv.setTextColor(on ? t.acc : t.ink2);   // the thumb is surface 3 (raised in light), never a filled accent
+            tv.setTypeface(Typeface.create("sans-serif-medium", on ? Typeface.BOLD : Typeface.NORMAL));
+            tv.setBackground(on ? round(t.surface3, 15) : null);
+            tv.setElevation(on && !dark() ? px(1.5f) : 0);
         }
         toOther.setText(tab == 0 ? Tx.t("NT_TO_MEMO") : Tx.t("NT_TO_TODO"));
         applyPane();
@@ -1016,7 +1017,8 @@ final class NoteSheet extends FrameLayout {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(px(memo ? 0 : 4), px(13), 0, px(12));
         if (on() && it.pin == 1 && !done) {
-            TextView pn = text("\uD83D\uDCCC " + Tx.t("NT_PINNED"), 11.5f, dim, false);
+            TextView pn = text("", 11.5f, dim, false);
+            pn.setText(withPin(Tx.t("NT_PINNED"), dim, 11.5f));
             pn.setPadding(0, 0, 0, px(3));
             body.addView(pn);
         }
@@ -1059,7 +1061,7 @@ final class NoteSheet extends FrameLayout {
 
     private boolean dark() { return luminance(t.surface) < 0.5f; }
 
-    private int fillOf(Notes.Item it) { return on() ? NoteStyle.fill(it.c, dark()) : 0; }
+    private int fillOf(Notes.Item it) { return on() ? NoteStyle.tint(it.c, dark(), t.surface) : 0; }
 
     private static boolean hasCheckLine(String text) {
         for (String l : text.split("\n", -1)) if (NoteStyle.isCheck(l)) return true;
@@ -1193,7 +1195,7 @@ final class NoteSheet extends FrameLayout {
         if (!show) return;
         if (tab == 1) addTool("\u2611 " + Tx.t("NT_CHECKLIST"), false, v -> checklistButton());
         if (listener.canClip()) addTool("\uD83D\uDCCB " + Tx.t("NT_CLIP"), false, v -> listener.sendClip());
-        addTool("\uD83D\uDCCC " + (stagePin == 1 ? Tx.t("NT_UNPIN") : Tx.t("NT_PIN")), stagePin == 1, v -> { stagePin = 1 - stagePin; buildTools(); refreshSend(); });
+        addTool(withPin(stagePin == 1 ? Tx.t("NT_UNPIN") : Tx.t("NT_PIN"), stagePin == 1 ? t.accInk : t.ink2, 13), stagePin == 1, v -> { stagePin = 1 - stagePin; buildTools(); refreshSend(); });
         addTool(Tx.t("NT_COLOR") + (stageC > 0 ? " \u00b7 " + colorName(stageC) : ""), stageC > 0 || paletteOn, v -> { paletteOn = !paletteOn; buildTools(); });
         if (editing != null) {
             addTool(Tx.t("NT_ARCHIVE"), false, v -> archiveEditing());
@@ -1218,8 +1220,20 @@ final class NoteSheet extends FrameLayout {
         return i >= 0 && i < n.length ? n[i] : n[0];
     }
 
-    private void addTool(String label, boolean sel, View.OnClickListener l) {
-        TextView v = text(label, 13, sel ? t.accInk : t.ink2, sel);
+    /** the Material Symbols pin (res/drawable/ic_push_pin) in `color`, then the words: an emoji is not an icon */
+    private CharSequence withPin(String words, int color, float sp) {
+        Drawable pin = getContext().getDrawable(R.drawable.ic_push_pin).mutate();
+        pin.setTint(color);
+        int size = Math.round(px(sp) * ts * 1.1f);
+        pin.setBounds(0, 0, size, size);
+        SpannableString s = new SpannableString("\uFFFC " + words);
+        s.setSpan(new android.text.style.ImageSpan(pin, android.text.style.ImageSpan.ALIGN_BOTTOM), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return s;
+    }
+
+    private void addTool(CharSequence label, boolean sel, View.OnClickListener l) {
+        TextView v = text("", 13, sel ? t.accInk : t.ink2, sel);
+        v.setText(label);
         v.setSingleLine(false);
         v.setGravity(Gravity.CENTER);
         v.setMinHeight(px(32));
@@ -1234,7 +1248,7 @@ final class NoteSheet extends FrameLayout {
 
     /* the text field in the colour of the note being written */
     private void applyFieldTint() {
-        int fill = on() ? NoteStyle.fill(stageC, dark()) : 0;
+        int fill = on() ? NoteStyle.tint(stageC, dark(), t.surface) : 0;
         int ink = fill != 0 ? NoteStyle.inkOn(fill) : t.ink;
         field.setBackground(round(fill != 0 ? fill : t.surface2, 22));
         field.setTextColor(ink);

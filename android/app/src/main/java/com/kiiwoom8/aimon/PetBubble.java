@@ -862,7 +862,7 @@ final class PetBubble {
             b.setOrientation(LinearLayout.HORIZONTAL);
             b.setGravity(Gravity.CENTER);
             b.setPadding(px(6), 0, px(6), 0);
-            b.setBackground(ripple(primary ? t.acc : t.surface2, 10));
+            b.setBackground(ripple(primary ? t.acc : 0, 10));   // one main action is filled; the rest are ghost (docs/DESIGN.md "Button")
             b.setContentDescription(label(kind));
             if (kind == RECORD && host.recording()) {   // a dot that breathes while the recording runs
                 View dot = new View(context);
@@ -882,7 +882,7 @@ final class PetBubble {
                     pulse.start();
                 }
             }
-            b.addView(fit(text(label(kind), Ui.T_SM, primary ? t.accInk : danger ? t.bad : t.ink, false), Ui.T_SM));
+            b.addView(fit(text(label(kind), Ui.T_SM, primary ? t.accInk : danger ? t.bad : t.ink2, false), Ui.T_SM));
             tappable(b, () -> host.action(kind));
             final int at = i;
             btnViews.add(b);

@@ -26,6 +26,12 @@ final class NoteStyle {
         return c <= 0 || c >= COLORS ? 0 : (dark ? DARK : LIGHT)[c];
     }
 
+    /** a coloured note's row or field: its colour (the deep table) mixed 12 % (light) / 18 % (dark) into the sheet's `surface`; the text
+     *  stays ink (docs/DESIGN.md "Colour card"). The full colour shows only in the picker dot (`fill`). 0 = no colour */
+    static int tint(int c, boolean dark, int surface) {
+        return c <= 0 || c >= COLORS ? 0 : mix(DARK[c], surface, dark ? 18 : 12);
+    }
+
     /** the text colour on a fill: dark ink on a light fill, light ink on a dark one, whichever reads better (contrast >= 4.5 for
      *  every colour of both tables) */
     static int inkOn(int fill) {
