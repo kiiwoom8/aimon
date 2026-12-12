@@ -65,6 +65,9 @@ static TonePlayer *t_pstart(const BYTE *wav, DWORD len, BOOL loop, BOOL rise, DW
 static void t_pstop(TonePlayer *p) { if (p) --t_players; }
 #define tone_player_start          t_pstart
 #define tone_player_stop           t_pstop
+static BOOL t_player_dead;
+static BOOL t_palive(TonePlayer *p) { (void)p; return !t_player_dead; }
+#define tone_player_alive          t_palive
 #undef SetTimer
 #define SetTimer(w, i, ms, p)      ((void)(p), t_wait = (ms), (UINT_PTR)1)
 #undef KillTimer
@@ -833,6 +836,13 @@ int main(void)
         }
         go(25000);
         CHECK(t_alarm_ringing() && g_ring.has_tone && !g_ring.tone_why[0] && t_players == 1 && t_player_loop && t_player_rise && t_player_len > 44);
+        {   // the voice dies mid-ring: the default sound takes over and says why
+            int before = t_sounds;
+            t_player_dead = TRUE;
+            go(1000);
+            CHECK(t_players == 0 && !g_ring.has_tone && g_ring.tone_why[0] && t_sounds > before);
+            t_player_dead = FALSE;
+        }
         t_alarm_card_click(0);
         // a tone whose file is not on this PC: the default sound rings and the card says so
         free(g_tz[0].wav);
@@ -871,6 +881,7 @@ int main(void)
 
 #undef tone_player_start
 #undef tone_player_stop
+#undef tone_player_alive
 // The real player on the real default device (a machine without one only prints that: no check counted either way).
 static void real_player_smoke(void)
 {

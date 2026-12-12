@@ -946,7 +946,15 @@ static BOOL sound_play_tone(void)
 
 static void ring_sound(void)
 {
-    if (g_ring.player) return;   // the music rises by itself
+    if (g_ring.player) {   // the music rises by itself, as long as the voice lives
+        if (tone_player_alive(g_ring.player)) return;
+        tone_player_stop(g_ring.player);
+        g_ring.player = NULL;
+        g_ring.has_tone = FALSE;   // the default sound from here on, and the card says why
+        snprintf(g_ring.tone_why, sizeof(g_ring.tone_why), "the sound stopped");
+        g_ring.level = -1;
+        app_log(L"alarm: the music stopped, the default sound rings");
+    }
     DWORD t = GetTickCount() - g_ring.since;
     int level = !g_ring.rise || t >= AL_RISE_MS ? AL_RISE_MS / AL_STEP_MS : (int)(t / AL_STEP_MS);
     if (level == g_ring.level) return;

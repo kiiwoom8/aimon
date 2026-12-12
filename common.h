@@ -837,6 +837,7 @@ void tone_init(void);                           // once, UI thread, before any p
 typedef struct TonePlayer TonePlayer;           // a decoded part on its own waveOut handle
 TonePlayer *tone_player_start(const BYTE *wav, DWORD len, BOOL loop, BOOL rise, DWORD elapsed_ms);   // copies the WAV
 void tone_player_stop(TonePlayer *p);
+BOOL tone_player_alive(TonePlayer *p);          // FALSE: its thread ended (the device failed, or a preview played out)
 double tone_rise_gain(DWORD ms, BOOL rise);
 DWORD tone_pcm_fill(const BYTE *wav, DWORD len, DWORD *pos, short *out, DWORD frames, BOOL loop, double g0, double g1);
 void tone_ring_state(BOOL on);

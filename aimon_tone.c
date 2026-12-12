@@ -438,6 +438,7 @@ struct TonePlayer {
     BOOL loop, rise, prepared[TONE_BUFS];
     WAVEHDR hdr[TONE_BUFS];
     volatile LONG stop, done;
+    BOOL failed;
 };
 
 static DWORD player_fill(TonePlayer *p, int i)
@@ -461,7 +462,7 @@ static DWORD WINAPI player_thread(LPVOID param)
                 if (!p->loop && p->played >= (p->len - 44) / (2 * p->ch)) { p->hdr[i].dwFlags &= ~WHDR_DONE; continue; }
                 player_fill(p, i);
                 p->hdr[i].dwFlags &= ~WHDR_DONE;
-                waveOutWrite(p->h, &p->hdr[i], sizeof(WAVEHDR));
+                if (waveOutWrite(p->h, &p->hdr[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) { p->failed = TRUE; InterlockedExchange(&p->stop, 1); break; }
             }
             if (p->hdr[i].dwFlags & WHDR_INQUEUE) live = TRUE;
         }
@@ -531,13 +532,10 @@ fail:
     return NULL;
 }
 
-void tone_player_stop(TonePlayer *p)
+// The voice is closed and freed once its thread is gone.
+static void player_free(TonePlayer *p)
 {
     int i;
-    if (!p) return;
-    InterlockedExchange(&p->stop, 1);
-    SetEvent(p->ev);
-    WaitForSingleObject(p->th, 3000);
     CloseHandle(p->th);
     waveOutReset(p->h);
     for (i = 0; i < TONE_BUFS; ++i) {
@@ -548,6 +546,32 @@ void tone_player_stop(TonePlayer *p)
     CloseHandle(p->ev);
     free(p->wav);
     free(p);
+}
+
+static DWORD WINAPI player_reaper(LPVOID param)
+{
+    TonePlayer *p = (TonePlayer *)param;
+    WaitForSingleObject(p->th, INFINITE);
+    player_free(p);
+    return 0;
+}
+
+// TRUE while the voice still plays (a ring's loop never ends by itself: FALSE means the device failed).
+BOOL tone_player_alive(TonePlayer *p)
+{
+    return p && !p->done;
+}
+
+void tone_player_stop(TonePlayer *p)
+{
+    if (!p) return;
+    InterlockedExchange(&p->stop, 1);
+    SetEvent(p->ev);
+    if (WaitForSingleObject(p->th, 3000) == WAIT_OBJECT_0) { player_free(p); return; }
+    {   // the refiller is stuck in the driver: nothing it uses is freed until it is gone, and not on this thread
+        HANDLE r = CreateThread(NULL, 0, player_reaper, p, 0, NULL);
+        if (r) CloseHandle(r);   // (no thread to spare: the voice leaks, which beats freeing what the refiller reads)
+    }
 }
 
 // ---------------------------------------------------------------------------
