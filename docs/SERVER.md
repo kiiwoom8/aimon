@@ -401,6 +401,10 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
   - Parking (sleep, lock, display off, screen off) sends `gone {parked: true}` after the park; a device in use takes her
     (`wake` claim) without waiting for its long poll. This ends a hold too: a PC hidden for a device's summon (15 s) takes
     her back at once when that same device parks (phone on, then off again within the hold), through the same `wake` claim.
+  - A parked holder's Aimon is never drawn ahead of the claim (2026-12-12): the PC sends the `wake` and shows her on its
+    answer (a refusal costs nothing on screen; nobody's and lapsed leases are still shown ahead). A `summon` that finds the PC
+    hidden with its `wake` in flight sets the hold at once and says `gone {to, re}` (she is not on this screen), so the
+    granted answer cannot draw her.
   - A claim sent from a document that may be stale is a `wake` (PC: nobody's, parked or lapsed holder, the `lease` and `first`
     triggers of 2026-12-12), never a last-caller-wins `lease` / `first`: it cannot take a lease the other device renewed
     meanwhile (the phone's `unlock` claim landed first). Unlock, resume and idle-input claims stay as they were.

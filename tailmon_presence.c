@@ -191,6 +191,7 @@ static int        g_exp = -1;              // the pet's exp, last answer (-1 = n
 #define TP_PENDING_MS   10000      // shown ahead of a claim's answer: hidden again if none confirms her by then
 #define TP_TOUCH_GAP_MS 3000       // input claims a free Aimon at most this often
 static volatile LONG g_wait_ok;            // tick of the last successful `wait` answer (wait thread)
+static BOOL        g_free_parked;           // the last doc: another device's parked lease (UI thread): she is not drawn ahead of the wake, its answer shows her
 static volatile LONG g_takeable;           // the last doc: she is parked here, parked or lapsed elsewhere, or nobody's
 static DWORD      g_pending_until;         // shown ahead of a claim until this tick
 static long long  g_doc_now = 0;           // server time of the last applied doc: an older answer arriving late is dropped
@@ -1811,6 +1812,9 @@ static void show_ahead(BOOL fresh)
     }
     if (!fresh && now - (DWORD)InterlockedCompareExchange(&g_wait_ok, 0, 0) >= TP_FRESH_MS) return;
     g_pending_until = now + TP_PENDING_MS;
+    // A parked holder may be back on its own screen-on before this wake lands (its unlock claim shows her there from its own
+    // clear answer): no drawing ahead, the wake's answer (granted = clear) shows her. Nobody's and lapsed leases are shown ahead.
+    if (g_free_parked) return;
     if (!secretary_presence_hidden()) return;
     app_log(L"tailmon: free, showing her ahead of the claim");
     secretary_presence_arrive(g_doc_has_state ? g_doc_state : NULL, TRUE);
@@ -1993,7 +1997,7 @@ static void relay_on_msg(const TpResult *r)
     LASTINPUTINFO lii = {sizeof(lii), 0};
     char state[TP_RELAY_MAX_MSG];
     int sn;
-    BOOL holding_for;
+    BOOL holding_for, pend, was_hidden;
 
     if (r->rt == TP_RM_UPDATE) { update_relay_hint(); return; }   // a new PC build is out (not presence: no sender, nothing to accept once)
     if (!g_active || !g_got_reply || !r->rby[0] || strcmp(r->rby, g_me) == 0) return;
@@ -2004,11 +2008,15 @@ static void relay_on_msg(const TpResult *r)
         // and stay hidden until this server moves her (its answer reaches this PC's long poll) or TP_HOLD_MS is over.
         // Also a PC that shows her ahead of its own claim (a phone parked her, this PC in use took her at once: g_prov or a
         // claim pending) and is not her owner yet: the phone turning on asks for her back, and she must not stay on two screens.
-        if (!(g_owner || g_prov || (long)(GetTickCount() - g_pending_until) < 0) || secretary_presence_hidden() ||
-            !r->rto[0] || strcmp(r->rto, g_me) == 0 ||
+        // Hidden with its wake still in flight (a parked holder, no drawing ahead): the summon sets the hold at once, so the
+        // granted wake answer cannot draw her, and says gone (true: she is not on this screen), no leave and no state.
+        pend = (long)(GetTickCount() - g_pending_until) < 0;
+        if (!r->rto[0] || strcmp(r->rto, g_me) == 0 ||
+            (secretary_presence_hidden() ? !(pend && !g_hold_until) : !(g_owner || g_prov || pend)) ||
             r->seq < g_seq - (g_owner ? (g_took_from[0] && strcmp(g_took_from, r->rby) == 0 && g_took_seq == g_seq ? 1 : 0) : 1)) break;
         app_log(L"tailmon: %hs asked for her at %hs, leaving now", r->rby, r->rto);
-        sn = secretary_presence_state(state, (int)sizeof(state) - 1);   // before she leaves: what she is doing now
+        was_hidden = secretary_presence_hidden();
+        sn = was_hidden ? 0 : secretary_presence_state(state, (int)sizeof(state) - 1);   // before she leaves: what she is doing now
         if (sn <= 0 || sn >= (int)sizeof(state)) sn = 0;   // none, or too long for the relay: the target uses the server's copy
         state[sn] = 0;
         g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
@@ -2016,8 +2024,10 @@ static void relay_on_msg(const TpResult *r)
         snprintf(g_hold_re, sizeof(g_hold_re), "%s", r->rk);
         g_pending_until = GetTickCount();
         g_prov = FALSE;
-        secretary_presence_leave(TRUE);
-        tailmon_presence_menu_changed();
+        if (!was_hidden) {
+            secretary_presence_leave(TRUE);
+            tailmon_presence_menu_changed();
+        }
         relay_send(TP_RM_GONE, r->rto, FALSE, r->rk, state, NULL);
         break;
     case TP_RM_GONE:
@@ -2042,9 +2052,12 @@ static void relay_on_msg(const TpResult *r)
                 g_hold_until = 0;
                 enqueue(TP_CMD_CLAIM, "wake", 0);
             } else {
-                relay_show(r->rby, NULL);
+                // a parked holder: wake only, no drawing ahead (P7); a summon meanwhile finds her pending (P8)
+                g_free_parked = TRUE;
+                g_pending_until = GetTickCount() + TP_PENDING_MS;
                 enqueue(TP_CMD_CLAIM, "wake", 0);
             }
+            if (holding_for) g_pending_until = GetTickCount() + TP_PENDING_MS;
         } else if (r->rto[0] && strcmp(r->rto, g_me) == 0 && !summon_cancelled(r->rre)) {
             relay_show(r->rby, r->has_state ? r->state : NULL);
         }
@@ -2092,6 +2105,7 @@ static void apply_doc(TpResult *r, const char *where)
     if (r->nowms > 0) g_doc_now = r->nowms;
     parcel_bag(r->bag);   // before she may arrive below: the teleport in shows the bag
     InterlockedExchange(&g_takeable, g_active && (owner_me ? r->parked : free_doc));
+    g_free_parked = !owner_me && r->has_owner && r->parked && free_doc;
     if (!owner_me) {
         g_doc_has_state = r->has_state;
         if (r->has_state) memcpy(g_doc_state, r->state, sizeof(g_doc_state));
