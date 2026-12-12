@@ -117,13 +117,13 @@ final class AlarmMission {
             this.onDone = onDone;
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView title = label(c, Tx.t("AL_MISSION", SUMS), 15, 0xffa2a9b5, false);
+            TextView title = label(c, Tx.t("AL_MISSION", SUMS), 15, 0xffb7c9cb, false);
             addView(title, new LayoutParams(-1, -2));
-            step = label(c, "", 13, 0xff3fd3c0, true);
+            step = label(c, "", 13, 0xff75c8be, true);
             LayoutParams sp = new LayoutParams(-1, -2);
             sp.topMargin = px(c, 4);
             addView(step, sp);
-            text = label(c, "", 40, 0xfff1f3f6, true);
+            text = label(c, "", 40, 0xffe8f1f1, true);
             LayoutParams tp = new LayoutParams(-1, -2);
             tp.topMargin = px(c, 6);
             addView(text, tp);
@@ -134,13 +134,13 @@ final class AlarmMission {
                     final int k = row * 2 + col;
                     Button b = new Button(c);
                     b.setAllCaps(false);
-                    b.setTextColor(0xfff1f3f6);
+                    b.setTextColor(0xffe8f1f1);
                     b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
                     b.setTypeface(Typeface.DEFAULT_BOLD);
                     b.setMinHeight(0);
                     b.setMinimumHeight(0);
                     GradientDrawable d = new GradientDrawable();
-                    d.setColor(0xff1c1f26);
+                    d.setColor(0xff1d2c2f);
                     d.setCornerRadius(px(c, 14));
                     b.setBackground(d);
                     b.setOnClickListener(v -> touched(k));
@@ -153,7 +153,7 @@ final class AlarmMission {
                 rp.topMargin = px(c, 10);
                 addView(r, rp);
             }
-            note = label(c, "", 13, 0xffff8a80, false);
+            note = label(c, "", 13, 0xffee9696, false);
             LayoutParams np = new LayoutParams(-1, -2);
             np.topMargin = px(c, 8);
             addView(note, np);

@@ -92,23 +92,23 @@ final class AlarmSlide extends View {
     @Override protected void onDraw(Canvas g) {
         int w = getWidth(), h = getHeight();
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xff1c1f26);
+        paint.setColor(0xff1d2c2f);
         rect.set(0, 0, w, h);
         g.drawRoundRect(rect, h / 2f, h / 2f, paint);
         float x = pad + progress * range;
-        paint.setColor(0x333fd3c0);   // the part the knob has covered
+        paint.setColor(0x3375c8be);   // the part the knob has covered
         rect.set(0, 0, x + knob + pad, h);
         g.drawRoundRect(rect, h / 2f, h / 2f, paint);
-        paint.setColor(0xfff1f3f6);
+        paint.setColor(0xffe8f1f1);
         paint.setAlpha(Math.round(255 * Math.max(0f, 1f - progress * 1.6f)));
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTextSize(18 * d);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         g.drawText(label, pad + knob + (w - pad - knob - pad) / 2f, h / 2f + 6.5f * d, paint);
         paint.setAlpha(255);
-        paint.setColor(0xff3fd3c0);
+        paint.setColor(0xff75c8be);
         g.drawCircle(x + knob / 2, h / 2f, knob / 2, paint);
-        paint.setColor(0xff06201c);
+        paint.setColor(0xff102527);
         paint.setTextSize(30 * d);
         g.drawText("»", x + knob / 2, h / 2f + 10 * d, paint);   // » : text, not a drawing
     }

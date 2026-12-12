@@ -56,7 +56,7 @@ public final class AlarmActivity extends Activity {
 
     private void build() {
         final boolean low = getResources().getConfiguration().screenHeightDp < 520;   // landscape, or a split screen
-        final int bg = 0xff0b0c0f, ink = 0xfff1f3f6, ink2 = 0xffa2a9b5, accent = 0xff3fd3c0;
+        final int bg = 0xff10191b, ink = 0xffe8f1f1, ink2 = 0xffb7c9cb, accent = 0xff75c8be;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -98,13 +98,13 @@ public final class AlarmActivity extends Activity {
         root.addView(missionBox, mp);
 
         int snoozeH = dp(low ? 52 : 64), stopH = dp(low ? 64 : 84);
-        snooze = button(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()), 0xff1c1f26, ink, snoozeH);
+        snooze = button(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()), 0xff1d2c2f, ink, snoozeH);
         snooze.setOnClickListener(v -> answer("snooze"));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, snoozeH);
         sp.bottomMargin = dp(14);
         root.addView(snooze, sp);
 
-        stop = button(Tx.t("AL_STOP"), accent, 0xff06201c, stopH);
+        stop = button(Tx.t("AL_STOP"), accent, 0xff102527, stopH);
         stop.setOnClickListener(v -> stopPressed());
         root.addView(stop, new LinearLayout.LayoutParams(-1, stopH));
         track = new AlarmSlide(this, Tx.t("AL_SLIDE"), this::slid);
