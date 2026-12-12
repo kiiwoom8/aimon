@@ -358,12 +358,20 @@ static int cand_order(const void *pa, const void *pb)
 // locale changes it): `folders` is the view's array of {id, name, p}. Fills rank[i] (1-based) for ids[i]; 0 = no folder.
 #define ZL_FOLDER_MAX 300   // the server's LINKS_.FOLDERS
 typedef struct { char id[12], parent[12]; int rank; } FolderRank;
+static BOOL folder_known(const FolderRank *f, int n, const char *id)
+{
+    int i;
+    for (i = 0; i < n; ++i) if (strcmp(f[i].id, id) == 0) return TRUE;
+    return FALSE;
+}
+
+// At the top (parent ""), a folder whose parent is not in the array counts as top-level, in array order with the others.
 static int folder_walk(FolderRank *f, int n, const char *parent, int next, int depth)
 {
     int i;
     if (depth > 64) return next;
     for (i = 0; i < n; ++i)
-        if (!f[i].rank && strcmp(f[i].parent, parent) == 0) {
+        if (!f[i].rank && (strcmp(f[i].parent, parent) == 0 || (!parent[0] && !folder_known(f, n, f[i].parent)))) {
             f[i].rank = next++;
             next = folder_walk(f, n, f[i].id, next, depth + 1);
         }
@@ -391,7 +399,7 @@ static int read_folders(const char *folders, FolderRank *out)
     }
     {
         int next = folder_walk(out, n, "", 1, 0), i;
-        for (i = 0; i < n; ++i)   // a folder whose parent is not in the array (or a loop) is a top-level one, in array order
+        for (i = 0; i < n; ++i)   // only a loop is left: its first folder in array order is top-level
             if (!out[i].rank) {
                 out[i].rank = next++;
                 next = folder_walk(out, n, out[i].id, next, 1);

@@ -88,7 +88,9 @@ int main(void)
                            "{\"id\":\"fc\",\"name\":\"B\",\"p\":\"\"},{\"id\":\"fo\",\"name\":\"O\",\"p\":\"gone\"}]";
         n = read_folders(tree, f);
         CHECK(n == 4 && f[0].rank == 1 && f[1].rank == 2 && f[2].rank == 3);   // Z, its child A, then B: by array order, not by name
-        CHECK(f[3].rank == 4);   // a folder whose parent is not in the array is a top-level one, after the others
+        CHECK(f[3].rank == 4);   // the orphan O is last in the array, so last among the top-level ones (Z, B, O)
+        n = read_folders("[{\"id\":\"fx\",\"name\":\"X\",\"p\":\"gone\"},{\"id\":\"fa\",\"name\":\"A\",\"p\":\"\"},{\"id\":\"fy\",\"name\":\"Y\",\"p\":\"fx\"}]", f);
+        CHECK(n == 3 && f[0].rank == 1 && f[1].rank == 3 && f[2].rank == 2);   // the orphan X ranks in array order, before A; its child Y follows it
         n = read_folders("[]", f);
         CHECK(n == 0);
         free(f);
