@@ -740,7 +740,7 @@ static BOOL post_file(const char *url, BYTE *data, DWORD size, char *receipt, in
         full[899] = 0;
         req = HttpOpenRequestW(con, L"POST", full, NULL, NULL, NULL, flags, 0);
     }
-    if (req && HttpSendRequestW(req, hdr, (DWORD)-1, data, size)
+    if (req && HttpSendRequestW(req, hdr, (DWORD)(sizeof(hdr) / sizeof(hdr[0]) - 1), data, size)
         && HttpQueryInfoW(req, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &cl, NULL)) ok = code >= 200 && code < 300;
     receipt[0] = 0;
     if (ok) {   // the answer: {"r":"..."}
