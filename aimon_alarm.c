@@ -46,7 +46,8 @@
 typedef struct {
     char id[16], dev[8];
     WCHAR label[128];
-    BOOL timer, rise;
+    BOOL timer, rise, has_tone;
+    AlarmTone tone;                       // its own music (F4), when has_tone
     int snz, autos, rev, nf, hard, pre;
     long long live, snooze, fires[AL_FIRES];
 } Alarm;
@@ -56,6 +57,7 @@ static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
 static volatile LONG g_stop, g_wake, g_inited, g_dirty;
 static volatile LONG g_skip_stale;        // a 이번만 건너뛰기 the server did not take (the ring had changed)
+static volatile LONG g_tone_check;        // a new list came: the worker looks at its tones
 static volatile LONG g_tries;             // reads of the list finished, whatever came of them
 
 // under g_cs
@@ -69,7 +71,7 @@ static struct { char id[16]; long long at; } g_missed[64];
 static int g_nmissed;
 
 // UI thread
-static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise; int snz, level, hard; } g_ring;
+static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise, has_tone; AlarmTone tone; int snz, level, hard; char tone_why[120]; } g_ring;
 static struct { char id[16]; long long at; } g_passed[64];
 static int g_npassed;
 static struct { char id[16]; long long at; } g_noticed[32];   // the upcoming notices shown (once per ring)
@@ -87,6 +89,8 @@ static BOOL g_was_on;                     // the module, at the last look
 static HANDLE g_rouse;                    // alarm_wake's timer
 static long long g_rouse_at;
 static BYTE *g_wav;
+static BYTE *g_twav;                      // the tone's samples, scaled by the rise, as PlaySound reads them
+static DWORD g_twav_cap;
 
 // Who rings: one process per Windows session. The program owns the alarms while it runs; after a quit the guard (`Aimon.exe --alarms`,
 // aimon_alarm_guard.c) does, and the next program asks it to leave (alarm_owner_request) and starts its own worker once the guard let go.
@@ -172,6 +176,17 @@ static BOOL read_view(const char *v)
         if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, a->label, 128) <= 0) a->label[0] = 0;
         a->timer = strcmp(kind, "timer") == 0;
         a->rise = get_int(p, "rise") != 0;
+        f = tailmon_jfind(p, "tone");
+        if (f && *f == '{') {
+            const char *g;
+            get_str(f, "k", a->tone.k, sizeof(a->tone.k));
+            get_str(f, "n", a->tone.n, sizeof(a->tone.n));
+            g = tailmon_jfind(f, "s");
+            a->tone.s = g ? tailmon_jnum(g) : 0;
+            g = tailmon_jfind(f, "e");
+            a->tone.e = g ? tailmon_jnum(g) : 0;
+            a->has_tone = tone_valid(&a->tone);   // a tone that is not valid rings the default sound
+        }
         a->snz = get_int(p, "snz");
         if (a->snz < 1 || a->snz > 60) a->snz = 5;
         a->hard = get_int(p, "hard");
@@ -412,6 +427,7 @@ static BOOL take_view(char *v)
     free(v);
     if (ok) {
         InterlockedExchange(&g_dirty, 1);
+        InterlockedExchange(&g_tone_check, 1);
         if (g_main_wnd) PostMessageW(g_main_wnd, WM_APP_ALARM, 0, 0);
     }
     return ok;
@@ -504,6 +520,90 @@ static DWORD poll_ms(void)
     return ms;
 }
 
+// ---------------------------------------------------------------------------
+// The tones (F4): each alarm's own music, fetched and decoded to a WAV by the worker before it rings, so the ring only copies it
+
+#define TONE_SLOTS 3
+typedef struct { AlarmTone t; BYTE *wav; DWORD len; char why[120]; DWORD tried; BOOL fetched; } ToneSlot;
+static ToneSlot g_tz[TONE_SLOTS];         // under g_cs
+
+static BOOL same_tone(const AlarmTone *a, const AlarmTone *b)
+{
+    return strcmp(a->k, b->k) == 0 && a->s == b->s && a->e == b->e;
+}
+
+static ToneSlot *tone_slot(const AlarmTone *t, BOOL make)
+{
+    int i, free_at = -1;
+    for (i = 0; i < TONE_SLOTS; ++i) if (g_tz[i].t.k[0] && same_tone(&g_tz[i].t, t)) return &g_tz[i];
+    if (!make) return NULL;
+    for (i = 0; i < TONE_SLOTS; ++i) if (!g_tz[i].t.k[0]) { free_at = i; break; }
+    if (free_at < 0) free_at = 0;   // the oldest goes (every look moves the live ones to the front: see tones_prepare)
+    free(g_tz[free_at].wav);
+    ZeroMemory(&g_tz[free_at], sizeof(g_tz[free_at]));
+    g_tz[free_at].t = *t;
+    return &g_tz[free_at];
+}
+
+// The file of a tone is read and the part decoded into its slot. `fetch`: this is the worker, which may go to the server.
+static BOOL tone_load(const AlarmTone *t, BOOL fetch, char *why, int cch)
+{
+    WCHAR path[APP_PATH_MAX];
+    DWORD len = 0;
+    BYTE *wav;
+    ToneSlot *z;
+    if (!tone_path(t, path, APP_PATH_MAX)) { snprintf(why, (size_t)cch, "the tone is not valid"); return FALSE; }
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
+        if (!fetch) { snprintf(why, (size_t)cch, "the file is not on this PC yet"); return FALSE; }
+        if (!tone_fetch(t, AL_SLOT, why, cch)) return FALSE;
+    }
+    wav = tone_decode(path, t->s, t->e, &len, why, cch);
+    if (!wav) return FALSE;
+    EnterCriticalSection(&g_cs);
+    z = tone_slot(t, TRUE);
+    free(z->wav);
+    z->wav = wav;
+    z->len = len;
+    z->why[0] = 0;
+    LeaveCriticalSection(&g_cs);
+    return TRUE;
+}
+
+// Worker, after a list: every alarm's tone that is not ready is fetched and decoded; a failure is tried again after 5 minutes.
+static void tones_prepare(void)
+{
+    AlarmTone want[AL_MAX];
+    int n = 0, i;
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_n; ++i) {
+        int j;
+        if (!g_al[i].has_tone) continue;
+        for (j = 0; j < n; ++j) if (same_tone(&want[j], &g_al[i].tone)) break;
+        if (j == n && n < TONE_SLOTS) want[n++] = g_al[i].tone;
+    }
+    LeaveCriticalSection(&g_cs);
+    for (i = 0; i < n && !g_stop; ++i) {
+        ToneSlot *z;
+        char why[120];
+        BOOL have, retry;
+        EnterCriticalSection(&g_cs);
+        z = tone_slot(&want[i], FALSE);
+        have = z && z->wav;
+        retry = !z || (long)(GetTickCount() - z->tried) >= 300000;
+        LeaveCriticalSection(&g_cs);
+        if (have || !retry) continue;
+        why[0] = 0;
+        if (!tone_load(&want[i], TRUE, why, sizeof(why))) {
+            EnterCriticalSection(&g_cs);
+            z = tone_slot(&want[i], TRUE);
+            z->tried = GetTickCount() | 1;
+            snprintf(z->why, sizeof(z->why), "%s", why);
+            LeaveCriticalSection(&g_cs);
+            app_log(L"alarm: tone not ready (%hs)", why);
+        }
+    }
+}
+
 static DWORD WINAPI alarm_worker(LPVOID param)
 {
     DWORD poll_at = GetTickCount(), retry_at = poll_at;
@@ -522,6 +622,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
         if (InterlockedExchange(&g_dirty, 0)) { alarms_save(); sched_refresh(); }
         now = GetTickCount();
         if (!account_ready()) { if (InterlockedExchange(&g_wake, 0)) InterlockedIncrement(&g_tries); continue; }
+        if (InterlockedExchange(&g_tone_check, 0)) tones_prepare();
         EnterCriticalSection(&g_cs);
         have = g_njobs > 0;
         if (have) job = g_jobs[0];
@@ -742,6 +843,18 @@ static void card_text(SecretaryCard *c, const WCHAR *label, BOOL timer, long lon
     lstrcpynW(c->title, label[0] ? label : timer ? TX(T_AL_TIMER) : TX(T_AL_ALARM), 128);
 }
 
+// the card's second line: when it rings again, and why the default sound rings when her own music could not
+static void ring_sub(WCHAR *out, int cch)
+{
+    _snwprintf(out, (size_t)cch, TX(T_AL_AGAIN_IN), g_ring.snz);
+    out[cch - 1] = 0;
+    if (g_ring.has_tone && g_ring.tone_why[0] && g_ring.level >= 0) {
+        size_t n = wcslen(out);
+        _snwprintf(out + n, (size_t)cch - n, L" \u00b7 %ls", TX(T_AL_TONE_OFF));
+        out[cch - 1] = 0;
+    }
+}
+
 // Shown again every second: another card, the bubble or she herself may have put it away. FALSE: there is no pet to show it.
 static BOOL ring_card(void)
 {
@@ -752,8 +865,7 @@ static BOOL ring_card(void)
         lstrcpynW(v.title, g_ring.label[0] ? g_ring.label : g_ring.timer ? TX(T_AL_TIMER) : TX(T_AL_ALARM), 128);
         clock_text(g_ring.at, v.when, 24);
         if (g_ring.timer) lstrcpynW(v.when, TX(T_AL_TIMER), 24);
-        _snwprintf(v.sub, 64, TX(T_AL_AGAIN_IN), g_ring.snz);
-        v.sub[63] = 0;
+        ring_sub(v.sub, 64);
         v.snooze = g_ring.hard != 2;   // a snooze would be the way out of the sums
         v.slide = g_cfg.module_alarm_slide != 0;
         v.mission = g_ring.hard == 2;
@@ -761,12 +873,53 @@ static BOOL ring_card(void)
         return TRUE;
     }
     card_text(&c, g_ring.label, g_ring.timer, g_ring.at);
-    _snwprintf(c.sub, 64, TX(T_AL_AGAIN_IN), g_ring.snz);
-    c.sub[63] = 0;
+    ring_sub(c.sub, 64);
     lstrcpynW(c.button, TX(T_AL_STOP), 16);
     lstrcpynW(c.close, TX(T_AL_AGAIN), 16);
     secretary_card_show(&c);
     return secretary_note_shown();
+}
+
+// The alarm's own music at `gain`: the part's WAV (from the worker's slot, or decoded now when the file is already here)
+// copied scaled and looped. FALSE: the default sound rings, and g_ring.tone_why says why.
+static BOOL sound_play_tone(double gain)
+{
+    ToneSlot *z;
+    BOOL ok = FALSE, ready;
+    char why[120] = "";
+    EnterCriticalSection(&g_cs);
+    z = tone_slot(&g_ring.tone, FALSE);
+    ready = z && z->wav;
+    if (z && !z->wav) snprintf(why, sizeof(why), "%s", z->why);
+    LeaveCriticalSection(&g_cs);
+    if (!ready) {   // the worker has not got it yet: when the file is here, decode it now
+        char err[120] = "";
+        if (tone_load(&g_ring.tone, FALSE, err, sizeof(err))) why[0] = 0;
+        else if (!why[0]) snprintf(why, sizeof(why), "%s", err);
+    }
+    EnterCriticalSection(&g_cs);
+    z = tone_slot(&g_ring.tone, FALSE);
+    if (z && z->wav && z->len > 44) {
+        if (g_twav_cap < z->len) {
+            BYTE *p;
+            sound_stop();
+            p = (BYTE *)realloc(g_twav, z->len);
+            if (p) { g_twav = p; g_twav_cap = z->len; }
+        }
+        if (g_twav && g_twav_cap >= z->len) {
+            sound_stop();   // the buffer is the one playing
+            tone_wav_scaled(z->wav, z->len, g_twav, gain);
+            PlaySoundW((LPCWSTR)g_twav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
+            ok = TRUE;
+        }
+    }
+    LeaveCriticalSection(&g_cs);
+    if (ok) g_ring.tone_why[0] = 0;
+    else {
+        if (!g_ring.tone_why[0]) app_log(L"alarm: the default sound rings (%hs)", why[0] ? why : "the tone is not ready");
+        snprintf(g_ring.tone_why, sizeof(g_ring.tone_why), "%s", why[0] ? why : "the tone is not ready");
+    }
+    return ok;
 }
 
 static void ring_sound(void)
@@ -775,7 +928,11 @@ static void ring_sound(void)
     int level = !g_ring.rise || t >= AL_RISE_MS ? AL_RISE_MS / AL_STEP_MS : (int)(t / AL_STEP_MS);
     if (level == g_ring.level) return;
     g_ring.level = level;
-    sound_play(g_ring.timer, 0.2 + 0.8 * level * AL_STEP_MS / AL_RISE_MS);
+    {
+        double gain = 0.2 + 0.8 * level * AL_STEP_MS / AL_RISE_MS;
+        if (g_ring.has_tone && sound_play_tone(gain)) return;
+        sound_play(g_ring.timer, gain);
+    }
 }
 
 static void ring_start(const Alarm *a, long long at)
@@ -790,6 +947,8 @@ static void ring_start(const Alarm *a, long long at)
     g_ring.rise = a->rise;
     g_ring.snz = a->snz;
     g_ring.hard = a->hard;
+    g_ring.has_tone = a->has_tone;
+    g_ring.tone = a->tone;
     g_ring.level = -1;
     pass(a->id, at);
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);   // a PC woken for this stays up, its screen lit

@@ -818,6 +818,21 @@ void alarm_guard_set_balloon(void (*fn)(const WCHAR *title, const WCHAR *text));
 BOOL alarm_next_text(WCHAR *out, int cch);      // guard: the next time an alarm rings on this PC ("12:30", with the day when not today)
 BOOL alarm_guard_started(void);                 // guard: the alarms are its own (the ownership came); FALSE: leave
 BOOL alarm_exe_path(WCHAR *out, int cch);       // aimon_alarm_sched.c: this program's own file name (not .old / .new)
+// aimon_tone.c: an alarm's own music (F4): the file's cache, the part decoded to a WAV, the preview
+#define TONE_MAX_MS 180000                      // a part is at most 3 minutes
+typedef struct { char k[65]; char n[96]; long long s, e; } AlarmTone;   // the server's `tone`: file hash (SHA-256 hex), name, part start / end in ms
+BOOL tone_hex_ok(const char *k);
+const char *tone_ext(const char *name);         // "mp3" "m4a" "aac" "wav" "flac" from a file name, NULL for anything else
+BOOL tone_valid(const AlarmTone *t);
+BOOL tone_dir(WCHAR *out, int cch);             // <settings dir>\tones
+BOOL tone_path(const AlarmTone *t, WCHAR *out, int cch);   // <settings dir>\tones\<k>.<ext>
+BYTE *tone_decode(const WCHAR *file, long long s_ms, long long e_ms, DWORD *len, char *why, int cch);   // the part as a malloc'd WAV, NULL + why
+void tone_wav_scaled(const BYTE *src, DWORD len, BYTE *dst, double gain);   // dst = src with every sample times gain
+BOOL tone_file_hash(const WCHAR *path, char out[65]);
+BOOL tone_cached(const AlarmTone *t);           // the file is in the cache with the right hash
+BOOL tone_fetch(const AlarmTone *t, int slot, char *why, int cch);   // worker: alarmToneGet, download, hash check
+void tone_preview(const WCHAR *file, long long s, long long e);      // decode on its own thread, play once
+void tone_preview_stop(void);
 BOOL alarm_sched_apply(const long long *utc_ms, int n, BOOL wake);   // worker only: the Task Scheduler backstop; n < 0 removes it
 // aimon_alarm_ring.c: the ringing alarm's own window (the guard's, and the slide / sums of the program)
 typedef struct { WCHAR title[128], when[24], sub[64]; BOOL snooze, slide, mission; } AlarmRingView;

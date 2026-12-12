@@ -538,6 +538,7 @@ typedef enum {
     T_AL_OPEN,
     T_AL_SKIPPED,
     T_AL_SKIP_STALE,
+    T_AL_TONE_OFF,
     T_MOD_ALARM_SLIDE,
     T_NC_SLIDE_ON,
     T_NC_SLIDE_ON_H,

@@ -119,7 +119,8 @@ void t_dismiss(void) {}
 BOOL t_note_shown(void) { return t_card_up; }
 void t_card_hide(void) { t_card_up = FALSE; }
 static int t_ring_up, t_ring_slide, t_ring_mission, t_ring_snooze;
-void t_ring_show(const AlarmRingView *v) { t_ring_up = 1; t_ring_slide = v->slide; t_ring_mission = v->mission; t_ring_snooze = v->snooze; }
+static WCHAR t_ring_sub[64];
+void t_ring_show(const AlarmRingView *v) { lstrcpynW(t_ring_sub, v->sub, 64); t_ring_up = 1; t_ring_slide = v->slide; t_ring_mission = v->mission; t_ring_snooze = v->snooze; }
 void t_ring_hide(void) { t_ring_up = 0; }
 BOOL t_ring_visible(void) { return t_ring_up; }
 BOOL t_ring_message(MSG *m) { (void)m; return FALSE; }
@@ -696,6 +697,123 @@ int main(void)
             g_guard_balloon = NULL;
         }
         #undef LIST_PRE
+        fresh();
+        g_n = 0;
+    }
+
+    {   // F4: an alarm's own music: the tone field, the file kinds, the part decoded, the ring with it, the fallback
+        static const char HEX[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        char v[700], why[160];
+        AlarmTone t;
+        WCHAR wav_path[MAX_PATH], flac_path[MAX_PATH], tmp[MAX_PATH];
+        BYTE *pcm, *d;
+        DWORD len = 0, n;
+        HANDLE f;
+        int frames;
+
+        // the field as the server lists it; an invalid one rings the default
+        snprintf(v, sizeof(v), "{\"now\":1,\"items\":[{\"id\":\"a1\",\"kind\":\"alarm\",\"label\":\"x\",\"on\":1,\"dev\":\"auto\",\"rev\":1,\"fires\":[1],"
+                 "\"tone\":{\"k\":\"%s\",\"n\":\"Wake up.MP3\",\"s\":500,\"e\":1500}},"
+                 "{\"id\":\"a2\",\"kind\":\"alarm\",\"on\":1,\"dev\":\"auto\",\"rev\":1,\"fires\":[1],\"tone\":{\"k\":\"%s\",\"n\":\"a.ogg\",\"s\":0,\"e\":900}},"
+                 "{\"id\":\"a3\",\"kind\":\"alarm\",\"on\":1,\"dev\":\"auto\",\"rev\":1,\"fires\":[1],\"tone\":{\"k\":\"%s\",\"n\":\"a.wav\",\"s\":0,\"e\":200000}},"
+                 "{\"id\":\"a4\",\"kind\":\"alarm\",\"on\":1,\"dev\":\"auto\",\"rev\":1,\"fires\":[1]}]}", HEX, HEX, HEX);
+        CHECK(read_view(v) && g_n == 4);
+        CHECK(g_al[0].has_tone && strcmp(g_al[0].tone.k, HEX) == 0 && strcmp(g_al[0].tone.n, "Wake up.MP3") == 0 && g_al[0].tone.s == 500 && g_al[0].tone.e == 1500);
+        CHECK(!g_al[1].has_tone && !g_al[2].has_tone && !g_al[3].has_tone);   // ogg, over 3 minutes, absent
+        CHECK(tone_ext("a.FLAC") && strcmp(tone_ext("a.FLAC"), "flac") == 0 && tone_ext("a.m4a") && tone_ext("a.aac") && tone_ext("a.wav"));
+        CHECK(!tone_ext("a.opus") && !tone_ext("a.ogg") && !tone_ext("noext") && !tone_ext("a."));
+        CHECK(tone_hex_ok(HEX) && !tone_hex_ok("ABC") && !tone_hex_ok("zz23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+        memcpy(&t, &g_al[0].tone, sizeof(t));
+        CHECK(tone_valid(&t));
+        t.e = t.s;
+        CHECK(!tone_valid(&t));
+        t.e = t.s + TONE_MAX_MS;
+        CHECK(tone_valid(&t));
+        t.e++;
+        CHECK(!tone_valid(&t));
+        CHECK(tone_path(&g_al[0].tone, tmp, MAX_PATH) && wcsstr(tmp, L"\\tones\\") && wcsstr(tmp, L".mp3"));
+
+        // a generated WAV: 2 s, 22050 Hz, mono, sample i = (i % 100) * 100; the part 0.5 s..1.5 s
+        GetTempPathW(MAX_PATH - 40, wav_path);
+        lstrcatW(wav_path, L"aimon_tone_test.wav");
+        n = 22050 * 2;
+        d = (BYTE *)calloc(1, 44 + n * 2);
+        if (d) {
+            DWORD k;
+            memcpy(d, "RIFF", 4); put32(d + 4, 36 + n * 2); memcpy(d + 8, "WAVEfmt ", 8); put32(d + 16, 16);
+            put32(d + 20, 1 | 1 << 16); put32(d + 24, 22050); put32(d + 28, 22050 * 2); put32(d + 32, 2 | 16 << 16);
+            memcpy(d + 36, "data", 4); put32(d + 40, n * 2);
+            for (k = 0; k < n; ++k) { short sv = (short)((k % 100) * 100); d[44 + 2 * k] = (BYTE)sv; d[45 + 2 * k] = (BYTE)(sv >> 8); }
+            f = CreateFileW(wav_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (f != INVALID_HANDLE_VALUE) { DWORD w; WriteFile(f, d, 44 + n * 2, &w, NULL); CloseHandle(f); }
+            free(d);
+        }
+        pcm = tone_decode(wav_path, 500, 1500, &len, why, sizeof(why));
+        printf("tone wav part: %lu bytes (%s)\n", (unsigned long)len, pcm ? "ok" : why);
+        CHECK(pcm != NULL);
+        if (pcm) {
+            frames = (int)(len - 44) / 2;
+            CHECK(memcmp(pcm, "RIFF", 4) == 0 && abs(frames - 22050) <= 2);
+            CHECK((short)(pcm[44] | pcm[45] << 8) == (short)((11025 % 100) * 100));   // the part starts at 0.5 s to the frame
+            CHECK((short)(pcm[44 + 2 * 99] | pcm[45 + 2 * 99] << 8) == (short)(((11025 + 99) % 100) * 100));
+            free(pcm);
+        }
+        // past the end of the file: the part ends where the file does; a part with no sound, a missing file, a broken file say why
+        pcm = tone_decode(wav_path, 1500, 5000, &len, why, sizeof(why));
+        CHECK(pcm && abs((int)(len - 44) / 2 - 11025) <= 2);
+        free(pcm);
+        pcm = tone_decode(wav_path, 3000, 4000, &len, why, sizeof(why));
+        CHECK(!pcm && why[0]);
+        pcm = tone_decode(L"C:\\no\\such\\file.mp3", 0, 1000, &len, why, sizeof(why));
+        CHECK(!pcm && why[0]);
+        DeleteFileW(wav_path);
+
+        // the committed FLAC (tools/make_tone_fixture.py): 1 s, 8000 Hz, sample i = (i % 50) * 200 - 5000; the part 0.25 s..0.75 s
+        lstrcpyW(flac_path, L"tools\\tone_test.flac");
+        pcm = tone_decode(flac_path, 250, 750, &len, why, sizeof(why));
+        printf("tone flac part: %lu bytes (%s)\n", (unsigned long)len, pcm ? "ok" : why);
+        CHECK(pcm != NULL);
+        if (pcm) {
+            CHECK(abs((int)(len - 44) / 2 - 4000) <= 2);
+            CHECK((short)(pcm[44] | pcm[45] << 8) == (short)((2000 % 50) * 200 - 5000));
+            CHECK((short)(pcm[44 + 2 * 60] | pcm[45 + 2 * 60] << 8) == (short)(((2000 + 60) % 50) * 200 - 5000));
+            // scaled: half the samples
+            d = (BYTE *)malloc(len);
+            if (d) {
+                tone_wav_scaled(pcm, len, d, 0.5);
+                CHECK(memcmp(d, pcm, 44) == 0 && (short)(d[44 + 2 * 49] | d[45 + 2 * 49] << 8) == (short)(((short)(pcm[44 + 2 * 49] | pcm[45 + 2 * 49] << 8)) / 2));
+                free(d);
+            }
+        }
+
+        // the ring: the part loops at the rise's level; the file's own samples are what PlaySound gets
+        fresh();
+        list("auto", "alarm", 1, 1, t_now + 25000, 0, 1, 1);
+        g_al[0].has_tone = TRUE;
+        memcpy(&g_al[0].tone, &t, sizeof(t));
+        g_al[0].tone.s = 250;
+        g_al[0].tone.e = 750;
+        ZeroMemory(g_tz, sizeof(g_tz));
+        if (pcm) {
+            ToneSlot *z = tone_slot(&g_al[0].tone, TRUE);
+            z->wav = pcm;   // handed over
+            z->len = len;
+            pcm = NULL;
+        }
+        go(25000);
+        CHECK(t_alarm_ringing() && t_loud && g_ring.has_tone && !g_ring.tone_why[0] && g_twav);
+        if (g_twav) CHECK((short)(g_twav[44 + 2 * 49] | g_twav[45 + 2 * 49] << 8) != 0 && abs((short)(g_twav[44 + 2 * 49] | g_twav[45 + 2 * 49] << 8)) < 5000 * 0.3);   // the first step is 20 %
+        t_alarm_card_click(0);
+        // a tone whose file is not on this PC: the default sound rings and the card says so
+        free(g_tz[0].wav);
+        ZeroMemory(g_tz, sizeof(g_tz));
+        fresh();
+        list("auto", "alarm", 0, 1, t_now + 25000, 0, 1, 1);
+        g_al[0].has_tone = TRUE;
+        memcpy(&g_al[0].tone, &t, sizeof(t));
+        go(25000);
+        CHECK(t_alarm_ringing() && t_loud && g_ring.tone_why[0] && (wcsstr(t_card.sub, TX(T_AL_TONE_OFF)) || wcsstr(t_ring_sub, TX(T_AL_TONE_OFF))));
+        t_alarm_card_click(0);
         fresh();
         g_n = 0;
     }
