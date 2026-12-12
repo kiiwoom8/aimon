@@ -91,9 +91,17 @@ final class AlarmToneUpload {
         } finally { if (!keep) temp.delete(); }
     }
 
-    static void upload(Context c, Account.Id owner, Selected file) throws Exception {
+    /** Stores the file; returns the name the server keeps for it (it normalises names: that one goes into the alarm's tone). */
+    static String upload(Context c, Account.Id owner, Selected file) throws Exception {
         JSONObject begin = Alarms.call(c, owner, "alarmToneBegin", new JSONObject().put("k", file.key).put("n", file.name).put("size", file.size), 30000);
-        if (begin.optBoolean("have", false)) return;
+        if (begin.optBoolean("have", false)) {
+            org.json.JSONArray list = Account.requestArray(c, owner, "alarmToneList", new org.json.JSONArray().put(new JSONObject()), 30000);
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject e = list.optJSONObject(i);
+                if (e != null && file.key.equals(e.optString("k")) && !e.optString("n").isEmpty()) return e.getString("n");
+            }
+            return file.name;
+        }
         java.net.URL url = new java.net.URL(begin.getString("url"));
         if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IOException("Invalid tone upload");
         java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
@@ -133,6 +141,7 @@ final class AlarmToneUpload {
             receipt = new JSONObject(new String(response.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)).optString("r", "");
             if (receipt.isEmpty() || receipt.length() > 1024 || !Account.owns(c, owner)) throw new IOException("Invalid tone receipt");
         } finally { conn.disconnect(); }
-        Alarms.call(c, owner, "alarmToneFinish", new JSONObject().put("k", file.key).put("r", receipt), 30000);
+        String stored = Alarms.call(c, owner, "alarmToneFinish", new JSONObject().put("k", file.key).put("r", receipt), 30000).optString("n", "");
+        return stored.isEmpty() ? file.name : stored;
     }
 }

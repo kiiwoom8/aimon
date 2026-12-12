@@ -125,12 +125,14 @@ final class AlarmToneEditor {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
                 new Thread(() -> {
                     boolean ok = false;
+                    String stored = selected.name;
                     try {
-                        AlarmToneUpload.upload(activity.getApplicationContext(), owner, selected);
+                        stored = AlarmToneUpload.upload(activity.getApplicationContext(), owner, selected);
                         AlarmToneCache.adopt(activity.getApplicationContext(), owner, selected.file, selected.key);
                         ok = true;
                     } catch (Exception ignored) { }
                     final boolean uploaded = ok;
+                    final String storedName = stored;
                     main.post(() -> {
                         uploading[0] = false;
                         if (!uploaded || dismissed[0] || activity.isFinishing() || activity.isDestroyed() || !Account.owns(activity, owner)) {
@@ -139,7 +141,7 @@ final class AlarmToneEditor {
                             return;
                         }
                         try {
-                            JSONObject tone = new JSONObject().put("k", selected.key).put("n", selected.name).put("s", a).put("e", b);
+                            JSONObject tone = new JSONObject().put("k", selected.key).put("n", storedName).put("s", a).put("e", b);
                             activity.patchTone(item, new JSONObject().put("tone", tone), owner);
                         } catch (Exception ignored) { }
                         dialog.dismiss();
