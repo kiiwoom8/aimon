@@ -214,7 +214,6 @@ static POINT bubble_painted_at;
 #define ROW_MAX (SECRETARY_SLOTS + ZLINK_KEEP)
 typedef struct { int pin, frank; double ord; char id[12]; } RowKey;
 static RowKey row_key[ROW_MAX];            // by row id
-static int slot_link[SECRETARY_SLOTS];     // the zlinks row of the account's link a slot stands for, -1 none
 static BOOL link_slotted[ZLINK_KEEP];      // that link is a numbered slot's: no row of its own
 static int row_num[ROW_MAX];               // a row's place in the whole list (1 = first), 0 = not listed
 static int all_rows[ROW_MAX], all_count;   // the whole list in order (the keys 1-9 open all_rows[0..8])
@@ -1618,10 +1617,14 @@ static const WCHAR *row_target(int s)
     return row_extra(s) ? (z && z->target ? z->target : L"") : g_cfg.secretary_shortcuts[s].target;
 }
 
+static int slot_link[SECRETARY_SLOTS];   // (declared with the rows' keys below) the account's link a slot stands for, -1 none
+
+// A row's pin: a link's own (an extra row, and a numbered slot with a link: the list and the folder's group come from the
+// same link, so the pin and the group never disagree), else the slot's meta.
 static BOOL row_pinned(int s)
 {
-    const ZLink *z = row_extra(s) ? zlinks_at(s - SECRETARY_SLOTS) : NULL;
-    return row_extra(s) ? (z && z->pin) : slotmeta_pinned(s);
+    const ZLink *z = row_extra(s) ? zlinks_at(s - SECRETARY_SLOTS) : slot_link[s] >= 0 ? zlinks_at(slot_link[s]) : NULL;
+    return z ? z->pin != 0 : !row_extra(s) && slotmeta_pinned(s);
 }
 
 // A program of this PC: a drive path or an installed app's shell id (what the account's `pc` shortcuts hold).
@@ -1959,7 +1962,7 @@ static void order_all(void)
             snprintf(k->id, sizeof(k->id), "%s", z->id);
         } else {
             const ZLink *z = slot_link[i] >= 0 ? zlinks_at(slot_link[i]) : NULL;
-            k->pin = slotmeta_pinned(i) ? 1 : 0;
+            k->pin = row_pinned(i) ? 1 : 0;
             if (z) {
                 k->frank = z->frank;
                 k->ord = z->ord;
@@ -1981,8 +1984,9 @@ static int slot_number(int slot)
     int n;
     list_shown = TRUE;
     order_all();
-    list_shown = was;
     n = slot >= 0 && slot < SECRETARY_SLOTS ? row_num[slot] : 0;
+    list_shown = was;
+    order_all();   // the keys 1-9 and the keycaps go on with the list as it shows
     return n ? n : slot + 1;
 }
 
@@ -6070,7 +6074,12 @@ static void row_menu_action(int k)
         aimon_web_open_at(page);
     } else if (k == 1) {
         if (row_extra(slot)) zlinks_pin(slot - SECRETARY_SLOTS, !row_pinned(slot));
-        else slotmeta_toggle_pin(slot);
+        else {
+            BOOL pin = !row_pinned(slot);
+            if (slot_link[slot] >= 0) zlinks_pin(slot_link[slot], pin);   // its link too: the row moves now, every device reads the pin there
+            slotmeta_set(slot, pin, slotmeta_uses(slot));
+            zsync_config_changed();
+        }
         row_menu = -1;
         build_rows();
         hover_item = -1;

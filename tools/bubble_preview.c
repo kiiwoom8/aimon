@@ -608,15 +608,25 @@ int main(void)
                   "numbers: places in the list, no gaps (slot 6 is number 3, slot 8 number 4)");
             CHECK(all_rows[2] == 5 && all_rows[0] == 0, "the keys 1-9 open all_rows by place");
             // a pin comes first, then a folder (rank 1) after the root whatever its ord
-            slotmeta_set(7, TRUE, 0);
+            z[2].pin = 1;
             z[0].frank = 1;
             zlinks_set_for_test(z, 4);
             build_rows();
             CHECK(rows[0] == 7 && rows[1] == SECRETARY_SLOTS + 3 && rows[2] == 5 && rows[3] == 0,
                   "order: pinned first, then the root, then the folder's rows (Alpha is in folder 1)");
             CHECK(row_num[0] == 4 && row_num[7] == 1, "numbers follow the order again");
-            slotmeta_set(7, FALSE, 0);
+            z[2].pin = 0;
             z[0].frank = 0;
+            zlinks_set_for_test(z, 4);
+            build_rows();
+            // a slot with a link takes its pin from the link (the slots document may not have arrived), and the numbers stay
+            // those of the list as it shows after a balloon asked for a slot's number
+            z[1].pin = 1;
+            zlinks_set_for_test(z, 4);
+            build_rows();
+            CHECK(row_pinned(5) && rows[0] == 5 && row_num[5] == 1, "a slot's pin is its link's pin: Beta pinned goes first");
+            CHECK(slot_number(7) == 4 && all_count == 4 && all_rows[0] == 5 && row_num[5] == 1, "slot_number leaves the list's order as it was");
+            z[1].pin = 0;
             zlinks_set_for_test(z, 4);
             build_rows();
             // a drag: the program after Gamma (zlinks_move gives it an ord between Gamma's and nothing: last), Beta before Alpha

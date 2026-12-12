@@ -356,12 +356,12 @@ static int cand_order(const void *pa, const void *pb)
 
 // The folders' places in the tree's pre-order, siblings in the order of the `folders` array (never by name, so no device's
 // locale changes it): `folders` is the view's array of {id, name, p}. Fills rank[i] (1-based) for ids[i]; 0 = no folder.
-#define ZL_FOLDER_MAX 64
+#define ZL_FOLDER_MAX 300   // the server's LINKS_.FOLDERS
 typedef struct { char id[12], parent[12]; int rank; } FolderRank;
 static int folder_walk(FolderRank *f, int n, const char *parent, int next, int depth)
 {
     int i;
-    if (depth > ZL_FOLDER_MAX) return next;
+    if (depth > 64) return next;
     for (i = 0; i < n; ++i)
         if (!f[i].rank && strcmp(f[i].parent, parent) == 0) {
             f[i].rank = next++;
@@ -389,7 +389,14 @@ static int read_folders(const char *folders, FolderRank *out)
         if (p && *p == ',') p = jws(p + 1);
         else break;
     }
-    folder_walk(out, n, "", 1, 0);
+    {
+        int next = folder_walk(out, n, "", 1, 0), i;
+        for (i = 0; i < n; ++i)   // a folder whose parent is not in the array (or a loop) is a top-level one, in array order
+            if (!out[i].rank) {
+                out[i].rank = next++;
+                next = folder_walk(out, n, out[i].id, next, 1);
+            }
+    }
     return n;
 }
 
@@ -402,13 +409,12 @@ static void cands_free(Cand *c, int n)
 
 // The whole list, in pages (the server bounds a page by bytes); the ones this PC lists, best first. Starts again when
 // the change number moves between two pages. FALSE with why set on a failed call.
-static BOOL read_all(const char *key, const char *device, Cand **out, int *count, long long *seq, char *why, int cch)
+static BOOL read_all_in(const char *key, const char *device, Cand **out, int *count, long long *seq, char *why, int cch, FolderRank *folders)
 {
     Cand *c = NULL;
     int n = 0, tries;
     for (tries = 0; tries < 3; ++tries) {
         char after[16] = "";
-        FolderRank folders[ZL_FOLDER_MAX];
         int page, folder_n = 0;
         long long first = -1;
         BOOL again = FALSE;
@@ -504,6 +510,16 @@ static BOOL read_all(const char *key, const char *device, Cand **out, int *count
     cands_free(c, n);
     snprintf(why, (size_t)cch, "the list kept changing");
     return FALSE;
+}
+
+static BOOL read_all(const char *key, const char *device, Cand **out, int *count, long long *seq, char *why, int cch)
+{
+    FolderRank *folders = (FolderRank *)calloc(ZL_FOLDER_MAX, sizeof(FolderRank));   // 7 KB: not on the stack
+    BOOL ok;
+    if (!folders) { snprintf(why, (size_t)cch, "out of memory"); return FALSE; }
+    ok = read_all_in(key, device, out, count, seq, why, cch, folders);
+    free(folders);
+    return ok;
 }
 
 // The list as it is on the server now, posted to the UI thread.

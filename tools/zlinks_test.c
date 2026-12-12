@@ -81,6 +81,18 @@ int main(void)
     g_seq = 7; g_seq_gen = g_gen - 1;
     seq_for(g_gen); CHECK(g_seq == -1 && g_seq_gen == g_gen);
     g_seq = 9; seq_for(g_gen); CHECK(g_seq == 9);   // the same account keeps its change number
+    {   // the folders' places in the tree (the shared order's second key): array order, children after their parent, no names
+        FolderRank *f = (FolderRank *)calloc(ZL_FOLDER_MAX, sizeof(FolderRank));
+        int n;
+        const char *tree = "[{\"id\":\"fb\",\"name\":\"Z\",\"p\":\"\"},{\"id\":\"fa\",\"name\":\"A\",\"p\":\"fb\"},"
+                           "{\"id\":\"fc\",\"name\":\"B\",\"p\":\"\"},{\"id\":\"fo\",\"name\":\"O\",\"p\":\"gone\"}]";
+        n = read_folders(tree, f);
+        CHECK(n == 4 && f[0].rank == 1 && f[1].rank == 2 && f[2].rank == 3);   // Z, its child A, then B: by array order, not by name
+        CHECK(f[3].rank == 4);   // a folder whose parent is not in the array is a top-level one, after the others
+        n = read_folders("[]", f);
+        CHECK(n == 0);
+        free(f);
+    }
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
