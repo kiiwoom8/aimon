@@ -1632,15 +1632,20 @@ public class TailmonService extends Service {
     /** KeyboardWatch: the keyboard came up or went. She shrinks toward her feet and fades out (TailmonBrain.typing),
      *  then lets every touch through until the keyboard goes; then she comes back with a small bounce. The bubble
      *  closes; the orb fades out and back the same way (refreshWidget). */
+    private boolean keyboardReason;
+
     private void typingChanged(boolean on) {
-        if (destroyed || on == typing) return;
+        if (destroyed || (on == typing && (!on || keyboardReason == kbUp))) return;
+        keyboardReason = kbUp;
         if (on && bubble.searching()) return;   // the bubble's own search field has the keyboard: she stays
+        if (attached && present && screenOn && on)
+            view.touchHint(kbUp ? Tx.t("TOUCH_TYPING") : Tx.t("TOUCH_FULLSCREEN"));
+        if (on == typing) return;   // only the reason changed, keep the fade
         typing = on;
         if (on) {
             bubble.dismiss(false);
             bubble.hideNote();
-            if (attached && present) view.touchHint(Tx.t("TOUCH_TYPING"));
-        }
+        } else if (view != null) view.clearHint();
         brain.typing(on);
         applyWindow();
         if (attached) {
@@ -1695,6 +1700,8 @@ public class TailmonService extends Service {
     }
 
     private void stopLoop() {
+        // A normal animation pause (including the end of a fade) keeps the explanation visible.
+        if (view != null && (destroyed || !screenOn || !attached)) view.clearHint();
         looping = false;
         Reports.frameReset();
         Choreographer.getInstance().removeFrameCallback(frame);
@@ -1702,9 +1709,18 @@ public class TailmonService extends Service {
 
     private final class CatView extends View {
         private View hint;
+        private final Runnable expireHint = this::clearHint;
+
+        void clearHint() {
+            main.removeCallbacks(expireHint);
+            if (hint != null) wm.removeViewImmediate(hint);
+            hint = null;
+        }
+
         void touchHint(String text) {
-            if (hint != null && hint.isAttachedToWindow()) wm.removeViewImmediate(hint);
+            clearHint();
             hint = PetCard.hint(TailmonService.this, wm, lp, text);
+            if (hint != null) main.postDelayed(expireHint, 1500);
         }
 
         private boolean singleTouch;

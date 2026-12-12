@@ -138,7 +138,6 @@ final class PetCard {
         try {
             wm.addView(v, lp);
         } catch (WindowManager.BadTokenException | SecurityException e) { return null; }
-        v.postDelayed(() -> { if (v.isAttachedToWindow()) wm.removeView(v); }, 1500);
         return v;
     }
 }
