@@ -132,11 +132,16 @@ final class PetBubble {
     /* web.html's colours and its dark block (secretary.c bubble_light / bubble_dark, build_theme); NoteSheet uses them too */
     static final class Theme {
         final int surface, surface2, ink, ink2, ink3, line, acc, accInk, accSoft, bad, ripple, shadow;
+        /* UI 2 tokens (docs/DESIGN.md): today they hold today's colours, so nothing reads a new look yet */
+        final int bg, surface3, lineStrong, ok, warn, gold;
         Theme(int surface, int surface2, int ink, int ink2, int ink3, int line, int acc, int accInk, int accSoft, int bad,
               int ripple, int shadow) {
             this.surface = surface; this.surface2 = surface2; this.ink = ink; this.ink2 = ink2; this.ink3 = ink3;
             this.line = line; this.acc = acc; this.accInk = accInk; this.accSoft = accSoft; this.bad = bad;
             this.ripple = ripple; this.shadow = shadow;
+            boolean dark = (ink >>> 24 == 0xff) && ((ink >> 16 & 0xff) + (ink >> 8 & 0xff) + (ink & 0xff)) > 3 * 128;
+            this.bg = surface2; this.surface3 = surface2; this.lineStrong = (ink & 0xffffff) | 0x33000000;
+            this.ok = dark ? 0xff5fdc86 : 0xff15803d; this.warn = dark ? 0xfffb923c : 0xffc2610c; this.gold = dark ? 0xffe5b13a : 0xffb7791f;
         }
     }
     /* the accent presets (web.html ACCENTS, secretary.c accent_light / accent_dark): teal, blue, violet, pink, orange, green */
@@ -1029,7 +1034,7 @@ final class PetBubble {
         v.setBackground(lifted);
         v.setElevation(px(6));
         v.animate().cancel();
-        v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(still ? 0 : 120).setInterpolator(new DecelerateInterpolator()).start();
+        v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(still ? 0 : Ui.FAST).setInterpolator(new DecelerateInterpolator()).start();
     }
 
     /* the touches of a row: the press's y is kept; while it is lifted, moves carry it and the release drops it */
@@ -1186,7 +1191,7 @@ final class PetBubble {
         v.setBackground(lifted);
         v.setElevation(px(6));
         v.animate().cancel();
-        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(still ? 0 : 120).setInterpolator(new DecelerateInterpolator()).start();
+        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(still ? 0 : Ui.FAST).setInterpolator(new DecelerateInterpolator()).start();
     }
 
     /* the touches of a button: the press is kept; while it is lifted, moves carry it and the release drops it */

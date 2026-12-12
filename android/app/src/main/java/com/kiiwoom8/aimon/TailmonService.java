@@ -1692,7 +1692,7 @@ public class TailmonService extends Service {
                 android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         if (still) view.setAlpha(to);
         else if (view.getAlpha() != to) view.animate().alpha(to).setDuration(in ? RoamPolicy.YIELD_IN_MS : RoamPolicy.YIELD_OUT_MS)
-                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).withLayer().start();
+                .setInterpolator(Ui.easeOut()).withLayer().start();
     }
 
     private boolean touchBusy() { return RoamPolicy.touchBusy(android.os.SystemClock.uptimeMillis(), lastTouch); }
