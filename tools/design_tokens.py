@@ -214,13 +214,13 @@ def mix_to(c, to, f):
 
 def c_rows(tokens):
     out = ["/* aimon_theme.h (design_tokens.py): ARGB. BubbleTheme {surface, surface2, press, ink, ink2, ink3, line, acc, acc_hover,",
-           "   acc_ink, acc_soft, bad, bad_soft, shadow, hc}. press is surface3 (a pressed or hovered row); acc_hover is the accent mixed",
+           "   acc_ink, acc_soft, bad, bad_soft, shadow, hc}. press is surface3 in dark and line in light (light surface3 is white, so a hover would vanish on a white card); acc_hover is the accent mixed",
            "   0.14 toward white (dark) or black (light) as secretary.c does; bad_soft is bad at alpha 0x26 dark / 0x1c light. */"]
 
     def row(pal, dark):
         acc = pal["acc"]
         hover = mix_to(acc, "#ffffff" if dark else "#000000", 0.14)
-        v = [argb(pal[r]) for r in ("surface", "surface2", "surface3", "ink", "ink2", "ink3", "line", "acc")]
+        v = [argb(pal[r]) for r in ("surface", "surface2", "line" if not dark else "surface3", "ink", "ink2", "ink3", "line", "acc")]
         v += [hover, argb(pal["accInk"]), argb(pal["accSoft"]), argb(pal["bad"]), with_alpha(pal["bad"], 0x26 if dark else 0x1c)]
         return "{" + ", ".join(hex8(x) for x in v) + ", " + ("13" if dark else "5") + ", FALSE}"
     out.append("static const BubbleTheme bubble_light = " + row(tokens["light"], False) + ";")
