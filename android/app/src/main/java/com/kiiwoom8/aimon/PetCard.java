@@ -79,8 +79,18 @@ final class PetCard {
         });
     }
 
-    static Dialog card(Context a, String title, String message, View picker, String[] choices,
+    private static Dialog card(Context a, String title, String message, View picker, String[] choices,
                                DialogInterface.OnClickListener pick) {
+        Dialog dialog = build(a, title, message, picker, choices, pick);
+        dialog.show();
+        int width = Math.min(dp(a, 380), a.getResources().getDisplayMetrics().widthPixels - dp(a, 32));
+        dialog.getWindow().setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        return dialog;
+    }
+
+    /** the card's dialog with its content, not shown (UiShotsTest draws its decor view; a Dialog on a plain Context cannot be shown) */
+    static Dialog build(Context a, String title, String message, View picker, String[] choices,
+                        DialogInterface.OnClickListener pick) {
         PetBubble.Theme t = PetBubble.themeOf(a);
         // A tap outside the card closes it. Dialog's own test measures against the decor view, which a translucent
         // activity's theme can leave screen-sized (Kim 2026-12-12: PageAccessActivity's card stayed): test the card itself.
@@ -135,9 +145,6 @@ final class PetCard {
             card.addView(row, lp);
         }
         dialog.setContentView(scroll);
-        dialog.show();
-        int width = Math.min(dp(a, 380), a.getResources().getDisplayMetrics().widthPixels - dp(a, 32));
-        dialog.getWindow().setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
         return dialog;
     }
 

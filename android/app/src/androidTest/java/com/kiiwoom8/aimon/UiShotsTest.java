@@ -173,7 +173,7 @@ public class UiShotsTest {
                 for (boolean night : new boolean[]{false, true}) for (int tsize : new int[]{0, 2}) {
                     Context c = themed(base, night, tsize);
                     float d = c.getResources().getDisplayMetrics().density;
-                    Dialog dialog = PetCard.card(c, "Delete this note?", "It moves to the archive and stays there for 30 days.", null,
+                    Dialog dialog = PetCard.build(c, "Delete this note?", "It moves to the archive and stays there for 30 days.", null,
                             new String[]{"Delete", "Cancel"}, null);
                     View v = dialog.getWindow().getDecorView();
                     int w = Math.round(320 * d), h = Math.round(360 * d);
