@@ -176,17 +176,7 @@ static BOOL read_view(const char *v)
         if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, a->label, 128) <= 0) a->label[0] = 0;
         a->timer = strcmp(kind, "timer") == 0;
         a->rise = get_int(p, "rise") != 0;
-        f = tailmon_jfind(p, "tone");
-        if (f && *f == '{') {
-            const char *g;
-            get_str(f, "k", a->tone.k, sizeof(a->tone.k));
-            get_str(f, "n", a->tone.n, sizeof(a->tone.n));
-            g = tailmon_jfind(f, "s");
-            a->tone.s = g ? tailmon_jnum(g) : 0;
-            g = tailmon_jfind(f, "e");
-            a->tone.e = g ? tailmon_jnum(g) : 0;
-            a->has_tone = tone_valid(&a->tone);   // a tone that is not valid rings the default sound
-        }
+        a->has_tone = tone_parse(p, &a->tone);   // a tone that is not valid rings the default sound
         a->snz = get_int(p, "snz");
         if (a->snz < 1 || a->snz > 60) a->snz = 5;
         a->hard = get_int(p, "hard");

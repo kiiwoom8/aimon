@@ -15,6 +15,7 @@
 #include "common.h"
 #include "aimon_text.h"
 
+#include <commdlg.h>
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
 #include "aimon_draw.h"
@@ -43,6 +44,8 @@ typedef struct {
     BOOL timer;
     int pending;   // 0 as the server has it, PEND_SET a change is on its way, PEND_NEW a row the server has not answered yet (nothing to edit)
     int on, days, rise, hol, snz, hard, pre;
+    BOOL has_tone;                         // its own music (F4)
+    AlarmTone tone;
     double mins;                           // a timer's length (may be a fraction: 1.5 is 90 s)
     long long at, live;
 } ClItem;
@@ -52,12 +55,13 @@ enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES };   // CJ_SW: a press of th
 #define CL_LAPS 99
 typedef struct { int on; long long start, acc; long long laps[CL_LAPS]; int nlaps; } ClSw;   // a lap is the elapsed time at its press
 enum { SWA_START = 1, SWA_STOP, SWA_LAP, SWA_RESET };
-enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64 };
+enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64, PM_TONE = 128 };   // PM_TONE: `p.has_tone` / `p.tone` is the whole new value (not has_tone = the default sound)
+enum { ED_TS = 1000, ED_TE };               // g_ed_what: the tone's start / end typed over its chip
 // ADD: `text` = words for the server to read; the id of a row not yet answered is its request id's. SET: the fields of `p` named in `mask`.
 #define CL_CITIES 20   // as the server: up to 20 distinct IANA zones, in the user's order
 typedef char ClZone[40];
 // CITIES: the whole list as it will be (`zones`, `nzones`): the last one queued is what shows
-typedef struct { int op, mask; char req[48], id[16]; WCHAR text[200]; ClItem p; long long made; ClZone zones[CL_CITIES]; int nzones; } ClJob;
+typedef struct { int op, mask; char req[48], id[16]; WCHAR text[200], file[MAX_PATH]; ClItem p; long long made; ClZone zones[CL_CITIES]; int nzones; } ClJob;
 typedef struct { char req[48]; WCHAR words[200], text[200]; int op; } ClFail;
 
 static CRITICAL_SECTION g_cs;
@@ -123,7 +127,7 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 #define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
        H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY };   // 알람 추가 (저장 while the draft is open) and the draft's controls: i 0 hour, 1 minute, d +1 / -1
 typedef struct { int k, i, d; RECT r; } Hit;
 #define CL_HITS 600
@@ -287,6 +291,7 @@ static BOOL read_item(const char *p, ClItem *a)
     if (a->snz < 5 || a->snz > 30) a->snz = 5;
     a->hard = get_int(p, "hard");
     a->pre = get_int(p, "pre");
+    a->has_tone = tone_parse(p, &a->tone);
     f = tailmon_jfind(p, "at");
     a->at = f ? tailmon_jnum(f) : 0;
     f = tailmon_jfind(p, "live");
@@ -445,6 +450,7 @@ static void apply_patch(ClItem *a, const ClJob *j)
     if (j->mask & PM_HARD) a->hard = j->p.hard;
     if (j->mask & PM_PRE) a->pre = j->p.pre;
     if (j->mask & PM_SNZ) a->snz = j->p.snz;
+    if (j->mask & PM_TONE) { a->has_tone = j->p.has_tone; a->tone = j->p.tone; }
 }
 
 // The view with the queued changes applied, minus the row 삭제 hid. UI thread.
@@ -522,7 +528,7 @@ static void flush_gone(void)
     queue_job(&j);   // rebuilds the rows: the queue hides it now
 }
 
-static void set_patch(const char *id, int mask, const ClItem *p)
+static void set_patch_file(const char *id, int mask, const ClItem *p, const WCHAR *file)
 {
     ClJob j;
     ZeroMemory(&j, sizeof(j));
@@ -530,8 +536,10 @@ static void set_patch(const char *id, int mask, const ClItem *p)
     j.mask = mask;
     snprintf(j.id, sizeof(j.id), "%s", id);
     j.p = *p;
+    if (file) lstrcpynW(j.file, file, MAX_PATH);
     queue_job(&j);
 }
+static void set_patch(const char *id, int mask, const ClItem *p) { set_patch_file(id, mask, p, NULL); }
 
 // ---------------------------------------------------------------------------
 // The worker
@@ -553,6 +561,18 @@ static void put_json_item_patch(AimonBuf *a, const ClJob *j)
     if (j->mask & PM_HARD) NUM("hard", j->p.hard);
     if (j->mask & PM_PRE) NUM("pre", j->p.pre);
     if (j->mask & PM_SNZ) NUM("snz", j->p.snz);
+    if (j->mask & PM_TONE) {
+        SEP();
+        if (j->p.has_tone) {
+            char pt[64];
+            aimon_buf_str(a, "\"tone\":{\"k\":");
+            aimon_buf_json(a, j->p.tone.k);
+            aimon_buf_str(a, ",\"n\":");
+            aimon_buf_json(a, j->p.tone.n);
+            snprintf(pt, sizeof(pt), ",\"s\":%I64d,\"e\":%I64d}", j->p.tone.s, j->p.tone.e);
+            aimon_buf_str(a, pt);
+        } else aimon_buf_str(a, "\"tone\":null");
+    }
     aimon_buf_str(a, "}");
 #undef NUM
 #undef SEP
@@ -709,6 +729,16 @@ static int do_job(const ClJob *j, char *why, int cch)
     if (j->op == CJ_SW) return do_sw(j, why, cch);
     if (j->op == CJ_CITIES) return do_cities(j, why, cch);
     why[0] = 0;
+    if (j->op == CJ_SET && (j->mask & PM_TONE) && j->p.has_tone && j->file[0]) {   // the chosen file goes up first (only when the server lacks it)
+        int up = tone_upload(j->file, &j->p.tone, CL_SLOT, why, cch);
+        if (up < 0) {
+            char u8[200];
+            w_to_u8(TX(T_CL_TONE_FAIL), u8, sizeof(u8));
+            snprintf(why, (size_t)cch, "invalid_argument: %s", u8);
+            return JR_REFUSED;
+        }
+        if (up == 0) return JR_RETRY;
+    }
     EnterCriticalSection(&g_cs);
     snprintf(tz, sizeof(tz), "%s", g_tz);
     LeaveCriticalSection(&g_cs);
@@ -1115,7 +1145,7 @@ static void hit_add(int k, int i, int d, RECT r)
 // A text box's height grows with the text size setting (g_tsc scales the fonts, not the window): the label and its days line need it.
 #define ST(v) ((int)(S(v) * g_tsc + 0.5))
 static int row_closed_h(void) { return S(72) + ST(48) - S(48); }
-static int row_open_extra(const ClItem *a) { (void)a; return S(160); }
+static int row_open_extra(const ClItem *a) { return S(160) + S(42) + (a->has_tone ? S(42) : 0); }
 
 static BOOL has_field(void) { return g_tab == TAB_TIMER || g_tab == TAB_WORLD; }   // an alarm is added by its button, the stopwatch has nothing to type
 
@@ -1497,6 +1527,16 @@ static void layout(void)
                     yy += S(42);
                     hit_add(H_SNZ, i, 0, R(x, yy, x + half, yy + S(34)));
                     hit_add(H_DEL, i, 0, R(x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
+                    yy += S(42);
+                    if (a->has_tone) {
+                        int third = (2 * half + S(8) - 2 * S(8)) / 3, full = 2 * half + S(8);
+                        hit_add(H_TONE, i, 0, R(x, yy, x + full - S(112) - S(8), yy + S(34)));
+                        hit_add(H_TOFF, i, 0, R(x + full - S(112), yy, x + full, yy + S(34)));
+                        yy += S(42);
+                        hit_add(H_TS, i, 0, R(x, yy, x + third, yy + S(34)));
+                        hit_add(H_TE, i, 0, R(x + third + S(8), yy, x + 2 * third + S(8), yy + S(34)));
+                        hit_add(H_TPLAY, i, 0, R(x + 2 * third + 2 * S(8), yy, x + full, yy + S(34)));
+                    } else hit_add(H_TONE, i, 0, R(x, yy, x + 2 * half + S(8), yy + S(34)));
                 }
             }
         }
@@ -1681,6 +1721,46 @@ static void draw_world(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+// The tone's part: ms <-> "m:ss.d"
+static BOOL g_prev_on;                        // 미리 듣기 plays (CL_TM_PREV ends it)
+#define CL_TM_PREV 4
+
+static void tone_ms_text(long long ms, WCHAR *out, int cch)
+{
+    if (ms < 0) ms = 0;
+    _snwprintf(out, (size_t)cch, L"%d:%02d.%d", (int)(ms / 60000), (int)(ms / 1000 % 60), (int)(ms / 100 % 10));
+    out[cch - 1] = 0;
+}
+
+// "1:23.4", "83.4", "1:23" -> ms; FALSE for anything else
+static BOOL tone_ms_parse(const WCHAR *s, long long *ms)
+{
+    long long min = 0, sec = 0, tenth = 0;
+    int n = 0;
+    const WCHAR *p = s;
+    while (*p == L' ') ++p;
+    while (*p >= L'0' && *p <= L'9' && n < 4) { sec = sec * 10 + (*p - L'0'); ++p; ++n; }
+    if (!n) return FALSE;
+    if (*p == L':' || *p == L'\xFF1A') {
+        int k = 0;
+        min = sec;
+        sec = 0;
+        ++p;
+        while (*p >= L'0' && *p <= L'9' && k < 2) { sec = sec * 10 + (*p - L'0'); ++p; ++k; }
+        if (!k || sec > 59) return FALSE;
+    }
+    if (*p == L'.') {
+        ++p;
+        if (*p >= L'0' && *p <= L'9') { tenth = *p - L'0'; ++p; }
+        else return FALSE;
+        while (*p >= L'0' && *p <= L'9') ++p;   // finer than a tenth is dropped
+    }
+    while (*p == L' ') ++p;
+    if (*p) return FALSE;
+    *ms = (min * 60 + sec) * 1000 + tenth * 100;
+    return TRUE;
+}
+
 static void draw_rows(GpGraphics *g, GpSolidFill *br)
 {
     int i;
@@ -1747,6 +1827,29 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             _snwprintf(buf, 96, TX(T_CL_SNZ_N), a->snz);
             buf[95] = 0;
             draw_chip(g, br, h->r, buf, is_hot(h), FALSE, FALSE);
+            break;
+        case H_TONE: {
+            WCHAR name[96], full[160];
+            if (a->has_tone) u8_to_w(a->tone.n, name, 96); else lstrcpynW(name, TX(T_CL_TONE_DEFAULT), 96);
+            _snwprintf(full, 160, L"%ls  %ls", TX(T_CL_TONE), name);
+            full[159] = 0;
+            draw_chip(g, br, h->r, full, is_hot(h), a->has_tone != 0, FALSE);
+            break;
+        }
+        case H_TOFF:
+            draw_chip(g, br, h->r, TX(T_CL_TONE_DEFAULT), is_hot(h), FALSE, FALSE);
+            break;
+        case H_TS: case H_TE: {
+            WCHAR t[24], full[64];
+            if (g_ed_what == (h->k == H_TS ? ED_TS : ED_TE) && strcmp(g_ed_id, a->id) == 0) break;   // the edit field is over it
+            tone_ms_text(h->k == H_TS ? a->tone.s : a->tone.e, t, 24);
+            _snwprintf(full, 64, TX(h->k == H_TS ? T_CL_TONE_FROM : T_CL_TONE_TO), t);
+            full[63] = 0;
+            draw_chip(g, br, h->r, full, is_hot(h), FALSE, FALSE);
+            break;
+        }
+        case H_TPLAY:
+            draw_chip(g, br, h->r, TX(g_prev_on ? T_CL_TONE_STOP : T_CL_TONE_PLAY), is_hot(h), g_prev_on, FALSE);
             break;
         case H_DEL:
             draw_chip(g, br, h->r, TX(a->timer ? T_CL_CANCEL : T_CL_DEL), is_hot(h), FALSE, TRUE);
@@ -2027,7 +2130,19 @@ static void edit_end(BOOL commit)
     if (commit && a) {
         ClItem p;
         ZeroMemory(&p, sizeof(p));
-        if (what == PM_T) {
+        if (what == ED_TS || what == ED_TE) {
+            long long ms;
+            AlarmTone t = a->tone;
+            if (!a->has_tone) return;
+            if (!tone_ms_parse(text, &ms)) { problem_set(TX(T_CL_TONE_BAD_PART)); return; }
+            if (what == ED_TS) t.s = ms; else t.e = ms;
+            if (!tone_valid(&t)) { problem_set(TX(T_CL_TONE_BAD_PART)); return; }
+            if (t.s != a->tone.s || t.e != a->tone.e) {
+                p.has_tone = TRUE;
+                p.tone = t;
+                set_patch(id, PM_TONE, &p);
+            }
+        } else if (what == PM_T) {
             if (!parse_time(text, p.t)) { problem_set(TX(T_CL_BAD_TIME)); return; }
             if (strcmp(p.t, a->t) != 0) set_patch(id, PM_T, &p);
         } else {
@@ -2049,7 +2164,7 @@ static void edit_begin(const Hit *h)
     ClItem *a = &g_rows[h->i];
     RECT r = h->r;
     WCHAR buf[CL_LABEL + 8];
-    int what = h->k == H_TIME ? PM_T : PM_LABEL;
+    int what = h->k == H_TIME ? PM_T : h->k == H_TS ? ED_TS : h->k == H_TE ? ED_TE : PM_LABEL;
     if (a->pending == PEND_NEW) return;
     if (g_ed_what) edit_end(TRUE);
     a = row_by_id(g_rows[h->i].id);
@@ -2057,10 +2172,12 @@ static void edit_begin(const Hit *h)
     snprintf(g_ed_id, sizeof(g_ed_id), "%s", a->id);
     g_ed_what = what;
     if (what == PM_T) MultiByteToWideChar(CP_UTF8, 0, a->t, -1, buf, 8);
+    else if (what == ED_TS || what == ED_TE) tone_ms_text(what == ED_TS ? a->tone.s : a->tone.e, buf, 16);
     else lstrcpynW(buf, a->label, CL_LABEL + 1);
-    SendMessageW(g_ed_row, EM_LIMITTEXT, what == PM_T ? 5 : CL_LABEL, 0);
+    SendMessageW(g_ed_row, EM_LIMITTEXT, what == PM_T ? 5 : what == PM_LABEL ? CL_LABEL : 10, 0);
     SetWindowTextW(g_ed_row, buf);
-    if (what == PM_T) { r.top += S(8); r.bottom = r.top + g_lh + S(4); }
+    if (what == ED_TS || what == ED_TE) { r.left += S(10); r.right -= S(6); r.top += (r.bottom - r.top - g_lh) / 2 - S(2); r.bottom = r.top + g_lh + S(4); }
+    else if (what == PM_T) { r.top += S(8); r.bottom = r.top + g_lh + S(4); }
     else { r.top += S(2); r.bottom = r.top + g_lh + S(4); }
     SetWindowPos(g_ed_row, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW);
     SetFocus(g_ed_row);
@@ -2358,6 +2475,59 @@ static void activate(const Hit *h)
         p.snz = next_snz(a->snz);
         set_patch(id, PM_SNZ, &p);
         break;
+    case H_TONE: {   // choose a music file: it is checked, copied into the cache, and goes up with the change
+        WCHAR file[MAX_PATH] = L"";
+        OPENFILENAMEW o;
+        AlarmTone t;
+        const char *why;
+        if (a->pending == PEND_NEW) return;
+        ZeroMemory(&o, sizeof(o));
+        o.lStructSize = sizeof(o);
+        o.hwndOwner = g_win;
+        o.lpstrFilter = L"mp3, m4a, aac, wav, flac\0*.mp3;*.m4a;*.aac;*.wav;*.flac\0\0";
+        o.lpstrFile = file;
+        o.nMaxFile = MAX_PATH;
+        o.lpstrTitle = TX(T_CL_TONE_PICK);
+        o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_HIDEREADONLY;
+        if (g_ed_what) edit_end(TRUE);
+        if (!GetOpenFileNameW(&o)) return;
+        if (!g_win || !row_by_id(id)) return;
+        if (!tone_adopt(file, &t, &why)) {
+            problem_set(TX(strcmp(why, "kind") == 0 ? T_CL_TONE_BAD_KIND : strcmp(why, "size") == 0 ? T_CL_TONE_BAD_SIZE : T_CL_TONE_BAD_READ));
+            return;
+        }
+        tone_preview_stop();
+        g_prev_on = FALSE;
+        g_problem[0] = 0;
+        p.has_tone = TRUE;
+        p.tone = t;
+        set_patch_file(id, PM_TONE, &p, file);
+        break;
+    }
+    case H_TOFF:
+        if (a->pending == PEND_NEW) return;
+        tone_preview_stop();
+        g_prev_on = FALSE;
+        p.has_tone = FALSE;
+        set_patch(id, PM_TONE, &p);
+        break;
+    case H_TS: case H_TE:
+        if (a->pending != PEND_NEW) edit_begin(h);
+        return;
+    case H_TPLAY:
+        if (g_prev_on) {
+            tone_preview_stop();
+            g_prev_on = FALSE;
+            KillTimer(g_win, CL_TM_PREV);
+        } else if (a->has_tone) {
+            WCHAR path[APP_PATH_MAX];
+            if (!tone_path(&a->tone, path, APP_PATH_MAX) || !tone_cached(&a->tone)) { problem_set(TX(T_CL_TONE_NOFILE)); return; }
+            if (g_ed_what) edit_end(TRUE);
+            tone_preview(path, a->tone.s, a->tone.e);
+            g_prev_on = TRUE;
+            SetTimer(g_win, CL_TM_PREV, (UINT)(a->tone.e - a->tone.s) + 400, NULL);
+        }
+        break;
     case H_DEL:
         if (a->pending == PEND_NEW) return;
         flush_gone();
@@ -2573,6 +2743,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_TIMER:
         if (wp == CL_TM_UNDO) { flush_gone(); relayout(); }
+        else if (wp == CL_TM_PREV) { KillTimer(wnd, CL_TM_PREV); g_prev_on = FALSE; InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == CL_TM_FRAME && wnd == g_win) {
             RECT d = R(0, L.sw_y, L.W, L.sw_y + S(88));
             InvalidateRect(wnd, &d, FALSE);
@@ -2643,6 +2814,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 
 static void window_destroy(void)
 {
+    if (g_prev_on) { tone_preview_stop(); g_prev_on = FALSE; }
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
 }
 

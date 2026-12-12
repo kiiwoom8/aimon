@@ -443,3 +443,182 @@ void tone_preview_stop(void)
     PlaySoundW(NULL, NULL, 0);
     LeaveCriticalSection(&g_prev_cs);
 }
+
+// ---------------------------------------------------------------------------
+// The item's `tone` field, the length of a file, and choosing a file (the clock window's editor)
+
+// The `tone` of the alarm object at `obj` -> *t. FALSE: none, or not valid (the alarm rings the default sound).
+BOOL tone_parse(const char *obj, AlarmTone *t)
+{
+    const char *f = obj ? tailmon_jfind(obj, "tone") : NULL, *g;
+    AimonBuf b = {0};
+    ZeroMemory(t, sizeof(*t));
+    if (!f || *f != '{') return FALSE;
+    g = tailmon_jfind(f, "k");
+    if (g && tailmon_jstr(g, &b) && b.p && strlen(b.p) < sizeof(t->k)) snprintf(t->k, sizeof(t->k), "%s", b.p);
+    free(b.p);
+    b.p = NULL; b.len = b.cap = 0; b.failed = FALSE;
+    g = tailmon_jfind(f, "n");
+    if (g && tailmon_jstr(g, &b) && b.p && strlen(b.p) < sizeof(t->n)) snprintf(t->n, sizeof(t->n), "%s", b.p);
+    free(b.p);
+    g = tailmon_jfind(f, "s");
+    t->s = g ? tailmon_jnum(g) : 0;
+    g = tailmon_jfind(f, "e");
+    t->e = g ? tailmon_jnum(g) : 0;
+    return tone_valid(t);
+}
+
+// The length of the sound in a file, ms (0: unknown).
+long long tone_duration_ms(const WCHAR *file)
+{
+    HRESULT co = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    ToneReader *rd = NULL;
+    static const GUID dur = {0x6c990d33, 0xbb8e, 0x477a, {0x85, 0x98, 0x0d, 0x5d, 0x96, 0xfc, 0xd8, 0x8a}};   // MF_PD_DURATION
+    typedef HRESULT (WINAPI *GetAttrFn)(void *, DWORD, const GUID *, void *);
+    ToneVariant v;
+    long long ms = 0;
+    if (mf_ready() && SUCCEEDED(t_reader(file, NULL, &rd)) && rd) {
+        void **vt = *(void ***)(void *)rd;   // IMFSourceReader's 13th method: GetPresentationAttribute
+        ZeroMemory(&v, sizeof(v));
+        if (SUCCEEDED(((GetAttrFn)vt[12])(rd, 0xFFFFFFFFu, &dur, &v)) && v.vt == 21) ms = v.v / 10000;   // VT_UI8, 100 ns
+    }
+    TREL(rd);
+    if (SUCCEEDED(co)) CoUninitialize();
+    return ms;
+}
+
+// A file name that is safe to keep: no path, no control characters or separators (UTF-8, up to 95 bytes).
+static void safe_name(const WCHAR *path, char *out, int cch)
+{
+    const WCHAR *base = wcsrchr(path, L'\\');
+    char u8[400], *q;
+    base = base ? base + 1 : path;
+    if (WideCharToMultiByte(CP_UTF8, 0, base, -1, u8, sizeof(u8), NULL, NULL) <= 0) u8[0] = 0;
+    for (q = u8; *q; ++q) if ((unsigned char)*q < 32 || strchr("\"\\/:*?<>|", *q)) *q = '_';
+    if (strlen(u8) >= (size_t)cch) {   // cut at a character boundary, keeping the extension
+        const char *dot = strrchr(u8, '.');
+        size_t ext = dot ? strlen(dot) : 0, keep = (size_t)cch - 1 - ext;
+        while (keep > 0 && ((unsigned char)u8[keep] & 0xC0) == 0x80) --keep;
+        memmove(u8 + keep, dot ? dot : "", ext + 1);
+    }
+    snprintf(out, (size_t)cch, "%s", u8);
+}
+
+// A file the user chose -> its tone (the whole of it, up to 3 minutes) and the file in the cache under its hash.
+// FALSE: *why is one of "kind" (not mp3 / m4a / aac / wav / flac), "size" (over 40 MB or empty), "read".
+BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why)
+{
+    WCHAR dest[APP_PATH_MAX], dir[APP_PATH_MAX];
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    long long size, dur;
+    *why = "read";
+    ZeroMemory(t, sizeof(*t));
+    safe_name(file, t->n, sizeof(t->n));
+    if (!tone_ext(t->n)) { *why = "kind"; return FALSE; }
+    if (!GetFileAttributesExW(file, GetFileExInfoStandard, &fa)) return FALSE;
+    size = ((long long)fa.nFileSizeHigh << 32) | fa.nFileSizeLow;
+    if (size <= 0 || size > TONE_MAX_BYTES) { *why = "size"; return FALSE; }
+    if (!tone_file_hash(file, t->k)) return FALSE;
+    if (!tone_path(t, dest, APP_PATH_MAX) || !tone_dir(dir, APP_PATH_MAX)) return FALSE;
+    CreateDirectoryW(dir, NULL);
+    if (!tone_cached(t) && !CopyFileW(file, dest, FALSE)) return FALSE;
+    dur = tone_duration_ms(dest);
+    t->s = 0;
+    t->e = dur > 0 ? (dur > TONE_MAX_MS ? TONE_MAX_MS : dur) : 30000;
+    if (t->e < 100) t->e = 100;
+    return TRUE;
+}
+
+// ---------------------------------------------------------------------------
+// The upload (a worker): alarmToneBegin {k,n,size} -> {upload}, alarmToneChunk {upload,offset,data(base64)}, alarmToneFinish {upload}.
+// The names and fields are 민지's provisional ones (the board, F4); an answer with no `upload` means the server has the file already.
+
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+#define TONE_CHUNK 30720   // the VM takes 64 KB a request: 30 KB is 41 KB in base64
+
+static void b64(AimonBuf *b, const BYTE *d, size_t n)
+{
+    char q[5] = {0, 0, 0, 0, 0};
+    size_t i;
+    for (i = 0; i < n; i += 3) {
+        DWORD v = (DWORD)d[i] << 16 | (i + 1 < n ? (DWORD)d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
+        q[0] = B64[v >> 18 & 63];
+        q[1] = B64[v >> 12 & 63];
+        q[2] = i + 1 < n ? B64[v >> 6 & 63] : '=';
+        q[3] = i + 2 < n ? B64[v & 63] : '=';
+        aimon_buf_str(b, q);
+    }
+}
+
+// 1 = the server has the file; 0 = not now (the connection; `why`); -1 = refused (`why` holds the server's words)
+int tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int cch)
+{
+    char args[400], *ans, *u8, up[80];
+    const char *g;
+    WCHAR path[APP_PATH_MAX];
+    HANDLE f;
+    BYTE *buf;
+    long long offset = 0;
+    LARGE_INTEGER sz;
+    int r = 0;
+    AimonBuf a;
+
+    if (why && cch) why[0] = 0;
+    if (!tone_valid(t)) { snprintf(why, (size_t)cch, "invalid_argument"); return -1; }
+    if (!file || !file[0]) { if (!tone_path(t, path, APP_PATH_MAX)) return -1; file = path; }
+    f = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) { snprintf(why, (size_t)cch, "invalid_argument: file"); return -1; }
+    if (!GetFileSizeEx(f, &sz) || sz.QuadPart <= 0 || sz.QuadPart > TONE_MAX_BYTES) { CloseHandle(f); snprintf(why, (size_t)cch, "invalid_argument: size"); return -1; }
+    buf = (BYTE *)malloc(TONE_CHUNK);
+    if (!buf) { CloseHandle(f); snprintf(why, (size_t)cch, "out of memory"); return 0; }
+    a = (AimonBuf){0};
+    aimon_buf_str(&a, "{\"k\":\"");
+    aimon_buf_str(&a, t->k);
+    aimon_buf_str(&a, "\",\"n\":");
+    aimon_buf_json(&a, t->n);
+    snprintf(args, sizeof(args), ",\"size\":%I64d}", (long long)sz.QuadPart);
+    aimon_buf_str(&a, args);
+    u8 = a.failed ? NULL : a.p;
+    ans = u8 ? tailmon_call("alarmToneBegin", u8, slot, why, cch) : NULL;
+    free(a.p);
+    if (!ans) { r = strstr(why, "invalid_argument") || strstr(why, "not_found") ? -1 : 0; goto done; }
+    up[0] = 0;
+    g = tailmon_jfind(ans, "upload");
+    if (g && *g == '"') {
+        AimonBuf s = {0};
+        if (tailmon_jstr(g, &s) && s.p && strlen(s.p) < sizeof(up)) snprintf(up, sizeof(up), "%s", s.p);
+        free(s.p);
+    }
+    free(ans);
+    if (!up[0]) { r = 1; goto done; }   // it is stored already
+    for (;;) {
+        DWORD n = 0;
+        if (!ReadFile(f, buf, TONE_CHUNK, &n, NULL)) { snprintf(why, (size_t)cch, "read"); goto done; }
+        if (n == 0) break;
+        a = (AimonBuf){0};
+        aimon_buf_str(&a, "{\"upload\":");
+        aimon_buf_json(&a, up);
+        snprintf(args, sizeof(args), ",\"offset\":%I64d,\"data\":\"", offset);
+        aimon_buf_str(&a, args);
+        b64(&a, buf, n);
+        aimon_buf_str(&a, "\"}");
+        ans = a.failed ? NULL : tailmon_call("alarmToneChunk", a.p, slot, why, cch);
+        free(a.p);
+        if (!ans) { r = strstr(why, "invalid_argument") || strstr(why, "not_found") ? -1 : 0; goto done; }
+        free(ans);
+        offset += n;
+    }
+    a = (AimonBuf){0};
+    aimon_buf_str(&a, "{\"upload\":");
+    aimon_buf_json(&a, up);
+    aimon_buf_str(&a, "}");
+    ans = a.failed ? NULL : tailmon_call("alarmToneFinish", a.p, slot, why, cch);
+    free(a.p);
+    if (!ans) { r = strstr(why, "invalid_argument") || strstr(why, "not_found") ? -1 : 0; goto done; }
+    free(ans);
+    r = 1;
+done:
+    free(buf);
+    CloseHandle(f);
+    return r;
+}

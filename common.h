@@ -833,6 +833,10 @@ BOOL tone_cached(const AlarmTone *t);           // the file is in the cache with
 BOOL tone_fetch(const AlarmTone *t, int slot, char *why, int cch);   // worker: alarmToneGet, download, hash check
 void tone_preview(const WCHAR *file, long long s, long long e);      // decode on its own thread, play once
 void tone_preview_stop(void);
+BOOL tone_parse(const char *obj, AlarmTone *t);   // the `tone` of the alarm object at obj; FALSE: none or not valid
+long long tone_duration_ms(const WCHAR *file);   // the length of the sound in a file, 0 = unknown
+BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why);   // a chosen file -> its whole tone, the file copied into the cache; why: "kind" "size" "read"
+int  tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int cch);   // worker: 1 stored, 0 later (why), -1 refused
 BOOL alarm_sched_apply(const long long *utc_ms, int n, BOOL wake);   // worker only: the Task Scheduler backstop; n < 0 removes it
 // aimon_alarm_ring.c: the ringing alarm's own window (the guard's, and the slide / sums of the program)
 typedef struct { WCHAR title[128], when[24], sub[64]; BOOL snooze, slide, mission; } AlarmRingView;
