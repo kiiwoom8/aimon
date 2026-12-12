@@ -6,6 +6,7 @@
 // Mouse, touch (Windows turns a touch drag into the same mouse messages) and keyboard: Enter or Space held 0.6 s fills the track.
 
 #include "common.h"
+#include "aimon_theme.h"
 #include "aimon_text.h"
 
 #include <stdio.h>
@@ -17,7 +18,7 @@
 #define RING_W          360
 #define RING_H          262
 #define RING_TRACK_H    56
-#define RING_PAD        16
+#define RING_PAD        AT_RING_PAD
 #define RING_DONE_PCT   85      // the knob past this stops it
 #define RING_HOLD_MS    600     // Enter / Space held this long fills the track
 #define RING_SPRING_ID  1
@@ -195,7 +196,7 @@ static void paint(HWND wnd, HDC dc)
         b = CreateSolidBrush(PAL(g_pal.acc_soft));
         SelectObject(mem, b);
         SelectObject(mem, GetStockObject(NULL_PEN));
-        RoundRect(mem, sn.left, sn.top, sn.right, sn.bottom, scaled(wnd, 16), scaled(wnd, 16));
+        RoundRect(mem, sn.left, sn.top, sn.right, sn.bottom, scaled(wnd, AT_R_CHIP), scaled(wnd, AT_R_CHIP));
         SelectObject(mem, GetStockObject(NULL_BRUSH));
         DeleteObject(b);
         SelectObject(mem, mid);

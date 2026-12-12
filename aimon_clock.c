@@ -13,6 +13,7 @@
 // Threads: the UI thread owns the window and every decision; one worker (started with the first opening) does the calls
 // (tailmon_call slot 7, which the quit aborts) while the window is open or a change waits.
 #include "common.h"
+#include "aimon_theme.h"
 #include "aimon_text.h"
 
 #include <commdlg.h>
@@ -1611,8 +1612,8 @@ static void circle(GpGraphics *g, GpSolidFill *br, double cx, double cy, double 
 static void draw_chip(GpGraphics *g, GpSolidFill *br, RECT r, const WCHAR *text, BOOL hot, BOOL lit, BOOL bad)
 {
     unsigned int fill = bad ? P.bad_soft : lit ? P.acc_soft : P.surface;
-    aimon_draw_fillrr(g, br, &r, S(10), hot ? over(fill, P.press) : fill);
-    if (P.hc) aimon_draw_strokerr(g, &r, S(10), 1, P.ink);
+    aimon_draw_fillrr(g, br, &r, S(AT_R_CTRL), hot ? over(fill, P.press) : fill);
+    if (P.hc) aimon_draw_strokerr(g, &r, S(AT_R_CTRL), 1, P.ink);
     ptext(g, br, f_chip, sf_center, text, r, bad ? P.bad : lit ? P.acc : P.ink2);
 }
 
@@ -1690,8 +1691,8 @@ static void draw_world(GpGraphics *g, GpSolidFill *br)
         if (!g_wq_on && !here) zone = g_cshow[i - 1];
         else if (g_wq_on) zone = g_found[i];
         for (k = 0; k < g_nh; ++k) if ((g_h[k].k == (g_wq_on ? H_CITYADD : H_CITYDEL)) && g_h[k].i == (g_wq_on ? i : i - 1)) hit = &g_h[k];
-        aimon_draw_fillrr(g, br, &card, S(14), g_wq_on && hit && is_hot(hit) ? over(P.surface2, P.press) : P.surface2);
-        if (P.hc) aimon_draw_strokerr(g, &card, S(14), 1, P.ink);
+        aimon_draw_fillrr(g, br, &card, S(AT_R_CARD), g_wq_on && hit && is_hot(hit) ? over(P.surface2, P.press) : P.surface2);
+        if (P.hc) aimon_draw_strokerr(g, &card, S(AT_R_CARD), 1, P.ink);
         tm = R(card.right - S(16) - S(190), card.top + S(4), card.right - S(16), card.top + S(40));
         tx = R(card.left + S(16), card.top + S(8), tm.left, card.top + S(36));
         sub = R(card.left + S(16), card.top + S(40), card.right - (g_wq_on || here ? S(16) : S(84)), card.bottom - S(6));
@@ -1710,7 +1711,7 @@ static void draw_world(GpGraphics *g, GpSolidFill *br)
         if (got) world_time(now, off, ti, 32); else lstrcpynW(ti, L"--:--", 32);
         ptext(g, br, f_time, sf_right, ti, tm, P.ink);
         if (hit) {
-            if (is_hot(hit)) aimon_draw_fillrr(g, br, &hit->r, S(10), P.press);
+            if (is_hot(hit)) aimon_draw_fillrr(g, br, &hit->r, S(AT_R_CTRL), P.press);
             ptext(g, br, f_small, sf_center, TX(T_CL_DEL), hit->r, P.ink2);
         }
     }
@@ -1877,8 +1878,8 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
         switch (h->k) {
         case H_ROW: {
             unsigned int fill = open ? over(P.surface, P.acc_soft) : P.surface2;
-            aimon_draw_fillrr(g, br, &h->r, S(14), is_hot(h) && !open ? over(fill, P.press) : fill);
-            if (P.hc) aimon_draw_strokerr(g, &h->r, S(14), 1, P.ink);
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_CARD), is_hot(h) && !open ? over(fill, P.press) : fill);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_CARD), 1, P.ink);
             break;
         }
         case H_TIME:
@@ -1956,7 +1957,7 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             RECT r = h->r;
             WfSlot *z = a->has_tone ? wf_want(&a->tone) : NULL;
             int pad = S(8), x0 = r.left + pad, w = r.right - r.left - 2 * pad, mid = (r.top + r.bottom) / 2, i;
-            aimon_draw_fillrr(g, br, &r, S(10), P.surface);
+            aimon_draw_fillrr(g, br, &r, S(AT_R_CTRL), P.surface);
             if (z && z->state == 2 && z->dur > 0) {
                 int xs = wf_x_of_ms(a->tone.s, z->dur, x0, w), xe = wf_x_of_ms(a->tone.e, z->dur, x0, w);
                 GdipSetSolidFillColor(br, P.acc_soft);
@@ -2002,8 +2003,8 @@ static void draw_new(GpGraphics *g, GpSolidFill *br)
     {
         int y = L.list_t + S(4) - g_scroll;
         RECT card = R(S(12), y, L.W - S(12), y + S(174)), colon = R(L.W / 2 - S(10), y + S(36), L.W / 2 + S(10), y + S(86));
-        aimon_draw_fillrr(g, br, &card, S(14), over(P.surface, P.acc_soft));
-        if (P.hc) aimon_draw_strokerr(g, &card, S(14), 1, P.ink);
+        aimon_draw_fillrr(g, br, &card, S(AT_R_CARD), over(P.surface, P.acc_soft));
+        if (P.hc) aimon_draw_strokerr(g, &card, S(AT_R_CARD), 1, P.ink);
         ptext(g, br, f_big, sf_center, L":", colon, P.ink);
     }
     for (i = 0; i < g_nh; ++i) {
@@ -2019,7 +2020,7 @@ static void draw_new(GpGraphics *g, GpSolidFill *br)
         } else if (h->k == H_NEWSTEP) {
             double cx = (h->r.left + h->r.right) / 2.0, cy = (h->r.top + h->r.bottom) / 2.0, u = S(8), v = S(4) * h->d;
             GpPen *pen = NULL;
-            if (is_hot(h)) aimon_draw_fillrr(g, br, &h->r, S(10), P.surface);
+            if (is_hot(h)) aimon_draw_fillrr(g, br, &h->r, S(AT_R_CTRL), P.surface);
             if (GdipCreatePen1(is_hot(h) ? P.acc : P.ink2, (REAL)(S(2) < 2 ? 2 : S(2)), UnitPixel, &pen) == Ok) {
                 GdipSetPenStartCap(pen, LineCapRound);
                 GdipSetPenEndCap(pen, LineCapRound);
@@ -2048,15 +2049,15 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
         if (h->k == H_TAB) {
             RECT line = R(h->r.left + S(14), h->r.bottom - S(3), h->r.right - S(14), h->r.bottom);
             BOOL on = h->d == g_tab;
-            if (!on && is_hot(h)) aimon_draw_fillrr(g, br, &h->r, S(10), P.surface2);
+            if (!on && is_hot(h)) aimon_draw_fillrr(g, br, &h->r, S(AT_R_CTRL), P.surface2);
             ptext(g, br, on ? f_row_b : f_row, sf_center, TX(h->d == TAB_TIMER ? T_CL_TAB_TIMER : h->d == TAB_SW ? T_CL_TAB_SW : h->d == TAB_WORLD ? T_CL_TAB_WORLD : T_CL_TAB_ALARM), h->r, on ? P.ink : P.ink2);
-            if (on) aimon_draw_fillrr(g, br, &line, S(2), P.acc);
+            if (on) aimon_draw_fillrr(g, br, &line, S(AT_R_BAR), P.acc);
         } else if (h->k == H_SWMAIN || h->k == H_SWSIDE) {
             BOOL is_main = h->k == H_SWMAIN, en = is_main || sw_side_enabled();
             unsigned int fill = is_main ? (is_hot(h) ? P.acc_hover : P.acc) : en && is_hot(h) ? P.press : P.surface2;
             const WCHAR *txt = is_main ? TX(g_swv.on ? T_CL_SW_STOP : T_CL_SW_START) : TX(g_swv.on ? T_CL_SW_LAP : T_CL_SW_RESET);
-            aimon_draw_fillrr(g, br, &h->r, S(22), fill);
-            if (P.hc) aimon_draw_strokerr(g, &h->r, S(22), 1, P.ink);
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_PILL_LG), fill);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_PILL_LG), 1, P.ink);
             ptext(g, br, f_row_b, sf_center, txt, h->r, is_main ? P.acc_ink : en ? P.ink : P.ink3);
         } else if (h->k == H_QUICK) {
             WCHAR q[32];
@@ -2074,7 +2075,7 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
     if (x) {
         double cx = (x->r.left + x->r.right) / 2.0, cy = (x->r.top + x->r.bottom) / 2.0, u = S(6);
         GpPen *pen = NULL;
-        if (is_hot(x)) aimon_draw_fillrr(g, br, &x->r, S(10), P.surface2);
+        if (is_hot(x)) aimon_draw_fillrr(g, br, &x->r, S(AT_R_CTRL), P.surface2);
         if (GdipCreatePen1(P.ink2, (REAL)(S(2) < 2 ? 2 : S(2)), UnitPixel, &pen) == Ok) {
             GdipSetPenStartCap(pen, LineCapRound);
             GdipSetPenEndCap(pen, LineCapRound);
@@ -2096,7 +2097,7 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
     }
     if (L.undo_on) {
         RECT b = R(L.undo.right - S(100), L.undo.top + S(4), L.undo.right - S(6), L.undo.bottom - S(4)), t = L.undo;
-        aimon_draw_fillrr(g, br, &L.undo, S(12), P.surface2);
+        aimon_draw_fillrr(g, br, &L.undo, S(AT_R_TOAST), P.surface2);
         t.left += S(14);
         t.right = b.left;
         ptext(g, br, f_small, sf_line, TX(T_CL_DELETED), t, P.ink2);
@@ -2108,14 +2109,14 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
         for (i = 0; i < g_nh; ++i) {
             const Hit *h = &g_h[i];
             if (h->k != H_ADD && h->k != H_NEWCANCEL) continue;
-            aimon_draw_fillrr(g, br, &h->r, S(24), h->k == H_ADD ? (is_hot(h) ? P.acc_hover : P.acc) : is_hot(h) ? over(P.surface2, P.press) : P.surface2);
-            if (P.hc) aimon_draw_strokerr(g, &h->r, S(24), 1, P.ink);
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_FIELD), h->k == H_ADD ? (is_hot(h) ? P.acc_hover : P.acc) : is_hot(h) ? over(P.surface2, P.press) : P.surface2);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_FIELD), 1, P.ink);
             ptext(g, br, f_row_b, sf_center, TX(h->k == H_NEWCANCEL ? T_CL_CANCEL : g_new_on ? T_CAL_SAVE : T_CL_ADD), h->r, h->k == H_ADD ? P.acc_ink : P.ink);
         }
     }
     if (!has_field()) return;
-    aimon_draw_fillrr(g, br, &L.field, S(24), P.surface2);
-    if (P.hc) aimon_draw_strokerr(g, &L.field, S(24), 1, P.ink);
+    aimon_draw_fillrr(g, br, &L.field, S(AT_R_FIELD), P.surface2);
+    if (P.hc) aimon_draw_strokerr(g, &L.field, S(AT_R_FIELD), 1, P.ink);
     empty = g_ed_new && GetWindowTextLengthW(g_ed_new) == 0;
     circle(g, br, (L.send.left + L.send.right) / 2.0, (L.send.top + L.send.bottom) / 2.0, S(21), !empty ? P.acc : P.surface2);
     {

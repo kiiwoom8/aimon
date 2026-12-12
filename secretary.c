@@ -57,8 +57,8 @@
 #define TOUCH_PT_PEN 3
 #define MAX_ATLAS_SIZE 512
 #define PIXEL_UNIT 256
-#define BUBBLE_OPEN_MS 200    // the bubble pops out of its tail
-#define BUBBLE_CLOSE_MS 130   // and shrinks back into it (a shortcut starts after it)
+#define BUBBLE_OPEN_MS AT_MS_BUBBLE_OPEN    // the bubble pops out of its tail
+#define BUBBLE_CLOSE_MS AT_MS_BUBBLE_CLOSE   // and shrinks back into it (a shortcut starts after it)
 #define POSES_PER_ROW 4
 #define POSES_PER_SHEET (POSES_PER_ROW * POSES_PER_ROW)
 #define POSE_COUNT ((1 + SECRETARY_EXTRA_SHEETS) * POSES_PER_SHEET)
@@ -1245,47 +1245,26 @@ static void store_position(void)
 // keycap for keys 1-9; hover, press and keyboard focus each have their own state (the focus ring only after a key,
 // as :focus-visible; a press shows until the release and fires only on the item it started on); it pops out of the
 // tail and shrinks back into it. Geometry in 96-dpi pixels of the window; PetBubble.java draws the same in dp.
-#define CARD_X 14            // the card's left edge: room for the shadow, and for the tail on her side
+#define CARD_X AT_BUBBLE_CARD_X            // the card's left edge: room for the shadow, and for the tail on her side
 #define CARD_W (232 + MulDiv(232, 15 * clamp(g_cfg.secretary_tsize, 0, 2), 100))   // widens with the text size (115 %: 267, 130 %: 302)
-#define CARD_Y 10
-#define CARD_R 16
-#define TAIL_LEN 12          // how far the tail's tip stands out of the card
-#define TAIL_HALF 10         // half the tail's base
+#define CARD_Y AT_BUBBLE_CARD_Y
+#define CARD_R AT_R_BUBBLE
+#define TAIL_LEN AT_BUBBLE_TAIL_LEN          // how far the tail's tip stands out of the card
+#define TAIL_HALF AT_BUBBLE_TAIL_HALF         // half the tail's base
 #define BUBBLE_W (CARD_X + CARD_W + CARD_X)
-#define ITEM_X (CARD_X + 6)  // rows and buttons span ITEM_X .. ITEM_X + ITEM_W
-#define ITEM_W (CARD_W - 12)
-#define LIST_Y 50
-#define ROW_H 38
-#define ROW_PITCH 40         // a row and the 2 px between rows
-#define BTN_H 34
-#define BTN_PITCH 38
-#define EMPTY_H 60           // the note shown instead of rows while there are none
-#define SHADOW_PAD 18        // below the card
-#define HOVER_MS 110         // a highlight fades in over this
+#define ITEM_X (CARD_X + AT_BUBBLE_ITEM_INSET)  // rows and buttons span ITEM_X .. ITEM_X + ITEM_W
+#define ITEM_W (CARD_W - 2 * AT_BUBBLE_ITEM_INSET)
+#define LIST_Y AT_BUBBLE_LIST_Y
+#define ROW_H AT_BUBBLE_ROW_H
+#define ROW_PITCH AT_BUBBLE_ROW_PITCH         // a row and the 2 px between rows
+#define BTN_H AT_BUBBLE_BTN_H
+#define BTN_PITCH AT_BUBBLE_BTN_PITCH
+#define EMPTY_H AT_BUBBLE_EMPTY_H           // the note shown instead of rows while there are none
+#define SHADOW_PAD AT_BUBBLE_SHADOW_PAD        // below the card
+#define HOVER_MS AT_MS_HOVER         // a highlight fades in over this
 
-typedef struct {
-    ARGB surface, surface2, press, ink, ink2, ink3, line, acc, acc_hover, acc_ink, acc_soft, bad, bad_soft;
-    BYTE shadow;             // alpha of each of the shadow's ten rings
-    BOOL hc;                 // Windows' High Contrast is on: the system colours, outlines instead of tints
-} BubbleTheme;
-// web.html's colours, and its prefers-color-scheme: dark block
-static const BubbleTheme bubble_light = {
-    0xffffffff, 0xffeef0f3, 0xffe2e5ea, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216,
-    0xff0b8f80, 0xff0a7d71, 0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x1cc2410c, 5, FALSE};
-static const BubbleTheme bubble_dark = {
-    0xff15171c, 0xff1d2027, 0xff292d36, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
-    0xff3fd3c0, 0xff68ddcd, 0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, 13, FALSE};
-// 말풍선 테마 (colours only; the web page's THEME_ACC and PetBubble.java THEMES hold the same palettes): night sky, cherry
-// blossom, mint and mono replace the light / dark pair and the accent while one is chosen (g_cfg.secretary_theme 1-4)
-static const BubbleTheme bubble_themes[BUBBLE_THEMES - 1] = {
-    {0xff141a33, 0xff1c2444, 0xff262f57, 0xffe8ecff, 0xffaab3dd, 0xff7580ad, 0x1affffff,
-     0xff9db4ff, 0xffb9c9ff, 0xff0d1230, 0x2b9db4ff, 0xffff9d7a, 0x26ff9d7a, 13, FALSE},
-    {0xfffff5f8, 0xffffe8ef, 0xfffcd9e4, 0xff3d2230, 0xff7d5266, 0xffa98494, 0x1a7a3350,
-     0xffd6457f, 0xffbf3a70, 0xffffffff, 0x1fd6457f, 0xffc2410c, 0x1cc2410c, 5, FALSE},
-    {0xfff3fcf9, 0xffe1f6ef, 0xffcdeee3, 0xff0f2a26, 0xff436a62, 0xff7a9a93, 0x17103a33,
-     0xff0f9d8a, 0xff0c8574, 0xffffffff, 0x1f0f9d8a, 0xffc2410c, 0x1cc2410c, 5, FALSE},
-    {0xffffffff, 0xfff0f0f0, 0xffe0e0e0, 0xff111111, 0xff555555, 0xff8a8a8a, 0x1a000000,
-     0xff3c3c3c, 0xff222222, 0xffffffff, 0x1f3c3c3c, 0xff4a4a4a, 0x1c4a4a4a, 5, FALSE}};
+#define AIMON_THEME_TABLES   // aimon_theme.h: BubbleTheme and the light / dark / bought-theme / accent tables
+#include "aimon_theme.h"
 static BubbleTheme theme_now;   // the theme as made for this opening (make_theme: dark / light, accent, High Contrast)
 static const BubbleTheme *bt = &bubble_light;
 static BOOL bubble_motion = TRUE;   // the bubble's own animations: the pet's animate setting and Windows' client-area animations
@@ -1481,7 +1460,7 @@ static int list_max(void) { return (row_count - visible_rows()) * ROW_PITCH; }
 static int list_clamp(int off) { int m = list_max(); return off < 0 ? 0 : off > m ? m : off; }
 static int divider_y(void) { return LIST_Y + list_area() + 9; }
 // The quick settings under the list: two switch chips (자유 이동, 놀이) and her size as a 5-step segmented control.
-#define QUICK_ROW_H 30
+#define QUICK_ROW_H AT_BUBBLE_QUICK_ROW_H
 #define QUICK_LABEL_W 40
 #define QUICK_H (2 * QUICK_ROW_H + 4)
 enum { Q_ROAM, Q_PLAY, Q_SIZE1, Q_SIZE2, Q_SIZE3, Q_SIZE4, Q_SIZE5, QUICK_N };
@@ -2123,7 +2102,7 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     if (kind == BUBBLE_RECORD && recorder_running()) {   // a dot that breathes while the recording runs
         double w = text_width96(g, font_button, label), cx = (label_l + label_r) / 2 - w / 2 - 3, cy = (t + b) / 2;
         double k = bubble_motion ? 0.55 + 0.45 * sin((double)animation_now() / 260.0) : 1.0;
-        fill96(g, brush, cx - 4, cy - 4, cx + 4, cy + 4, 4, fade(0xffef4444, k));
+        fill96(g, brush, cx - 4, cy - 4, cx + 4, cy + 4, 4, fade(AT_REC_DOT, k));
         text96_fit(g, brush, font_button, format_center, label, label_l + 6, t, label_r - label_l, b - t, ink);
         pulse_drawn = animation_now();
         return;
@@ -2614,9 +2593,9 @@ void secretary_palette(SecretaryPalette *out)
 // count down in place. It closes by itself (SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS, common.h): the countdown runs while
 // she and the card are on screen, stops while the pointer is over the card, and a thin accent line along the bottom edge
 // shrinks with it.
-#define NOTE_H 62            // the card's height, 96-dpi pixels (the window adds the shadow's room)
-#define NOTE_H_FILE 100
-#define NOTE_FADE_MS 180
+#define NOTE_H AT_NOTE_H            // the card's height, 96-dpi pixels (the window adds the shadow's room)
+#define NOTE_H_FILE AT_NOTE_H_FILE
+#define NOTE_FADE_MS AT_MS_CARD_FADE
 static BOOL note_motion = TRUE;
 static void make_theme(void);
 static HWND note;
@@ -2851,9 +2830,6 @@ void secretary_set_weather(const char *mood, const WCHAR *line)
     if (header && opened) draw_bubble();
 }
 
-// The accent presets (web.html ACCENTS): teal (the default), blue, violet, pink, orange, green; light and dark.
-static const ARGB accent_light[6] = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
-static const ARGB accent_dark[6] = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
 
 static ARGB system_colour(int index)
 {
@@ -2890,9 +2866,9 @@ static void build_theme(BOOL dark, BOOL high_contrast)
     } else if (accent) {
         ARGB ac = dark ? accent_dark[accent] : accent_light[accent];
         theme_now.acc = ac;
-        theme_now.acc_ink = dark ? 0xff06100f : 0xffffffff;
-        theme_now.acc_hover = mix_to(ac, dark ? 0xffffffff : 0xff000000, 0.14);
-        theme_now.acc_soft = (ARGB)(dark ? 0x2b : 0x1f) << 24 | (ac & 0xffffff);
+        theme_now.acc_ink = dark ? AT_ACC_INK_DARK : AT_ACC_INK_LIGHT;
+        theme_now.acc_hover = mix_to(ac, dark ? 0xffffffff : 0xff000000, AT_ACC_HOVER_MIX);
+        theme_now.acc_soft = (ARGB)(dark ? AT_ACC_SOFT_A_DARK : AT_ACC_SOFT_A_LIGHT) << 24 | (ac & 0xffffff);
     }
     bt = &theme_now;
 }
@@ -7416,13 +7392,13 @@ BOOL secretary_pet_bounds(RECT *r)
 // checked, grayed, separators, submenus), so any menu built for TrackPopupMenu can be shown. Modal: it runs its own
 // message loop (the pet and the hooks go on) and returns the chosen command id, or 0.
 #define CM_MAX 24
-#define CM_ITEM_H 34
-#define CM_SEP_H 9
-#define CM_PAD 6
-#define CM_SIDE 14           // the window's room for the shadow
-#define CM_TOP 8
-#define CM_BOTTOM 18
-#define CM_R 14
+#define CM_ITEM_H AT_MENU_ITEM_H
+#define CM_SEP_H AT_MENU_SEP_H
+#define CM_PAD AT_MENU_PAD
+#define CM_SIDE AT_MENU_SIDE           // the window's room for the shadow
+#define CM_TOP AT_MENU_TOP
+#define CM_BOTTOM AT_MENU_BOTTOM
+#define CM_R AT_R_CARD
 
 typedef struct {
     UINT id;

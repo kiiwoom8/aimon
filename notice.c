@@ -18,6 +18,7 @@
 // the hotkeys, the tray, the PC menu and the web page all say the same; the input thread posts the mouse-mode, drag
 // and reminder notices, touchpad.c the touchpad's. UI thread only, except notice_post.
 #include "common.h"
+#include "aimon_theme.h"
 #include "aimon_text.h"
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
@@ -28,11 +29,11 @@
 #define NOTICE_CLASS L"AimonNotice"
 #define ANIM_TIMER   1
 #define HOLD_TIMER   2
-#define ANIM_MS      15
-#define FADE_OUT_MS  120
+#define ANIM_MS      AT_MS_NOTICE_FRAME
+#define FADE_OUT_MS  AT_MS_NOTICE_FADE_OUT
 #define WARM_MS      2000   // after start, when the fonts are loaded (off the start's own work)
 #define LIFT         112    // the card's bottom above the work area's bottom: clear of Windows' own flyouts
-#define PAD          14     // room around the card for its shadow
+#define PAD          AT_NOTICE_SHADOW_PAD     // room around the card for its shadow
 #define MAX_RUNS     24
 #define CARDS        8      // drawn cards kept (about 150 KB each at 100 %): CapsLock on, off, on again draws nothing
 
@@ -544,9 +545,9 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
     {
         GpGraphics *g = g_canvas.graphics;
         REAL l = (REAL)(PAD * k), t = (REAL)(PAD * k), r = (REAL)(l + card_w), b = (REAL)(t + card_h);
-        REAL radius = (REAL)(12 * k * scale);
+        REAL radius = (REAL)(AT_R_NOTICE * k * scale);
         double s = k * scale, x, y, cy;
-        ARGB accent = look == LOOK_ON ? 0xFF2BC4A9 : look == LOOK_WARN ? 0xFFF5A524 : 0xFF8A8A96;
+        ARGB accent = look == LOOK_ON ? AT_NOTICE_ON : look == LOOK_WARN ? AT_NOTICE_WARN : AT_NOTICE_OFF;
         RectF box;
 
         // A soft shadow, then the card: dark glass with a faint rim, readable over any page.
@@ -555,8 +556,8 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
             fill_round(g, l - d, t - d + (REAL)(3 * k), r + d, b + d + (REAL)(3 * k), radius + d,
                        (ARGB)((5 + (4 - i) * 4) << 24));
         }
-        fill_round(g, l, t, r, b, radius, 0xF2202027);
-        stroke_round(g, l, t, r, b, radius, (REAL)(1 * k), 0x2EFFFFFF);
+        fill_round(g, l, t, r, b, radius, AT_NOTICE_CARD);
+        stroke_round(g, l, t, r, b, radius, (REAL)(1 * k), AT_NOTICE_RIM);
 
         // The state: a switch on or off, or an amber dot for a warning.
         x = l + 16 * s;
@@ -573,15 +574,15 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
                 fill_round(g, (REAL)(sr - 3 * s - knob), (REAL)(cy - knob / 2), (REAL)(sr - 3 * s), (REAL)(cy + knob / 2),
                            (REAL)(knob / 2), 0xFFFFFFFF);
             } else {
-                stroke_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), (REAL)(1.4 * s), 0xFF9A9AA6);
+                stroke_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), (REAL)(1.4 * s), AT_NOTICE_OFF_LINE);
                 fill_round(g, (REAL)(sl + 3.5 * s), (REAL)(cy - knob / 2 + 0.5 * s), (REAL)(sl + 3.5 * s + knob - s),
-                           (REAL)(cy + knob / 2 - 0.5 * s), (REAL)((knob - s) / 2), 0xFF9A9AA6);
+                           (REAL)(cy + knob / 2 - 0.5 * s), (REAL)((knob - s) / 2), AT_NOTICE_OFF_LINE);
             }
         }
 
         x = l + pad_x + sw_w + gap;
         y = t + pad_y;
-        if (GdipCreateSolidFill(0xFFFFFFFF, &ink) != Ok) goto done;
+        if (GdipCreateSolidFill(AT_NOTICE_INK, &ink) != Ok) goto done;
         GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
         GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
         box.X = (REAL)x; box.Y = (REAL)y; box.Width = (REAL)(r - x - pad_x / 2); box.Height = (REAL)title_h;
@@ -595,14 +596,14 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
                 REAL cl = (REAL)(x + cap_gap), cr = (REAL)(x + runs[i].w - cap_gap);
                 REAL ct = (REAL)(y + 2.5 * s), cb = (REAL)(y + hint_h - 2.5 * s);
                 if (cr > r - pad_x / 2) cr = (REAL)(r - pad_x / 2);
-                fill_round(g, cl, ct, cr, cb, (REAL)(4.5 * s), 0x26FFFFFF);
-                stroke_round(g, cl, ct, cr, cb, (REAL)(4.5 * s), (REAL)(1 * k), 0x40FFFFFF);
-                fill_round(g, cl + (REAL)k, cb - (REAL)(2 * k), cr - (REAL)k, cb - (REAL)k, (REAL)(1 * k), 0x30000000);
-                GdipSetSolidFillColor(ink, 0xFFFFFFFF);
+                fill_round(g, cl, ct, cr, cb, (REAL)(AT_R_NOTICE_CAP * s), AT_NOTICE_CAP_FILL);
+                stroke_round(g, cl, ct, cr, cb, (REAL)(AT_R_NOTICE_CAP * s), (REAL)(1 * k), AT_NOTICE_CAP_RIM);
+                fill_round(g, cl + (REAL)k, cb - (REAL)(2 * k), cr - (REAL)k, cb - (REAL)k, (REAL)(1 * k), AT_NOTICE_CAP_FOOT);
+                GdipSetSolidFillColor(ink, AT_NOTICE_INK);
                 box.X = cl; box.Y = ct; box.Width = cr - cl; box.Height = cb - ct - (REAL)(1 * k);
                 if (box.Width > 0) GdipDrawString(g, runs[i].s, runs[i].n, f_cap, &box, fmt_c, (GpBrush *)ink);
             } else {
-                GdipSetSolidFillColor(ink, 0xFFC9C9D3);
+                GdipSetSolidFillColor(ink, AT_NOTICE_INK_SOFT);
                 box.X = (REAL)x; box.Y = (REAL)y; box.Width = (REAL)(w + 2 * s); box.Height = (REAL)hint_h;
                 GdipDrawString(g, runs[i].s, runs[i].n, f_hint, &box, fmt, (GpBrush *)ink);
             }

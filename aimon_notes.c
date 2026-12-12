@@ -18,6 +18,7 @@
 //
 // Threads: the UI thread owns every decision and the window; one worker does the calls (tailmon_call slot 3, which the quit aborts).
 #include "common.h"
+#include "aimon_theme.h"
 #include "aimon_text.h"
 #include "aimon_notes_core.h"
 #include "aimon_cal.h"
@@ -3054,10 +3055,10 @@ static void draw_menu(GpGraphics *g, GpSolidFill *br)
         RECT sh = M.card;
         InflateRect(&sh, k * S(2), k * S(2));
         OffsetRect(&sh, 0, S(3));
-        aimon_draw_fillrr(g, br, &sh, S(14) + k * S(2), fadec(0xff000000, 0.05));
+        aimon_draw_fillrr(g, br, &sh, S(AT_R_CARD) + k * S(2), fadec(AT_BLACK, AT_SHADOW_PANEL));
     }
-    aimon_draw_fillrr(g, br, &M.card, S(14), P.surface);
-    aimon_draw_strokerr(g, &M.card, S(14), 1, P.hc ? P.ink : P.line);
+    aimon_draw_fillrr(g, br, &M.card, S(AT_R_CARD), P.surface);
+    aimon_draw_strokerr(g, &M.card, S(AT_R_CARD), 1, P.hc ? P.ink : P.line);
     cur = r->c;
     if (M.colors) {
         int shown = g_hover.k == H_MENU_SW ? g_hover.i : g_menu_f >= 0 && g_menu_f < NC_COLORS ? g_menu_f : cur;
@@ -3090,7 +3091,7 @@ static void draw_menu(GpGraphics *g, GpSolidFill *br)
     for (k = 0; k < M.nit; ++k) {
         BOOL hov = g_hover.k == H_MENU_IT && g_hover.i == k, focus = g_menu_f == NC_COLORS + k && g_key_nav;
         RECT t;
-        if (hov || (g_menu_f == NC_COLORS + k)) { RECT b = M.it[k]; aimon_draw_fillrr(g, br, &b, S(8), P.surface2); }
+        if (hov || (g_menu_f == NC_COLORS + k)) { RECT b = M.it[k]; aimon_draw_fillrr(g, br, &b, S(AT_R_CTRL_SM), P.surface2); }
         t = R(M.it[k].left + S(12), M.it[k].top, M.it[k].right - S(12), M.it[k].bottom);
         aimon_draw_drawtext(g, br, f_row, sf_line, TX(M.text[k]), &t, M.act[k] == MA_DELETE ? P.bad : P.ink);
         if (focus) focus_ring(g, &M.it[k], S(8), P.acc);
@@ -3364,12 +3365,12 @@ static void chk_box(GpGraphics *g, GpSolidFill *br, const RECT *b, BOOL ticked, 
     if (hot) {
         RECT halo = *b;
         InflateRect(&halo, S(5), S(5));
-        aimon_draw_fillrr(g, br, &halo, S(8), fadec(line, 0.14));
+        aimon_draw_fillrr(g, br, &halo, S(AT_R_CTRL_SM), fadec(line, 0.14));
     }
     if (ticked) {
-        aimon_draw_fillrr(g, br, b, S(4), fillc);
+        aimon_draw_fillrr(g, br, b, S(AT_R_CHECK), fillc);
         tick(g, cx, cy, (double)(b->right - b->left) * 0.6, 1.8 * (double)S(1), tickc);
-    } else aimon_draw_strokerr(g, b, S(4), 1.7 * (double)S(1), line);
+    } else aimon_draw_strokerr(g, b, S(AT_R_CHECK), 1.7 * (double)S(1), line);
 }
 
 // A note's text line by line, a checklist line with its box in front: drawn when g is given, and measured; the boxes' places go to boxes.
@@ -3473,8 +3474,8 @@ static void draw_labels(GpGraphics *g, GpSolidFill *br)
         unsigned int bg = on ? (hov || prs ? P.acc_hover : P.acc) : (hov || prs ? P.press : P.surface2);
         if (c.right < 0 || c.left > L.W) continue;
         lab_chip_text(k, t);
-        aimon_draw_fillrr(g, br, &c, S(14), bg);
-        if (P.hc && !on) aimon_draw_strokerr(g, &c, S(14), 1, P.ink);
+        aimon_draw_fillrr(g, br, &c, S(AT_R_CARD), bg);
+        if (P.hc && !on) aimon_draw_strokerr(g, &c, S(AT_R_CARD), 1, P.ink);
         aimon_draw_drawtext(g, br, on ? f_chip_b : f_chip, sf_center, t, &c, on ? P.acc_ink : P.ink2);
     }
     GdipResetClip(g);
@@ -3978,8 +3979,8 @@ static void archive_icon(GpGraphics *g, const RECT *r, unsigned int col)
     RECT lid = R((int)(cx - 8 * u), (int)(cy - 7 * u), (int)(cx + 8 * u), (int)(cy - 2 * u));
     RECT body = R((int)(cx - 6.5 * u), (int)(cy - 2 * u), (int)(cx + 6.5 * u), (int)(cy + 7 * u));
     GpPen *pen = pen_make(col, 1.5 * u);
-    aimon_draw_strokerr(g, &lid, S(2), 1.5 * u, col);
-    aimon_draw_strokerr(g, &body, S(2), 1.5 * u, col);
+    aimon_draw_strokerr(g, &lid, S(AT_R_BAR), 1.5 * u, col);
+    aimon_draw_strokerr(g, &body, S(AT_R_BAR), 1.5 * u, col);
     if (pen) {
         GdipDrawLine(g, pen, (REAL)(cx - 2.5 * u), (REAL)(cy + 1.5 * u), (REAL)(cx + 2.5 * u), (REAL)(cy + 1.5 * u));
         GdipDeletePen(pen);
@@ -4023,16 +4024,16 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
             RECT sh = card;
             InflateRect(&sh, k * S(2), k * S(2));
             OffsetRect(&sh, 0, S(3));
-            aimon_draw_fillrr(g, br, &sh, S(12) + k * S(2), fadec(0xff000000, 0.05));
+            aimon_draw_fillrr(g, br, &sh, S(AT_R_TOAST) + k * S(2), fadec(AT_BLACK, AT_SHADOW_PANEL));
         }
-        aimon_draw_fillrr(g, br, &card, S(12), fill ? fill : edited ? over(P.surface, P.acc_soft) : P.surface);
-        aimon_draw_strokerr(g, &card, S(12), 1, P.hc ? P.ink : P.line);
+        aimon_draw_fillrr(g, br, &card, S(AT_R_TOAST), fill ? fill : edited ? over(P.surface, P.acc_soft) : P.surface);
+        aimon_draw_strokerr(g, &card, S(AT_R_TOAST), 1, P.hc ? P.ink : P.line);
     } else {
         if (fill) {   // the note's colour as a card; the hover and the edit tint it
             RECT cd = rr;
             InflateRect(&cd, -S(6), -S(2));
-            aimon_draw_fillrr(g, br, &cd, S(10), fill);
-            if (edited || prs || hov || menued) aimon_draw_fillrr(g, br, &cd, S(10), fadec(ink, edited || prs ? 0.16 : 0.08));
+            aimon_draw_fillrr(g, br, &cd, S(AT_R_CTRL), fill);
+            if (edited || prs || hov || menued) aimon_draw_fillrr(g, br, &cd, S(AT_R_CTRL), fadec(ink, edited || prs ? 0.16 : 0.08));
         } else if (edited) aimon_draw_fillrr(g, br, &rr, 0, P.acc_soft);
         else if (prs) aimon_draw_fillrr(g, br, &rr, 0, P.press);
         else if (hov || menued) aimon_draw_fillrr(g, br, &rr, 0, P.surface2);
@@ -4076,7 +4077,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
         RECT t2 = row_trash(i);
         BOOL th = (g_hover.k == H_TRASH || g_hover.k == H_MORE) && g_hover.i == i;
         BOOL tp = (g_press.k == H_TRASH || g_press.k == H_MORE) && g_press.i == i && g_press_in;
-        if (th || tp) aimon_draw_fillrr(g, br, &t2, S(18), tp ? P.press : fill ? fadec(ink, 0.12) : P.surface2);
+        if (th || tp) aimon_draw_fillrr(g, br, &t2, S(AT_R_ICONBTN), tp ? P.press : fill ? fadec(ink, 0.12) : P.surface2);
         if (notes_feat2()) dots_icon(g, br, &t2, th ? acc : fill ? ink : P.ink2);   // the menu
         else glyph(g, br, 0xE74D, &t2, th ? P.bad : P.ink2, FALSE);
     } else if (r->pin && !r->done && !g_arc_view && notes_feat2()) {
@@ -4135,11 +4136,11 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
     for (k = 0; k < tab_count(); ++k) {   // the tabs' names: the one on show in ink with a bar under it
         RECT t = L.tab[k];
         BOOL on = k == cur_tab(), th = g_hover.k == H_TAB && g_hover.i == k, tp = g_press.k == H_TAB && g_press.i == k && g_press_in;
-        if (!on && (th || tp)) aimon_draw_fillrr(g, br, &t, S(10), tp ? P.press : P.surface2);
+        if (!on && (th || tp)) aimon_draw_fillrr(g, br, &t, S(AT_R_CTRL), tp ? P.press : P.surface2);
         aimon_draw_drawtext(g, br, f_title, sf_center, TX(tab_label(k)), &t, on ? P.ink : th ? P.ink2 : P.ink3);
         if (on) {
             RECT bar = R(t.left + S(10), t.bottom - S(3), t.right - S(10), t.bottom);
-            aimon_draw_fillrr(g, br, &bar, S(2), P.acc);
+            aimon_draw_fillrr(g, br, &bar, S(AT_R_BAR), P.acc);
         }
     }
     count[0] = 0;
@@ -4156,16 +4157,16 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
         c = R(L.tab[tab_count() - 1].right + S(8), S(3), (L.arc_btn.right > L.arc_btn.left ? L.arc_btn.left : g_tab ? L.close.left : L.cal_btn.left) - S(4), L.head_h);
         aimon_draw_drawtext(g, br, f_count, sf_line, count, &c, P.ink3);
     }
-    if (prs || hov) aimon_draw_fillrr(g, br, &L.close, S(18), prs ? P.press : P.surface2);
+    if (prs || hov) aimon_draw_fillrr(g, br, &L.close, S(AT_R_ICONBTN), prs ? P.press : P.surface2);
     glyph(g, br, 0xE711, &L.close, P.ink2, TRUE);
     if (L.arc_btn.right > L.arc_btn.left) {   // the 보관함, on (tinted) or off
         BOOL ah = g_hover.k == H_ARC_BTN, ap = g_press.k == H_ARC_BTN && g_press_in;
-        if (g_arc_view || ah || ap) aimon_draw_fillrr(g, br, &L.arc_btn, S(18), g_arc_view ? P.acc_soft : ap ? P.press : P.surface2);
+        if (g_arc_view || ah || ap) aimon_draw_fillrr(g, br, &L.arc_btn, S(AT_R_ICONBTN), g_arc_view ? P.acc_soft : ap ? P.press : P.surface2);
         archive_icon(g, &L.arc_btn, g_arc_view ? P.acc : P.ink2);
     }
     if (!g_tab && !g_cal_tab) {   // 할 일's calendar view, on (tinted) or off
         BOOL ch = g_hover.k == H_CAL_BTN, cp = g_press.k == H_CAL_BTN && g_press_in;
-        if (g_cal_view || ch || cp) aimon_draw_fillrr(g, br, &L.cal_btn, S(18), g_cal_view ? P.acc_soft : cp ? P.press : P.surface2);
+        if (g_cal_view || ch || cp) aimon_draw_fillrr(g, br, &L.cal_btn, S(AT_R_ICONBTN), g_cal_view ? P.acc_soft : cp ? P.press : P.surface2);
         glyph(g, br, 0xE787, &L.cal_btn, g_cal_view ? P.acc : P.ink2, TRUE);
     }
 }
@@ -4175,11 +4176,11 @@ static void draw_undo(GpGraphics *g, GpSolidFill *br)
     RECT t;
     BOOL hov = g_hover.k == H_UNDO;
     if (!L.undo_on) return;
-    aimon_draw_fillrr(g, br, &L.undo, S(12), P.ink);
+    aimon_draw_fillrr(g, br, &L.undo, S(AT_R_TOAST), P.ink);
     t = R(L.undo.left + S(16), L.undo.top, g_info[0] ? L.undo.right - S(16) : L.undo_btn.left, L.undo.bottom);
     aimon_draw_drawtext(g, br, f_undo, sf_line, g_info[0] ? g_info : g_arc_undo[0] ? TX(T_NT_ARCHIVED) : TX(T_NT_DELETED), &t, P.surface);
     if (g_info[0]) return;
-    if (hov || (g_press.k == H_UNDO && g_press_in)) aimon_draw_fillrr(g, br, &L.undo_btn, S(10), fadec(P.surface, 0.16));
+    if (hov || (g_press.k == H_UNDO && g_press_in)) aimon_draw_fillrr(g, br, &L.undo_btn, S(AT_R_CTRL), fadec(P.surface, 0.16));
     aimon_draw_drawtext(g, br, f_undo_b, sf_center, TX(T_NT_UNDO), &L.undo_btn, P.surface);
 }
 
@@ -4195,10 +4196,10 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         RECT t = R(S(20), L.edbar.top, L.ed_kind.left, L.edbar.bottom);
         BOOL hd = g_hover.k == H_ED_DEL, hc = g_hover.k == H_ED_CANCEL, hk = g_hover.k == H_ED_KIND;
         aimon_draw_drawtext(g, br, f_small_b, sf_line, TX(T_NT_EDITING), &t, P.acc);
-        if (hk) { RECT b = L.ed_kind; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(12), P.surface2); }
+        if (hk) { RECT b = L.ed_kind; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_TOAST), P.surface2); }
         aimon_draw_drawtext(g, br, f_small_b, sf_center, TX(g_tab ? T_NT_TO_TODO : T_NT_TO_MEMO), &L.ed_kind, P.ink2);
-        if (hd) { RECT b = L.ed_del; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(12), P.surface2); }
-        if (hc) { RECT b = L.ed_cancel; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(12), P.surface2); }
+        if (hd) { RECT b = L.ed_del; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_TOAST), P.surface2); }
+        if (hc) { RECT b = L.ed_cancel; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_TOAST), P.surface2); }
         aimon_draw_drawtext(g, br, f_small_b, sf_center, TX(T_NT_DELETE), &L.ed_del, P.bad);
         aimon_draw_drawtext(g, br, f_small, sf_center, TX(T_NT_CANCEL), &L.ed_cancel, P.ink2);
     }
@@ -4208,12 +4209,12 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         BOOL on = c->kind == g_chip, hov = g_hover.k == H_CHIP && g_hover.i == i, prs = g_press.k == H_CHIP && g_press.i == i && g_press_in;
         unsigned int bg = on ? (hov || prs ? P.acc_hover : P.acc) : (prs ? P.press : hov ? P.press : P.surface2);
         if (c->kind == NC_R_PICK && g_time_open) {
-            aimon_draw_fillrr(g, br, &c->r, S(16), P.surface2);
-            aimon_draw_strokerr(g, &c->r, S(16), 1.5 * (double)S(1), P.acc);
+            aimon_draw_fillrr(g, br, &c->r, S(AT_R_CHIP), P.surface2);
+            aimon_draw_strokerr(g, &c->r, S(AT_R_CHIP), 1.5 * (double)S(1), P.acc);
             continue;
         }
-        aimon_draw_fillrr(g, br, &c->r, S(16), bg);
-        if (P.hc && !on) aimon_draw_strokerr(g, &c->r, S(16), 1, P.ink);
+        aimon_draw_fillrr(g, br, &c->r, S(AT_R_CHIP), bg);
+        if (P.hc && !on) aimon_draw_strokerr(g, &c->r, S(AT_R_CHIP), 1, P.ink);
         aimon_draw_drawtext(g, br, on ? f_chip_b : f_chip, sf_center, c->text, &c->r, on ? P.acc_ink : P.ink2);
         if (g_zone == Z_CHIPS && g_fchip == i && g_key_nav) focus_ring(g, &c->r, S(16), on ? P.acc_ink : P.acc);
     }
@@ -4228,15 +4229,15 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         }
     }
     // the pill and the send button
-    aimon_draw_fillrr(g, br, &L.pill, S(20), P.surface2);
-    if (P.hc) aimon_draw_strokerr(g, &L.pill, S(20), 1, P.ink);
+    aimon_draw_fillrr(g, br, &L.pill, S(AT_R_PILL), P.surface2);
+    if (P.hc) aimon_draw_strokerr(g, &L.pill, S(AT_R_PILL), 1, P.ink);
     if (!IsRectEmpty(&L.chk)) {   // the checklist button: a box with a tick
         BOOL hov = g_hover.k == H_CHK, prs = g_press.k == H_CHK && g_press_in;
         RECT bx;
         double cx = (L.chk.left + L.chk.right) / 2.0, cy = (L.chk.top + L.chk.bottom) / 2.0;
-        if (hov || prs) aimon_draw_fillrr(g, br, &L.chk, S(14), prs ? P.press : P.surface);
+        if (hov || prs) aimon_draw_fillrr(g, br, &L.chk, S(AT_R_CARD), prs ? P.press : P.surface);
         bx = R((int)cx - S(8), (int)cy - S(8), (int)cx + S(8), (int)cy + S(8));
-        aimon_draw_strokerr(g, &bx, S(4), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
+        aimon_draw_strokerr(g, &bx, S(AT_R_CHECK), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
         tick(g, cx, cy, (double)S(9), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
     }
     if (!IsRectEmpty(&L.clipb)) {   // 클립보드 보내기: two sheets, one behind the other
@@ -4244,11 +4245,11 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         double cx = (L.clipb.left + L.clipb.right) / 2.0, cy = (L.clipb.top + L.clipb.bottom) / 2.0;
         unsigned int col = hov || prs ? P.acc : P.ink2;
         RECT back, front;
-        if (hov || prs) aimon_draw_fillrr(g, br, &L.clipb, S(14), prs ? P.press : P.surface);
+        if (hov || prs) aimon_draw_fillrr(g, br, &L.clipb, S(AT_R_CARD), prs ? P.press : P.surface);
         back = R((int)cx - S(6), (int)cy - S(8), (int)cx + S(3), (int)cy + S(3));
         front = R((int)cx - S(3), (int)cy - S(3), (int)cx + S(7), (int)cy + S(8));
-        aimon_draw_strokerr(g, &back, S(2), 1.6 * (double)S(1), col);
-        aimon_draw_strokerr(g, &front, S(2), 1.6 * (double)S(1), col);
+        aimon_draw_strokerr(g, &back, S(AT_R_BAR), 1.6 * (double)S(1), col);
+        aimon_draw_strokerr(g, &front, S(AT_R_BAR), 1.6 * (double)S(1), col);
     }
     ready = field_text(tx, NT_MEMO + 2) > 0;
     {
@@ -4289,7 +4290,7 @@ static void draw_month(GpGraphics *g, GpSolidFill *br, const Month *mo, long lon
     for (i = 0; i < 2; ++i) {
         const RECT *b = i ? &mo->next : &mo->prev;
         BOOL hov = g_hover.k == (i ? H_CAL_NEXT : H_CAL_PREV), on = i || prev_on;
-        if (hov && on) aimon_draw_fillrr(g, br, b, S(18), P.surface2);
+        if (hov && on) aimon_draw_fillrr(g, br, b, S(AT_R_ICONBTN), P.surface2);
         glyph(g, br, i ? 0xE76C : 0xE76B, b, on ? P.ink2 : fadec(P.ink3, 0.4), TRUE);
     }
     for (i = 0; i < 7 && wcslen(wk) >= 7; ++i) {
@@ -4375,8 +4376,8 @@ static void draw_sheet(GpGraphics *g, GpSolidFill *br)
     pk_day_text(t, 48);
     {   // the day: a button back to the month; the hours and minutes: buttons to the dial's two faces
         BOOL on = g_pk_step == 0, hov = g_hover.k == H_PK_DATE;
-        aimon_draw_fillrr(g, br, &L.pk_date, S(18), on ? P.acc_soft : hov ? P.press : P.surface2);
-        if (P.hc && on) aimon_draw_strokerr(g, &L.pk_date, S(18), 1.5, P.acc);
+        aimon_draw_fillrr(g, br, &L.pk_date, S(AT_R_ICONBTN), on ? P.acc_soft : hov ? P.press : P.surface2);
+        if (P.hc && on) aimon_draw_strokerr(g, &L.pk_date, S(AT_R_ICONBTN), 1.5, P.acc);
         aimon_draw_drawtext(g, br, f_chip_b, sf_center, t, &L.pk_date, on ? P.acc : P.ink);
     }
     past = nc_day_minute_ms(g_pk_day, g_pk_min, tz_for_day(g_pk_day, g_pk_min)) <= local_utc_ms();
@@ -4387,14 +4388,14 @@ static void draw_sheet(GpGraphics *g, GpSolidFill *br)
             BOOL on = g_pk_step == 1 + k, hov = g_hover.k == (k ? H_PK_MIN : H_PK_HOUR);
             _snwprintf(t, 8, L"%02d", k ? g_pk_min % 60 : g_pk_min / 60);
             t[7] = 0;
-            if (on || hov) aimon_draw_fillrr(g, br, b, S(10), on ? P.acc_soft : P.surface2);
+            if (on || hov) aimon_draw_fillrr(g, br, b, S(AT_R_CTRL), on ? P.acc_soft : P.surface2);
             aimon_draw_drawtext(g, br, f_big, sf_center, t, b, past && g_pk_step ? P.bad : on ? P.acc : P.ink2);
         }
         aimon_draw_drawtext(g, br, f_big, sf_center, L":", &L.pk_colon, past && g_pk_step ? P.bad : P.ink3);
     }
     {
         BOOL hov = g_hover.k == H_PK_OK, prs = g_press.k == H_PK_OK && g_press_in;
-        aimon_draw_fillrr(g, br, &L.pk_ok, S(18), hov || prs ? P.acc_hover : P.acc);
+        aimon_draw_fillrr(g, br, &L.pk_ok, S(AT_R_ICONBTN), hov || prs ? P.acc_hover : P.acc);
         aimon_draw_drawtext(g, br, f_chip_b, sf_center, TX(T_NT_OK), &L.pk_ok, P.acc_ink);
     }
     if (g_pk_step == 0) draw_month(g, br, &g_mo_pk, g_pk_day, now_day, 0);

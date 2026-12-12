@@ -18,7 +18,7 @@ all: $(TARGET)
 $(TARGET): $(OBJS) $(RESOBJ)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(RESOBJ) $(LDFLAGS)
 
-%.o: %.c common.h aimon_text.h
+%.o: %.c common.h aimon_text.h aimon_theme.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 hint.o: labelbox.h

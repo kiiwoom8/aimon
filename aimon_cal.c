@@ -11,6 +11,7 @@
 //  connection takes the change back and puts the typed text back. Unlike the notes, nothing is queued offline: the calendar needs the
 //  connection (the server alone decides repeats, Google and the limits).
 #include "common.h"
+#include "aimon_theme.h"
 #include "aimon_text.h"
 #include "aimon_notes_core.h"
 #include "aimon_cal.h"
@@ -1766,10 +1767,10 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, const Reg *rg)
     BOOL hov = g_hov_k == H_ROW && g_hov_a == rg->a, editing = g_edit_on && strcmp(v->id, g_ed.id) == 0 && !v->todo;
     double fade = v->pending ? 0.6 : 1.0;
     RECT bar;
-    if (hov || editing) aimon_draw_fillrr(g, br, &rr, S(10), P.surface2);
+    if (hov || editing) aimon_draw_fillrr(g, br, &rr, S(AT_R_CTRL), P.surface2);
     bar = R(rr.left + S(4), rr.top + S(9), rr.left + S(8), rr.bottom - S(9));
-    if (v->todo) aimon_draw_strokerr(g, &bar, S(2), (double)S(1), P.ink3);
-    else aimon_draw_fillrr(g, br, &bar, S(2), fadec(item_col(v), fade));
+    if (v->todo) aimon_draw_strokerr(g, &bar, S(AT_R_BAR), (double)S(1), P.ink3);
+    else aimon_draw_fillrr(g, br, &bar, S(AT_R_BAR), fadec(item_col(v), fade));
     time_s[0] = end_s[0] = 0;
     if (v->minute >= 0) {
         clock_text(time_s, v->minute);
@@ -1877,14 +1878,14 @@ static void draw_editor_frame(GpGraphics *g, GpSolidFill *br)
 {
     RECT pills[4];
     int i;
-    aimon_draw_fillrr(g, br, &L.ed_box, S(12), fadec(P.acc_soft, 0.5));
-    aimon_draw_strokerr(g, &L.ed_box, S(12), (double)S(1), P.line);
+    aimon_draw_fillrr(g, br, &L.ed_box, S(AT_R_TOAST), fadec(P.acc_soft, 0.5));
+    aimon_draw_strokerr(g, &L.ed_box, S(AT_R_TOAST), (double)S(1), P.line);
     pills[0] = L.e_title;
     pills[1] = L.ed_timed ? L.e_time : R(0, 0, 0, 0);
     pills[2] = L.ed_rep ? L.e_until : R(0, 0, 0, 0);
     pills[3] = L.e_note;
     for (i = 0; i < 4; ++i)
-        if (pills[i].right > pills[i].left) aimon_draw_fillrr(g, br, &pills[i], S(10), L.ed_ro ? fadec(P.surface2, 0.6) : P.surface2);
+        if (pills[i].right > pills[i].left) aimon_draw_fillrr(g, br, &pills[i], S(AT_R_CTRL), L.ed_ro ? fadec(P.surface2, 0.6) : P.surface2);
     if (L.e_why.right > L.e_why.left) aimon_draw_drawtext(g, br, f_small, sf_wrap, TX(T_CAL_RO_WHY), &L.e_why, P.ink2);
     if (L.e_g.right > L.e_g.left) {   // the event is on Google too: the G (as Google made it) and the words
         RECT ic = R(L.e_g.left, (L.e_g.top + L.e_g.bottom) / 2 - S(6), L.e_g.left + S(12), (L.e_g.top + L.e_g.bottom) / 2 + S(6)), tr = L.e_g;
@@ -1916,7 +1917,7 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
         case H_ROW: draw_row(g, br, rg); break;
         case H_DEL: {
             BOOL hov = g_hov_k == H_DEL && g_hov_a == rg->a;
-            if (hov) aimon_draw_fillrr(g, br, &rg->r, S(18), P.surface2);
+            if (hov) aimon_draw_fillrr(g, br, &rg->r, S(AT_R_ICONBTN), P.surface2);
             glyph(g, br, 0xE74D, &rg->r, hov ? P.bad : P.ink3);
             break;
         }
@@ -1931,7 +1932,7 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
             break;
         case H_E_DAYP: case H_E_DAYN: {
             BOOL hov = g_hov_k == rg->k && !rg->dis;
-            if (hov) aimon_draw_fillrr(g, br, &rg->r, S(16), P.surface2);
+            if (hov) aimon_draw_fillrr(g, br, &rg->r, S(AT_R_CHIP), P.surface2);
             glyph(g, br, rg->k == H_E_DAYP ? 0xE76B : 0xE76C, &rg->r, rg->dis ? P.ink3 : P.ink2);
             break;
         }
@@ -1965,15 +1966,15 @@ static void draw_pane(GpGraphics *g, GpSolidFill *br)
         if (rg->lst) continue;
         switch (rg->k) {
         case H_PREV: case H_NEXT:
-            if (hov) aimon_draw_fillrr(g, br, &rg->r, S(18), P.surface2);
+            if (hov) aimon_draw_fillrr(g, br, &rg->r, S(AT_R_ICONBTN), P.surface2);
             glyph(g, br, rg->k == H_PREV ? 0xE76B : 0xE76C, &rg->r, P.ink2);
             break;
         case H_TODAY:
             draw_reg_button(g, br, rg);
             break;
         case H_ADDBOX:
-            aimon_draw_fillrr(g, br, &rg->r, S(20), P.surface2);
-            if (P.hc) aimon_draw_strokerr(g, &rg->r, S(20), 1, P.ink);
+            aimon_draw_fillrr(g, br, &rg->r, S(AT_R_PILL), P.surface2);
+            if (P.hc) aimon_draw_strokerr(g, &rg->r, S(AT_R_PILL), 1, P.ink);
             break;
         case H_UNDO: case H_CH_ONE: case H_CH_ALL: case H_CH_NO: case H_RECON: case H_CANCEL: case H_KEPT_UNDO: case H_STATE:
             break;   // after the bars
@@ -1989,7 +1990,7 @@ static void draw_pane(GpGraphics *g, GpSolidFill *br)
     draw_list(g, br);
     if (L.bar_on) {
         RECT tr = R(L.bar.left + S(14), L.bar.top, L.bar.right - S(100), L.bar.bottom);
-        aimon_draw_fillrr(g, br, &L.bar, S(12), P.ink);
+        aimon_draw_fillrr(g, br, &L.bar, S(AT_R_TOAST), P.ink);
         if (g_choice_on) tr.right = L.bar.right - S(3 * 78 + 8);
         aimon_draw_drawtext(g, br, g_choice_on ? f_small : f_chip, sf_line, g_choice_on ? TX(T_CAL_DEL_ASK) : TX(T_NT_DELETED), &tr, P.surface);
         for (i = 0; i < g_nreg; ++i)
@@ -2043,9 +2044,9 @@ static void draw_pane(GpGraphics *g, GpSolidFill *br)
         ph = (int)(GetTickCount() % 1400);
         pulse = su.pulse ? 0.45 + 0.55 * (0.5 + 0.5 * sin(ph * 6.2831853 / 1400.0)) : 1.0;
         {
-            unsigned int dc = su.dot == 1 ? (P.dark ? 0xff81c995u : 0xff188038u) : su.dot == 2 ? (P.dark ? 0xfffdd663u : 0xffb06000u) : P.ink3;
+            unsigned int dc = su.dot == 1 ? (P.dark ? AT_OK_DARK : AT_OK_LIGHT) : su.dot == 2 ? (P.dark ? AT_WARN_DARK : AT_WARN_LIGHT) : P.ink3;
             if (P.hc) dc = P.ink;
-            aimon_draw_fillrr(g, br, &L.dot, S(4), fadec(dc, pulse));
+            aimon_draw_fillrr(g, br, &L.dot, S(AT_R_CHECK), fadec(dc, pulse));
             if (su.text[0]) aimon_draw_drawtext(g, br, f_small, sf_line, su.text, &L.state, su.dot == 2 ? dc : su.dot == 1 ? P.ink2 : P.ink3);
         }
         for (i = 0; i < g_nreg; ++i)
