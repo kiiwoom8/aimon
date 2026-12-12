@@ -1039,13 +1039,14 @@ function stableSwap(box, html, id) {
   }
   box.innerHTML = html; box._rendered = html;
   if (active) {
-    var same = Array.from(box.querySelectorAll(STABLE_CONTROLS)).filter(function (el) { return stableIdentity(el) === key && !el.disabled; });
-    var next = same[Math.min(Math.max(nth, 0), same.length - 1)];
+    var same = Array.from(box.querySelectorAll(STABLE_CONTROLS)).filter(function (el) { return stableIdentity(el) === key; });
+    var next = nth >= 0 && nth < same.length && !same[nth].disabled ? same[nth] : null;   // a vanished control is never replaced by its neighbour of the same name
     if (next) {
       next.focus({preventScroll:true});
       if (sel) { try { next.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
     } else {
-      var field = box.querySelector('textarea,input[type=text],input[type=search],input:not([type])');
+      var coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;   // a touch screen: a field would raise the keyboard
+      var field = coarse ? null : box.querySelector('textarea,input[type=text],input[type=search],input:not([type])');
       if (!field) { box.tabIndex = -1; field = box; }
       field.focus({preventScroll:true});
     }

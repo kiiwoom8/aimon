@@ -548,8 +548,9 @@ function focusSig(root) {
   return {tag: el.tagName, key, nth: Math.max(0, same.indexOf(el)), sel};
 }
 function focusFind(root, sig) {
-  const same = [...root.querySelectorAll(sig.tag)].filter(x => fkey(x) === sig.key && !x.disabled && x.getClientRects().length);
-  return same[Math.min(sig.nth, same.length - 1)] || null;
+  const same = [...root.querySelectorAll(sig.tag)].filter(x => fkey(x) === sig.key);
+  const el = same[sig.nth];
+  return el && !el.disabled && el.getClientRects().length ? el : null;   // a vanished control is never replaced by its neighbour of the same name
 }
 /* put focus back once the control exists again (views fill in asynchronously, so wait up to `ms`); any other focus or click cancels */
 function focusRestore(root, sig, ms = 4000) {
