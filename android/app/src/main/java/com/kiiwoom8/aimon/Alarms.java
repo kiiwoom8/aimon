@@ -269,8 +269,11 @@ final class Alarms {
      *  thread, its answer (the whole view) kept and set in AlarmManager, then `cb` on the main thread. The editor shows the change
      *  before, and takes it back when the error comes. */
     static void change(Context c, String fn, JSONObject arg, Done cb) {
+        change(c, Account.current(c), fn, arg, cb);
+    }
+
+    static void change(Context c, Account.Id owner, String fn, JSONObject arg, Done cb) {
         final Context app = c.getApplicationContext();
-        final Account.Id owner = Account.current(app);   // who tapped: the worker sends as that account or not at all
         NET.execute(() -> {
             String error = null;
             try {

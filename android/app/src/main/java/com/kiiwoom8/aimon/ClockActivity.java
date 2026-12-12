@@ -39,6 +39,9 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     private ClockStopwatch stopwatch;
     private ClockWorld world;
     private boolean ended;
+    private static final int PICK_TONE = 4862;
+    private String toneAlarmId = "";
+    private Account.Id toneOwner;
     private final List<Op> ops = new ArrayList<>();
     private final Runnable reload = this::draw;
     private final Runnable clockReload = this::drawClock;
@@ -260,6 +263,22 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         } catch (Exception ignored) { /* plain values */ }
     }
 
+    /** A tone picker may outlive the account that opened it; keep that identity on the write. */
+    void patchTone(Alarms.Item item, JSONObject patch, Account.Id owner) {
+        if (!Account.owns(this, owner)) return;
+        try {
+            JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id).put("patch", patch).put("tz", zone());
+            Op op = new Op("set", item.id, "", patch, item.timer());
+            ops.add(op);
+            draw();
+            Alarms.change(getApplicationContext(), owner, "alarmSet", a, why -> {
+                ops.remove(op);
+                failedItem(item, why);
+                draw();
+            });
+        } catch (Exception ignored) { }
+    }
+
     @Override public void delete(Alarms.Item item) {
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id);
@@ -283,6 +302,86 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         if (world == null || ended) return;
         world.failed("");
         ClockState.setCities(this, cities);
+    }
+
+    @Override public void editTone(Alarms.Item item) {
+        if (ended || item == null) return;
+        toneAlarmId = item.id;
+        toneOwner = Account.current(this);
+        final Account.Id owner = toneOwner;
+        new android.app.AlertDialog.Builder(this).setTitle(Tx.t("CK_TONE"))
+                .setItems(new String[]{Tx.t("CK_TONE_CHOOSE"), Tx.t("CK_TONE_SAVED"), Tx.t("CK_TONE_DEFAULT")}, (dialog, which) -> {
+                    if (!Account.owns(this, owner)) return;
+                    if (which == 2) {
+                        try { patchTone(item, new JSONObject().put("tone", JSONObject.NULL), owner); } catch (Exception ignored) { }
+                    } else if (which == 1) {
+                        savedTones(item.id, owner);
+                    } else {
+                        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+                        try { startActivityForResult(pick, PICK_TONE); }
+                        catch (RuntimeException e) { if (alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }
+                    }
+                }).show();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_TONE || result != RESULT_OK || data == null || data.getData() == null || toneAlarmId.isEmpty()) return;
+        final String id = toneAlarmId;
+        final android.net.Uri uri = data.getData();
+        final Context app = getApplicationContext();
+        final Account.Id owner = toneOwner;
+        if (!Account.owns(app, owner)) return;
+        new Thread(() -> {
+            AlarmToneUpload.Selected selected = null;
+            try {
+                selected = AlarmToneUpload.select(app, uri);
+                final AlarmToneUpload.Selected ready = selected;
+                main.post(() -> {
+                    Alarms.View view = Alarms.cached(app);
+                    Alarms.Item item = view == null ? null : view.find(id);
+                    if (ended || isFinishing() || !Account.owns(app, owner) || item == null) { ready.file.delete(); return; }
+                    AlarmToneEditor.show(this, item, ready, owner);
+                });
+            } catch (Exception e) {
+                if (selected != null) selected.file.delete();
+                main.post(() -> { if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); });
+            }
+        }, "aimon-tone-select").start();
+    }
+
+    private void savedTones(String id, Account.Id owner) {
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                org.json.JSONArray list = Account.requestArray(app, owner, "alarmToneList", new org.json.JSONArray().put(new JSONObject()), 15000);
+                main.post(() -> {
+                    if (ended || isFinishing() || !Account.owns(app, owner)) return;
+                    java.util.ArrayList<String> names = new java.util.ArrayList<>(), keys = new java.util.ArrayList<>();
+                    for (int i = 0; i < list.length(); i++) {
+                        JSONObject entry = list.optJSONObject(i);
+                        if (entry == null) continue;
+                        String key = entry.optString("k"), name = entry.optString("n");
+                        if (key.matches("[0-9a-f]{64}") && !name.isEmpty()) { keys.add(key); names.add(name); }
+                    }
+                    if (names.isEmpty()) { android.widget.Toast.makeText(this, Tx.t("CK_TONE_EMPTY"), android.widget.Toast.LENGTH_LONG).show(); return; }
+                    new android.app.AlertDialog.Builder(this).setTitle(Tx.t("CK_TONE_SAVED"))
+                            .setItems(names.toArray(new String[0]), (dialog, which) -> {
+                                new Thread(() -> {
+                                    try {
+                                        AlarmToneUpload.Selected ready = AlarmToneUpload.existing(app, owner, keys.get(which), names.get(which));
+                                        main.post(() -> {
+                                            Alarms.View view = Alarms.cached(app);
+                                            Alarms.Item item = view == null ? null : view.find(id);
+                                            if (ended || isFinishing() || !Account.owns(app, owner) || item == null) { ready.file.delete(); return; }
+                                            AlarmToneEditor.show(this, item, ready, owner);
+                                        });
+                                    } catch (Exception e) { main.post(() -> { if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }); }
+                                }, "aimon-tone-saved").start();
+                            }).show();
+                });
+            } catch (Exception e) { main.post(() -> { if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }); }
+        }, "aimon-tone-list").start();
     }
 
     @Override public void pickTime(int minuteOfDay) {

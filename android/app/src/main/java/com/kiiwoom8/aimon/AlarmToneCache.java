@@ -100,6 +100,22 @@ final class AlarmToneCache {
         }
     }
 
+    /** Keep a freshly uploaded, verified local copy so a near-term alarm does not wait for another download. */
+    static void adopt(Context c, Account.Id owner, File source, String key) throws Exception {
+        if (!Account.owns(c, owner) || !verify(source, key)) throw new IOException("Tone or account changed");
+        File dest = file(c, key), temp = File.createTempFile("tone-", ".tmp", dest.getParentFile());
+        try {
+            try (InputStream in = new java.io.FileInputStream(source); FileOutputStream out = new FileOutputStream(temp)) {
+                byte[] b = new byte[32768]; int n;
+                while ((n = in.read(b)) != -1) out.write(b, 0, n);
+                out.getFD().sync();
+            }
+            if (!Account.owns(c, owner) || !verify(temp, key)) throw new IOException("Tone or account changed");
+            try { android.system.Os.rename(temp.getAbsolutePath(), dest.getAbsolutePath()); }
+            catch (android.system.ErrnoException e) { throw new IOException("Cannot save tone", e); }
+        } finally { if (temp.exists()) temp.delete(); }
+    }
+
     private static boolean verify(File file, String key) throws Exception {
         if (file.length() <= 0 || file.length() > MAX_FILE) return false;
         MessageDigest digest = MessageDigest.getInstance("SHA-256");

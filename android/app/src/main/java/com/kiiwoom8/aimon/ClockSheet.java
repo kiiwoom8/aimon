@@ -43,6 +43,8 @@ final class ClockSheet extends FrameLayout {
         void delete(Alarms.Item item);
         /** the system time picker; its answer comes back through picked() */
         void pickTime(int minuteOfDay);
+        /** Select or clear the alarm's custom tone. */
+        default void editTone(Alarms.Item item) { }
         /** a quick timer of this many minutes (the timer tab's chips and its number field) */
         void addTimer(double minutes);
         /** a press of the stopwatch: "start", "stop", "lap" or "reset" */

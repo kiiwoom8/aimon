@@ -1240,6 +1240,8 @@ final class Tx {
         {"CK_TONE", "알람 소리", "Alarm sound", "アラーム音"},
         {"CK_TONE_WAVE", "소리 파형", "Sound waveform", "音の波形"},
         {"CK_TONE_FALLBACK", "선택한 소리를 재생할 수 없어 기본 소리를 재생해요.", "Selected sound unavailable; using the default.", "選択した音を再生できず、デフォルト音を使用します。"},
+        {"CK_TONE_SAVED", "저장한 소리", "Saved sounds", "保存した音"},
+        {"CK_TONE_EMPTY", "저장한 소리가 없어요.", "No saved sounds.", "保存した音はありません。"},
         {"CK_TONE_CHOOSE", "파일 선택", "Choose file", "ファイルを選択"},
         {"CK_TONE_START", "시작 (분:초)", "Start (m:ss.s)", "開始 (分:秒)"},
         {"CK_TONE_END", "끝 (분:초)", "End (m:ss.s)", "終了 (分:秒)"},

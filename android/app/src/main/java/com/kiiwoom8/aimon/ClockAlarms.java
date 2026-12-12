@@ -134,7 +134,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (items == null) return s.append("|null").toString();
         for (Alarms.Item it : items) {
             s.append('|').append(it.id).append(',').append(it.t).append(',').append(it.days).append(',').append(it.on).append(',').append(it.label)
-                    .append(',').append(it.hard).append(',').append(it.live).append(',').append(it.pre).append(',').append(it.snz).append(',').append(it.skip);
+                    .append(',').append(it.hard).append(',').append(it.live).append(',').append(it.pre).append(',').append(it.snz).append(',').append(it.skip)
+                    .append(',').append(it.tone == null ? "" : it.tone.key + "@" + it.tone.start + "@" + it.tone.end + "@" + it.tone.name);
             for (long f : it.fires) s.append(',').append(f);
         }
         return s.toString();
@@ -464,6 +465,11 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             hint.setPadding(ui.px(2), ui.px(6), 0, 0);
             e.addView(hint);
         }
+
+        // custom alarm sound
+        e.addView(ui.caption(Tx.t("CK_TONE")));
+        TextView sound = ui.chip(it.tone == null ? Tx.t("CK_TONE_DEFAULT") : it.tone.name, true, v -> listener.editTone(it));
+        e.addView(sound, ui.fill());
 
         // the notice before it
         e.addView(ui.caption(Tx.t("CK_PRE")));

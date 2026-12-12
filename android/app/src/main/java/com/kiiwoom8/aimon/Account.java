@@ -110,6 +110,19 @@ final class Account {
         return r.getJSONObject("v");
     }
 
+    /** An API whose value is a list, with the same authentication handling as request(). */
+    static JSONArray requestArray(Context c, Id id, String fn, JSONArray args, int timeout) throws Exception {
+        if (!owns(c, id)) throw new IOException("login: the account changed");
+        JSONObject r = AimonApi.call(c, id.key, fn, args, 15000, timeout);
+        if (!r.optBoolean("ok")) {
+            String error = r.optString("error");
+            if (error.startsWith("auth:") && !id.key.isEmpty()) forgetKey(c, id);
+            throw new IOException(error);
+        }
+        if (!owns(c, id)) throw new IOException("login: the account changed");
+        return r.getJSONArray("v");
+    }
+
     private static synchronized void forgetKey(Context c, Id id) {
         if (id.key.equals(prefs(c).getString("key", ""))) prefs(c).edit().remove("key").remove("email").commit();
     }
