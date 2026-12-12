@@ -25,23 +25,19 @@ typedef struct {
 // web.html's colours, and its prefers-color-scheme: dark block
 // Aimon UI 2 "Quiet Teal" (docs/DESIGN.md Values, assets/ui/tokens.json). `press` has no role of its own: light takes `line`,
 // dark `surface3`. `line` is the role's colour as an alpha of `ink`, so it also reads on a coloured note card.
-static const BubbleTheme bubble_light = {
-    0xffffffff, 0xffedf2f2, 0xffdee5e5, 0xff17282b, 0xff46595c, 0xff64777a, 0x2417282b,
-    0xff16766f, 0xff13655f, 0xffffffff, 0x1f16766f, 0xffb54141, 0x1cb54141, 5, FALSE};
-static const BubbleTheme bubble_dark = {
-    0xff172326, 0xff1d2c2f, 0xff26383b, 0xffe8f1f1, 0xffb7c9cb, 0xff91a5a8, 0x17e8f1f1,
-    0xff75c8be, 0xff88d0c7, 0xff102527, 0x2475c8be, 0xffee9696, 0x26ee9696, 13, FALSE};
-// 말풍선 테마 (colours only; the web page's THEME_ACC and PetBubble.java THEMES hold the same palettes): night sky, cherry
-// blossom, mint and mono replace the light / dark pair and the accent while one is chosen (g_cfg.secretary_theme 1-4)
+// generated from assets/ui/tokens.json by tools/design_tokens.py --print c (paste the rows, do not edit by hand). One difference until the
+// script follows: a light row's `press` is its `line` (surface3 is white, the same as the surface, so a hover would vanish; review: 사나).
+static const BubbleTheme bubble_light = {0xffffffff, 0xffedf2f2, 0xffdee5e5, 0xff17282b, 0xff46595c, 0xff64777a, 0xffdee5e5, 0xff16766f, 0xff13655f, 0xffffffff, 0xffe0f1ef, 0xffb54141, 0x1cb54141, 5, FALSE};
+static const BubbleTheme bubble_dark = {0xff172326, 0xff1d2c2f, 0xff26383b, 0xffe8f1f1, 0xffb7c9cb, 0xff91a5a8, 0xff2b3b3e, 0xff75c8be, 0xff88d0c7, 0xff102527, 0xff203d3b, 0xffee9696, 0x26ee9696, 13, FALSE};
 static const BubbleTheme bubble_themes[BUBBLE_THEMES - 1] = {
-    {0xff141a33, 0xff1c2444, 0xff262f57, 0xffe8ecff, 0xffaab3dd, 0xff7580ad, 0x1affffff,
-     0xff9db4ff, 0xffb9c9ff, 0xff0d1230, 0x2b9db4ff, 0xffff9d7a, 0x26ff9d7a, 13, FALSE},
-    {0xfffff5f8, 0xffffe8ef, 0xfffcd9e4, 0xff3d2230, 0xff7d5266, 0xffa98494, 0x1a7a3350,
-     0xffd6457f, 0xffbf3a70, 0xffffffff, 0x1fd6457f, 0xffc2410c, 0x1cc2410c, 5, FALSE},
-    {0xfff3fcf9, 0xffe1f6ef, 0xffcdeee3, 0xff0f2a26, 0xff436a62, 0xff7a9a93, 0x17103a33,
-     0xff0f9d8a, 0xff0c8574, 0xffffffff, 0x1f0f9d8a, 0xffc2410c, 0x1cc2410c, 5, FALSE},
-    {0xffffffff, 0xfff0f0f0, 0xffe0e0e0, 0xff111111, 0xff555555, 0xff8a8a8a, 0x1a000000,
-     0xff3c3c3c, 0xff222222, 0xffffffff, 0x1f3c3c3c, 0xff4a4a4a, 0x1c4a4a4a, 5, FALSE}};
+    {0xff151f29, 0xff1c2935, 0xff253440, 0xffe7eff5, 0xffb5c6d2, 0xff8fa5b6, 0xff293744, 0xff9db4ff, 0xffabbeff, 0xff15203b, 0xff28344e, 0xffee9696, 0x26ee9696, 13, FALSE},   // night
+    {0xfffffcfa, 0xfff3ebe6, 0xffe8ddd7, 0xff322923, 0xff66534a, 0xff806a60, 0xffe8ddd7, 0xffd6457f, 0xffb83b6d, 0xff12060c, 0xfff9e5ed, 0xffb54141, 0x1cb54141, 5, FALSE},   // cherry
+    {0xfff9fdfb, 0xffe3f1ea, 0xffd4e5dc, 0xff182d26, 0xff405b50, 0xff607a6d, 0xffd4e5dc, 0xff0f9d8a, 0xff0d8777, 0xff102520, 0xffd7f2e9, 0xffb54141, 0x1cb54141, 5, FALSE},   // mint
+    {0xffffffff, 0xffeeeeee, 0xffe0e0e0, 0xff242424, 0xff505050, 0xff6d6d6d, 0xffe0e0e0, 0xff3c3c3c, 0xff343434, 0xffffffff, 0xffe8e8e8, 0xffb54141, 0x1cb54141, 5, FALSE}};   // mono
+// A raised card's edge in a dark theme is line-strong (DESIGN.md elevation e2/e3: `line` on surface-3 is 1.05:1); a light card keeps
+// `line` and its shadow. Per bought theme (night is the dark one; cherry, mint and mono are light).
+#define AT_EDGE_DARK 0xff455a5e
+static const ARGB bubble_theme_edge[BUBBLE_THEMES - 1] = {0xff435666, 0, 0, 0};   // 0 = the theme's own `line`
 // The accent presets (web.html ACCENTS): teal (the default), blue, violet, pink, orange, green; light and dark.
 static const ARGB accent_light[6] = {0xff16766f, 0xff285fae, 0xff6945a5, 0xffa33f70, 0xffa34e19, 0xff38733f};
 static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2c4, 0xfff1b17d, 0xff9acb95};
@@ -148,7 +144,7 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_FS_DISP 30
 /* numerals: times read at a glance (bold); not part of the UI-text steps, so they keep today's sizes */
 #define AT_FS_NUM_L 46 // the clock's stopwatch and timer digits
-#define AT_FS_NUM 40   // the alarm ring's time
+#define AT_FS_NUM_M 40   // the alarm ring's time
 #define AT_FS_NUM_S 26 // a time in the clock's list rows
 
 /* ---- motion (ms) ---- */

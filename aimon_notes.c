@@ -4027,7 +4027,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
             aimon_draw_fillrr(g, br, &sh, S(AT_R_CARD) + k * S(2), fadec(AT_BLACK, AT_SHADOW_PANEL));
         }
         aimon_draw_fillrr(g, br, &card, S(AT_R_CARD), fill ? fill : edited ? over(P.surface, P.acc_soft) : P.surface);
-        aimon_draw_strokerr(g, &card, S(AT_R_CARD), 1, P.hc ? P.ink : P.line);
+        aimon_draw_strokerr(g, &card, S(AT_R_CARD), 1, P.hc ? P.ink : fill ? fadec(P.ink, 0.14) : P.line);   // a coloured card's rim tints with it
     } else {
         if (fill) {   // the note's colour as a card; the hover and the edit tint it
             RECT cd = rr;

@@ -1267,6 +1267,7 @@ static void store_position(void)
 #include "aimon_theme.h"
 static BubbleTheme theme_now;   // the theme as made for this opening (make_theme: dark / light, accent, High Contrast)
 static const BubbleTheme *bt = &bubble_light;
+static ARGB card_edge = 0xff455a5e;   // the card's outline: `line`, or line-strong on a dark card (build_theme)
 static BOOL bubble_motion = TRUE;   // the bubble's own animations: the pet's animate setting and Windows' client-area animations
 
 static int hover_item = -1;    // the item under the mouse (rows, then row_count + button), -1 none
@@ -2302,7 +2303,7 @@ static void draw_bubble(void)
     if (!card) goto done;
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
-    if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
+    if (GdipCreatePen1(card_edge, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
 
     {   // the title takes the header's room the right-hand text leaves (English and Japanese titles run longer)
         double title_w = 90, right_w = 0;
@@ -2673,7 +2674,7 @@ static void draw_note(void)
     if (!card) goto done;
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
-    if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
+    if (GdipCreatePen1(card_edge, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
     if (note_kind != 0) {   // a received file, a finished download, a handoff card, a note or a shortcut tip: its text, a small line, a button (and a close label)
         int tx = ITEM_X + 6, tw = right - 10 - tx;
         RECT b = note_button_rect();
@@ -2869,6 +2870,12 @@ static void build_theme(BOOL dark, BOOL high_contrast)
         theme_now.acc_ink = dark ? AT_ACC_INK_DARK : AT_ACC_INK_LIGHT;
         theme_now.acc_hover = mix_to(ac, dark ? 0xffffffff : 0xff000000, AT_ACC_HOVER_MIX);
         theme_now.acc_soft = (ARGB)(dark ? AT_ACC_SOFT_A_DARK : AT_ACC_SOFT_A_LIGHT) << 24 | (ac & 0xffffff);
+    }
+    card_edge = theme_now.line;
+    if (!high_contrast) {
+        if (theme > 0) {
+            if (bubble_theme_edge[theme - 1]) card_edge = bubble_theme_edge[theme - 1];
+        } else if (dark) card_edge = AT_EDGE_DARK;
     }
     bt = &theme_now;
 }

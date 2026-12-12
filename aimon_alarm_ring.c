@@ -169,7 +169,7 @@ static void paint(HWND wnd, HDC dc)
     FillRect(mem, &rc, b);
     DeleteObject(b);
     SetBkMode(mem, TRANSPARENT);
-    big = CreateFontW(-scaled(wnd, AT_FS_NUM), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    big = CreateFontW(-scaled(wnd, AT_FS_NUM_M), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     mid = CreateFontW(-scaled(wnd, AT_FS_TITLE_S), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     small = CreateFontW(-scaled(wnd, AT_FS_SM), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     oldf = (HFONT)SelectObject(mem, big);
