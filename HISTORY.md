@@ -5866,6 +5866,40 @@ Kim's order (2026-12-12): "make calendar google sync ui more smart. switch betwe
   Rule: **every text box is sized from the text at the largest text size, and a test measures it**: `tools/overflow_web_test.py` (every control, ko/en/ja, 320-1000 px), the PC previews' trace check (`aimon_draw_trace`: a label wider than its box or two texts whose ink meets is a failure; `clock-test`, `notes-preview` at 100/150/200 % and text 130 %), the phone's `NoteSheetFitTest` / `LayoutCheck` (ko/en/ja, text sizes 0 and 2, 320-412 dp, 760 and 400 dp high: in a low window the list goes first, then tools and colours scroll sideways, then the tabs give way while editing; the month title falls back to the short month).
 - **Live 2026-12-12**: `tools/deploy_server.sh` (7b2c995a; its `api_vm_test.mjs` event-loop check failed once on a loaded PC and passed when run again); the live page equals a fresh `build_web.py`, and a throwaway `@test.invalid` device saw `feat: 2`, a pinned coloured note and 보관함 on the VM. Not run against a real Google account.
 
+### 2026-12-12: one shortcut order everywhere; a row's number is its place (server, web page, PC, phone)
+
+Kim: "Shortcut sequence not applied. Also, I also want to be possible to change the sequence of shortcuts through bubble chat using
+drag. Automatic reasigning numbers too on both mobile and pc" (a phone screenshot: the web page's 내 순서 had Firefox first, the bubble
+had it last and without a number, and the numbers began at 2).
+- **Why the order did not apply:** three orders. The web page's 내 순서 sorted by `ord` alone and its drag changed only `ord`
+  (`linkMove_`); the bubbles sorted pinned first, then by SLOT number, and `linksDerive_` kept a link in its slot forever (a deleted one
+  left a gap: the numbers began at 2); apps (phone) and programs (PC) were extra rows after every web link. A web drag therefore never
+  reached a bubble. Also the phone read `ord` as an int (a move gives 1.5), and a bubble drag rewrote the slots' texts, which the server
+  applied by swapping label and target between link ids (icons and use counts stayed with the wrong shortcut).
+- **The one order** (server `linksOrder_`, web page, PC `row_order` + `zlinks.c`, phone `Links.canonical`): pinned first; then the
+  folder's place in the tree's pre-order walk, siblings in the order of the `folders` array (never by name: no locale differences
+  between JS, Java and C; a folder whose parent is missing is a top-level one, a link whose folder is missing is at the top level);
+  then `ord` (a double); then the id (plain code-unit compare). Apps and programs sit among the web links.
+- **Numbers are places:** a row's number is its place in this device's list (web + app on a phone, web + pc on a PC), worked out at
+  every draw, so a move, an add, a delete, a pin or a sync renumbers by itself and there is no gap. A typed filter does not renumber.
+  The PC's keys 1-9 open the rows numbered 1-9. The PC's and the phone's numbers can differ once apps or programs are in the list.
+  The `slots` view old builds read is derived the same way: slot k = the k-th web link in the order, no longer sticky (no gaps).
+- **A drag moves the link:** every row moves by drag inside its group (the same pin and the same folder) on both bubbles, as one
+  `linkMove` call under a request id, shown at once with an `ord` between the two neighbours; the PC sends `after` (the row before the
+  drop, '' for the group's first), the phone `before` (the row it lands in front of) or `after` at the end; the server takes both.
+  Signed out (no list) the old slot plan (`slot_move_plan`, `ShortcutsActivity.move`) is the fallback, numbered by place too.
+  A synced pin now redraws an open PC bubble (`zsync.c`).
+- **Writes without a base number:** every PC build puts `slots` without one on each pin, use or add (`zsync.c`), and the server used
+  to apply each changed line to the link its slot number named. Once a move renumbers the view, a stale put would have written one
+  shortcut's text into another (icons, uses and folder left on the wrong id; 연우's review). Now a changed line equal to a live web
+  link's `label | target` is that link: no text is edited, and the line's pin and use count go to it. Left as before: a stale line
+  with NEW text still edits the link now in that slot.
+- **Checked:** `mingw32-make` (no warnings), `tools/bubble_preview.c` (shared order: interleaving, folders, pins, moves, numbers after a
+  delete, the fallback; 195 checks), `tools/zlinks_test.c`, `tools/android_javac.sh` (with `ShortcutOrderTest`), `tools/links_test.mjs`
+  (176), `tools/shortcuts_test.mjs` (blind puts after a renumbering), `tools/api_vm_test.mjs`, `tools/i18n_test.mjs`,
+  `tools/pet_settings_test.mjs`, `tools/shortcuts_web_test.py` (the web page's order, numbers and group-limited drag).
+  Not run on a phone or against the live server from a PC bubble; the APK is CI's.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
@@ -7291,6 +7325,11 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - **An answer old builds can misread is shaped for them** (2026-12-08): a new state (`away`) stored as "no owner" reads as
   free to every build from before it, and their claims, each refused at once, loop. `presenceOut_` names a pseudo-owner
   with a live lease for them; new builds read the flag first.
+- **One list, one order function** (2026-12-12): the shortcut list had three orders (the web's `ord`, the bubbles' sticky slot
+  numbers, extras appended), so a move in one place showed nowhere else. A list shown in several places has ONE comparator, copied
+  the same into every client; never order by a second key (a slot number) that a move does not change. Numbers shown to the user
+  are places, computed at draw time. Before renumbering a stored view, check who writes it without a base number, and match such a
+  write by content, not by place.
 - **Search for the old address before moving a server** (2026-12-04): new clients built in parallel with the move copied
   the old constant (the extension and the Mac app kept the Apps Script address, and a test pinned it). Before a cutover,
   search every client source for the old address; `tools/api_cutover.py` now does it and refuses.
@@ -7478,7 +7517,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | A bubble button's letter (`id:k` in 말풍선 구성) presses it only as the first key typed; after that letters filter | 2026-12-06 (Kim: "let me set shortcuts (a,b,c...) to buttons") | Every letter only filtered |
 | 아이몬 메뉴 can have a letter (`web:k`); 아이몬 종료 never has one | 2026-12-08 (Kim: "allow me to set shortcut for aimon menu button either ... leave quit aimon as it is") | Neither fixed button had a letter |
 | The bubble's rows reorder by drag (PC: a mouse press and move, or a finger's hold and move; phone: a long press and move; Alt+Up / Down on the PC); a mouse drag on a row is a carry, not a scroll, unless letters are typed | 2026-12-08 (Kim: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly") | Only the web editor reordered; a mouse drag scrolled the list |
-| The shortcut bubble (PC, phone) lists pinned slots first, then slot order, as the web editor does | 2026-12-05 (Kim: "on shortcut wiki is on the first, not second") | Pinned first, then the most used |
+| The shortcut bubble (PC, phone) and the web page's 내 순서 show the account's shortcuts in one order (pinned, folder, `ord`, id; apps and programs among the web links), a row's number is its place (no gaps) and the PC's keys 1-9 follow it; every row moves by drag as a `linkMove` | 2026-12-12 (Kim: "Shortcut sequence not applied ... Automatic reasigning numbers too on both mobile and pc"); 2026-12-05 ("on shortcut wiki is on the first, not second") | Pinned, then slot number (sticky, with gaps), apps and programs after every web link; before that by use count |
 | In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
 | In mouse mode the move keys always steer; a menu or dropdown steered in (a move key there, or mouse mode turned on over it) takes every mouse-mode key until a click | 2026-12-08 (Kim: "when i'm selecting options in a box ... i cannot move mouse using capslock on") | Every typing key, `h j k l` too, went to the open menu and ended mouse mode |
 | The touchpad stays on by default; `Alt+T` turns it off while vim mouse runs, and on again (`touchpad_off = 1` restores the old way) | 2026-12-08 (Kim: "set trackpad on as default for vim unlike the current") | Off the whole time vim mouse ran; `Alt+T` turned it on |
@@ -7921,8 +7960,10 @@ README and `docs/ANDROID.md` describe both. A styled item (accent, warning colou
 which also checks `refresh_bubble` and the letters). A new item id goes into `BUBBLE_ITEMS_` (`server/Code.js`),
 `bubble_items` (`secretary.c`), `ITEMS` (`PetBubble.java`) and `BB` / `BB_IDS` (`web.html`); the layout text is
 `[-]id[:k]`, so every parser reads past `:k`; `web:k` (아이몬 메뉴's letter) is the one word that is no button of the layout.
-A change to how rows are ordered or moved touches both `slot_move_plan` (`secretary.c`) and `ShortcutsActivity.move` (phone),
-which must stay the same plan; `tools/bubble_preview.c` checks the PC's. A button moved by drag goes through the server's
+A change to how shortcuts are ordered or moved touches the four copies of the one order, which must agree: `linksOrder_`
+(`server/Links.js`, also the derived `slots`), the web page's 내 순서, `row_order` / `zlinks.c` (PC) and `Links.canonical` (phone);
+`tools/links_test.mjs` and `tools/bubble_preview.c` hold the cases. `slot_move_plan` (`secretary.c`) and `ShortcutsActivity.move`
+(phone) are only the signed-out fallback and stay the same plan. A button moved by drag goes through the server's
 `bubbleMove`; a change to the layout text's format touches `bubbleParse_` / `bubbleText_` (`server/Code.js`),
 `bubble_layout_move` (`secretary.c`), `PetBubble.moveLayout` and `bbParse` / `bbText` (`web.html`), which must write the same
 text (`tools/pet_settings_test.mjs` and `tools/bubble_preview.c` hold the same cases).
