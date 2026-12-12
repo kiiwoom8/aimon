@@ -107,7 +107,7 @@ window.AIMON_FIRST = (function () {
   /* ---------- top bar and tabs ---------- */
   .top { position:sticky; top:0; z-index:20; background:var(--bg); border-bottom:1px solid var(--line); }
   .top-in { max-width:880px; margin:0 auto; height:56px; padding:0 var(--sp-4); display:flex; align-items:center; gap:var(--sp-3); }
-  .brand { font-size:var(--fs-title-s); font-weight:800; letter-spacing:-.03em; display:flex; align-items:center; gap:7px; white-space:nowrap; flex:none; }
+  .brand { font-size:var(--fs-title-s); font-weight:700; letter-spacing:-.03em; display:flex; align-items:center; gap:7px; white-space:nowrap; flex:none; }
   .brand .dot { width:10px; height:10px; border-radius:50%; background:var(--acc); }
   .top .spacer { flex:1; }
   .pill { display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 var(--sp-3) 0 9px; border-radius:var(--r-pill); border:1px solid var(--line);
@@ -139,7 +139,7 @@ window.AIMON_FIRST = (function () {
   @media (max-width:759px) { .grid2 { grid-template-columns:1fr; } }
   .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); padding:var(--sp-4); box-shadow:var(--e1); min-width:0; }
   .card-head { display:flex; align-items:center; flex-wrap:wrap; gap:var(--sp-2); margin-bottom:var(--sp-3); min-height:28px; }
-  .card-head h2 { font-size:var(--fs-title-s); font-weight:750; }
+  .card-head h2 { font-size:var(--fs-title-s); font-weight:600; }
   .card-head .grow { flex:1; }
   .card-head > .btn { max-width:100%; }
   /* narrow screen or large font: buttons that do not fit drop to the next line instead of leaving the card */
@@ -242,7 +242,7 @@ window.AIMON_FIRST = (function () {
   .degen b { display:block; }
   .degen .steps { display:flex; gap:var(--sp-3); margin-top:2px; font-variant-numeric:tabular-nums; }
   .fight { margin-top:var(--sp-3); font-size:var(--fs-body); line-height:1.6; }
-  .fight .res { font-size:var(--fs-title-s); font-weight:800; }
+  .fight .res { font-size:var(--fs-title-s); font-weight:600; }
   .admin { margin-top:14px; padding-top:var(--sp-3); border-top:1px dashed var(--line); }
   .admin select { width:auto; padding:6px 10px; }
   .addrow { display:flex; flex-wrap:wrap; gap:var(--sp-2); align-items:center; margin-top:10px; }
@@ -252,24 +252,24 @@ window.AIMON_FIRST = (function () {
   .balance { display:flex; align-items:center; gap:14px; }
   .coin { width:48px; height:48px; border-radius:var(--r-pill); display:grid; place-items:center; background:color-mix(in srgb, var(--gold) 16%, transparent); color:var(--gold); flex:none; }
   .coin .ms { font-size:28px; }
-  .balance .big { font-size:var(--fs-disp); font-weight:800; letter-spacing:-.03em; line-height:1.1; }
+  .balance .big { font-size:var(--fs-disp); font-weight:700; letter-spacing:-.03em; line-height:1.1; }
   .shop-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr)); gap:var(--sp-3); }
   .ware { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:14px; row-gap:3px; align-content:start; padding:var(--sp-4);
     border-radius:var(--r-lg); background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); }
   .ware > * { grid-column:1; }
-  .ware b { font-size:var(--fs-body); font-weight:750; }
+  .ware b { font-size:var(--fs-body); font-weight:600; }
   .ware .why { color:var(--bad); font-size:var(--fs-cap); }
   .ware .foot { grid-column:2; grid-row:1 / span 3; align-self:center; display:flex; }
-  details.fold > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:var(--sp-2); font-weight:700; font-size:var(--fs-body); }
+  details.fold > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:var(--sp-2); font-weight:600; font-size:var(--fs-body); }
   details.fold > summary::-webkit-details-marker { display:none; }
   details.fold > summary .ms { transition:transform var(--dur-fast); color:var(--ink-3); }
   details.fold[open] > summary .chev { transform:rotate(180deg); }
   .led { display:grid; grid-template-columns:auto 1fr auto auto; gap:6px 14px; font-size:var(--fs-sm); margin-top:var(--sp-3); align-items:baseline; }
-  .plus { color:var(--ok); text-align:right; font-weight:700; } .minus { color:var(--bad); text-align:right; font-weight:700; }
+  .plus { color:var(--ok); text-align:right; font-weight:600; } .minus { color:var(--bad); text-align:right; font-weight:600; }
 
   /* ---------- PvP ---------- */
   .rating { display:flex; align-items:flex-end; gap:var(--sp-4); flex-wrap:wrap; }
-  .rating .big { font-size:var(--fs-disp); font-weight:800; letter-spacing:-.04em; line-height:1; }
+  .rating .big { font-size:var(--fs-disp); font-weight:700; letter-spacing:-.04em; line-height:1; }
   /* empty state (DESIGN.md "Empty state"): art 160 tall (4:3), title, one line, a tonal button only where an action exists; no card */
   .empty { display:flex; flex-direction:column; align-items:center; text-align:center; max-width:320px; margin:0 auto; padding:var(--sp-6) var(--sp-3); }
   .empty-art { display:block; width:213px; max-width:100%; height:auto; aspect-ratio:4/3; margin-bottom:var(--sp-3); }
@@ -305,9 +305,9 @@ window.AIMON_FIRST = (function () {
   .ghost-select .ms { position:absolute; right:6px; pointer-events:none; color:var(--ink-3); }
   .catalog-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); gap:var(--sp-3); }
   .release { display:flex; flex-direction:column; gap:6px; padding:var(--sp-4); border-radius:var(--r-lg); border:1px solid var(--line); background:var(--surface); min-width:0; }
-  .release h3 { font-size:var(--fs-body); font-weight:750; }
+  .release h3 { font-size:var(--fs-body); font-weight:600; }
   .release .row { gap:var(--sp-2); }
-  .release .tag { font-size:var(--fs-cap); font-weight:700; padding:1px 7px; border-radius:var(--r-sm); background:var(--surface-2); color:var(--ink-2); }
+  .release .tag { font-size:var(--fs-cap); font-weight:500; padding:1px 7px; border-radius:var(--r-sm); background:var(--surface-2); color:var(--ink-2); }
   .release p { margin:2px 0; font-size:var(--fs-body); color:var(--ink-2); }
   .release details summary { cursor:pointer; color:var(--acc); font-size:var(--fs-sm); font-weight:600; }
   .release .actions { margin-top:auto; padding-top:var(--sp-2); display:flex; gap:var(--sp-2); flex-wrap:wrap; align-items:center; }
@@ -315,17 +315,17 @@ window.AIMON_FIRST = (function () {
     background:var(--surface); color:var(--ink); font-size:var(--fs-sm); font-weight:650; cursor:pointer; text-decoration:none; }
   .release button.p { background:var(--acc); color:var(--acc-ink); border-color:transparent; }
   .release button:disabled { opacity:.45; cursor:default; }
-  .release output { min-width:40px; font-weight:800; text-align:center; }
+  .release output { min-width:40px; font-weight:600; text-align:center; }
   .release-list { margin:6px 0 0; padding:0 0 0 18px; font-size:var(--fs-sm); }
   .release-list small { display:block; color:var(--ink-3); overflow-wrap:anywhere; }
-  .here { color:var(--ok); font-weight:700; font-size:var(--fs-sm); }
+  .here { color:var(--ok); font-weight:600; font-size:var(--fs-sm); }
   #catalogNote:empty { display:none; }
   .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--sp-3); }
   .field { display:flex; flex-direction:column; gap:6px; font-weight:650; font-size:var(--fs-sm); color:var(--ink-2); }
   .field.full { grid-column:1/-1; }
   .field > input, .field > textarea, .field > select { font-size:var(--fs-body); font-weight:400; }   /* a field's text is not its caption's 13 px bold */
   fieldset { border:1px solid var(--line); border-radius:var(--r-md); margin:14px 0; padding:var(--sp-3); min-width:0; }
-  legend { font-weight:700; padding:0 6px; font-size:var(--fs-body); }
+  legend { font-weight:600; padding:0 6px; font-size:var(--fs-body); }
   .action-row { display:grid; grid-template-columns:minmax(90px,.8fr) minmax(0,1fr) minmax(0,1.5fr) auto; gap:var(--sp-2); align-items:end; margin:var(--sp-2) 0; }
   .action-row button, #addAction, #cancelPublish { height:38px; padding:0 var(--sp-3); border-radius:var(--r-sm); border:1px solid var(--line); background:var(--surface); font-weight:650; cursor:pointer; }
   @media (max-width:650px) {
@@ -380,12 +380,12 @@ window.AIMON_FIRST = (function () {
   .sc-main:hover .sc-t b { color:var(--acc); }
   .sc-ico { position:relative; width:40px; height:40px; border-radius:var(--r-md); flex:none; }
   .sc-ico.has { background:var(--surface-2); }
-  .sc-av { display:grid; place-items:center; width:100%; height:100%; border-radius:var(--r-md); color:var(--on-fill); font-weight:750; font-size:var(--fs-title-s); transition:opacity var(--dur-fast); }
+  .sc-av { display:grid; place-items:center; width:100%; height:100%; border-radius:var(--r-md); color:var(--on-fill); font-weight:600; font-size:var(--fs-title-s); transition:opacity var(--dur-fast); }
   .sc-fav { position:absolute; left:50%; top:50%; width:26px; height:26px; margin:-13px 0 0 -13px; border-radius:var(--r-xs); opacity:0; transition:opacity var(--dur-fast); }
   .sc-ico.has .sc-fav { opacity:1; }
   .sc-ico.has .sc-av { opacity:0; }
   .sc-badge { position:absolute; left:-5px; top:-5px; min-width:17px; height:17px; padding:0 var(--sp-1); border-radius:var(--r-sm); background:var(--acc); color:var(--acc-ink);
-    font-size:var(--fs-cap); font-weight:800; line-height:17px; text-align:center; box-shadow:0 0 0 2px var(--surface); font-variant-numeric:tabular-nums; }
+    font-size:var(--fs-cap); font-weight:600; line-height:17px; text-align:center; box-shadow:0 0 0 2px var(--surface); font-variant-numeric:tabular-nums; }
   .sc-t { min-width:0; display:flex; flex-direction:column; }
   .sc-t b { font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sc-t span { color:var(--ink-3); font-size:var(--fs-cap); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -423,7 +423,7 @@ window.AIMON_FIRST = (function () {
   .sc-folders { margin-bottom:var(--sp-1); }
   .sc-folders .sc-ico.has .ms { color:var(--acc); font-size:var(--fs-disp-s); }
   .sc-folders .sc-ico { display:grid; place-items:center; }
-  .sc-kind { flex:none; font-size:var(--fs-cap); font-weight:700; color:var(--ink-3); background:var(--surface-2); border-radius:var(--r-sm); padding:2px 7px; margin-right:var(--sp-1); }
+  .sc-kind { flex:none; font-size:var(--fs-cap); font-weight:500; color:var(--ink-3); background:var(--surface-2); border-radius:var(--r-sm); padding:2px 7px; margin-right:var(--sp-1); }
   .sc-where { color:var(--acc) !important; }
   .sc-sel { flex:none; width:40px; height:44px; border:0; background:transparent; color:var(--ink-3); cursor:pointer; display:grid; place-items:center; }
   .sc-sel[aria-pressed="true"] { color:var(--acc); }
@@ -461,7 +461,7 @@ window.AIMON_FIRST = (function () {
   .bb-prev { flex:0 1 230px; min-width:200px; margin:0 auto; position:sticky; top:84px; }
   .bb-prev .segc { display:flex; justify-content:center; margin:0 auto 10px; width:max-content; }
   .bb-mock { border:1px solid var(--line); border-radius:var(--r-lg); background:var(--surface); box-shadow:var(--shadow); padding:var(--sp-3); font-size:var(--fs-cap); }
-  .bb-mock .mh { font-weight:750; font-size:var(--fs-sm); margin:0 2px var(--sp-2); }
+  .bb-mock .mh { font-weight:600; font-size:var(--fs-sm); margin:0 2px var(--sp-2); }
   .bb-mock .ln { display:flex; align-items:center; gap:var(--sp-2); margin:7px 2px; }
   .bb-mock .ln i { width:18px; height:18px; border-radius:var(--r-xs); background:var(--surface-2); flex:none; }
   .bb-mock .ln s { height:8px; border-radius:var(--r-xs); background:var(--surface-2); flex:1; text-decoration:none; }
