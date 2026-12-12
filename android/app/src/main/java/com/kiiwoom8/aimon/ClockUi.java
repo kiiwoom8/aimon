@@ -133,6 +133,13 @@ final class ClockUi {
     }
 
     /** a centred message for an empty or loading list */
+    /** nothing here yet: the art, a title and one line (EmptyState; docs/DESIGN.md) */
+    View empty(String art, String head, String hint) {
+        View v = EmptyState.build(c, t, art, head, hint, ts);
+        v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return v;
+    }
+
     View message(String head, String hint) {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);

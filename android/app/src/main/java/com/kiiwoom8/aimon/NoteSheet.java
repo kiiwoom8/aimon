@@ -968,7 +968,7 @@ final class NoteSheet extends FrameLayout {
             if (it.id.equals(flashId)) flash = r;
         }
         if (!any) {
-            rows.addView(tab == 1 ? message(Tx.t("NT_MEMO_EMPTY"), Tx.t("NT_MEMO_EMPTY_HINT")) : message(Tx.t("NT_EMPTY"), Tx.t("NT_EMPTY_HINT")));
+            rows.addView(tab == 1 ? empty(Tx.t("NT_MEMO_EMPTY"), Tx.t("NT_MEMO_EMPTY_HINT")) : empty(Tx.t("NT_EMPTY"), Tx.t("NT_EMPTY_HINT")));
             count.setText("");
         } else if (tab == 1) count.setText(Tx.t("NT_MEMO_COUNT", open));
         else count.setText(open > 0 ? Tx.t("NT_LEFT", open) : Tx.t("NT_ALL_DONE"));
@@ -1338,7 +1338,7 @@ final class NoteSheet extends FrameLayout {
         back.setOnClickListener(v -> closeArchive());
         rows.addView(back);
         if (arcItems == null) { rows.addView(message(arcFail ? Tx.t("NT_LOAD_FAIL") : Tx.t("NT_ARC_LOAD"), null)); return; }
-        if (arcItems.isEmpty()) { rows.addView(message(Tx.t("NT_ARC_EMPTY"), null)); return; }
+        if (arcItems.isEmpty()) { rows.addView(empty(Tx.t("NT_ARC_EMPTY"), null)); return; }
         for (Notes.Item it : new ArrayList<>(arcItems)) rows.addView(arcRow(it));
     }
 
@@ -1617,6 +1617,13 @@ final class NoteSheet extends FrameLayout {
             reload();
         }
         render();
+    }
+
+    /** nothing here yet: the art, a title and one line (EmptyState; docs/DESIGN.md) */
+    private View empty(String head, String hint) {
+        View v = EmptyState.build(getContext(), t, "empty_notes", head, hint, ts);
+        v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return v;
     }
 
     private View message(String head, String hint) {

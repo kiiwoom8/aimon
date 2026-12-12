@@ -531,8 +531,8 @@ final class CalView extends LinearLayout {
             } else listBox.addView(todoRow(r));
         }
         if (rows.isEmpty()) {
-            TextView e = text(Tx.t("CAL_EMPTY"), 14, th.ink3, false);
-            e.setPadding(px(20), px(14), px(20), px(14));
+            View e = EmptyState.build(getContext(), th, "empty_calendar", Tx.t("CAL_EMPTY"), null, ts);
+            e.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             listBox.addView(e);
         }
         if (edit != null && !editShown) edit = null;   // the event is gone (deleted elsewhere): the editor goes with it

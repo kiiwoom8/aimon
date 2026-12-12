@@ -7,7 +7,7 @@ block that cites it and that every panel reads:
 | Platform | Token block |
 |---|---|
 | Web | the `:root` block of `server/web.html` (the other pages copy it through `tools/build_web.py`) |
-| Phone | `PetBubble.Theme` / `ACCENT_*` / `THEMES` and the scales in `Ui.java` |
+| Phone | `PetBubble.Theme` / `ACCENT_*` / `THEMES` and the scales in `Ui.java`; empty states: `EmptyState.java` (art `res/drawable-nodpi/empty_*.webp`, text only until the file exists) |
 | PC | `aimon_theme.h` (`secretary.c` `build_theme` fills it; notice, clock, notes, calendar, alarm, parcel and snap panels read it) |
 
 A token changes in all three in one commit, and the change gets a HISTORY row.

@@ -316,7 +316,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             rows.addView(row(it, off, now));
             shown++;
         }
-        if (shown == 0) rows.addView(ui.message(Tx.t("CK_EMPTY"), Tx.t("CK_EMPTY_HINT")));
+        if (shown == 0) rows.addView(ui.empty("empty_alarms", Tx.t("CK_EMPTY"), Tx.t("CK_EMPTY_HINT")));
         sheet.setCount(this, on == 0 ? (shown == 0 ? "" : Tx.t("CK_ALL_OFF")) : Tx.t("CK_ON_COUNT", on));
     }
 
