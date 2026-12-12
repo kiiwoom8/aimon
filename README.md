@@ -888,9 +888,10 @@ paws stay planted at every size (the phone always did this; the PC since 2026-12
 
 **Typing on the phone.** While the on-screen keyboard is up she shrinks toward her feet and fades away (0.2 s), and
 every touch goes through to the app below; when the keyboard goes she comes back with a small bounce (0.36 s). The
-summon orb fades out and back the same way. A tap that does nothing says why for up to 1.5 s in a small card beside her
-(the keyboard is up, an app is in full screen, she is leaving, or she lets touches through for a moment after one outside her)
-and how to get her back; it goes when she leaves or the screen turns off. The phone's choosers (화면 녹화, 파일 보내기, the
+summon orb fades out and back the same way. While she lets touches through for a moment after one outside her, a small number on her body counts the
+seconds left ("2s", "1s"; it restarts at each tap outside her, no card). The keyboard and full screen have no card (her fade
+shows it); only a tap on her while she is leaving says so in a small card beside her for up to 1.5 s, which goes when she
+leaves or the screen turns off. The phone's choosers (화면 녹화, 파일 보내기, the
 clock, note and calendar pickers) are Aimon cards in the bubble's colours, as on the PC.
 
 In addition, slots 1-30 are mirrored to `vim mouse shortcuts.ini` in

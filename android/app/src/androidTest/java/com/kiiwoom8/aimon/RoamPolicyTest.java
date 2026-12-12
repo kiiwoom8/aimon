@@ -38,6 +38,19 @@ public class RoamPolicyTest {
         assertFalse("never touched", RoamPolicy.yielding(t, 0));
     }
 
+    @Test public void yieldCountdownShowsTwoThenOne() {   // the number on her body while taps pass through (no card)
+        long t = 10_000;
+        assertEquals(2, RoamPolicy.yieldSecondsLeft(t, t));
+        assertEquals(2, RoamPolicy.yieldSecondsLeft(t + 499, t));
+        assertEquals(1, RoamPolicy.yieldSecondsLeft(t + 500, t));
+        assertEquals(1, RoamPolicy.yieldSecondsLeft(t + RoamPolicy.YIELD_TAP_MS - 1, t));
+        assertEquals("gone at the end", 0, RoamPolicy.yieldSecondsLeft(t + RoamPolicy.YIELD_TAP_MS, t));
+        assertEquals("never touched", 0, RoamPolicy.yieldSecondsLeft(t, 0));
+        assertEquals("2 holds 500 ms", 500, RoamPolicy.yieldNextChangeMs(t, t) );
+        assertEquals("1 holds the rest", 1, RoamPolicy.yieldNextChangeMs(t + RoamPolicy.YIELD_TAP_MS - 1, t));
+        assertEquals(0, RoamPolicy.yieldNextChangeMs(t + RoamPolicy.YIELD_TAP_MS, t));
+    }
+
     @Test public void roamHoldIsThirtySecondsFromTheLastTap() {   // an app switch is a run of taps: the newest one restarts it
         long t = 10_000;
         assertEquals(30_000, RoamPolicy.ROAM_HOLD_MS);

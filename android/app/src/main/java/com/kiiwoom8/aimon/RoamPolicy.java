@@ -18,6 +18,17 @@ final class RoamPolicy {
 
     static boolean yielding(long now, long last) { return last != 0 && now - last < YIELD_TAP_MS; }
 
+    /** the number drawn on her body while taps pass through: whole seconds left, 2 then 1 (0 = not yielding) */
+    static int yieldSecondsLeft(long now, long last) {
+        return yielding(now, last) ? (int) ((last + YIELD_TAP_MS - now + 999) / 1000) : 0;
+    }
+
+    /** ms until that number changes (or the hold ends) */
+    static long yieldNextChangeMs(long now, long last) {
+        long left = last + YIELD_TAP_MS - now;
+        return left <= 0 ? 0 : left - (yieldSecondsLeft(now, last) - 1) * 1000L;
+    }
+
     static boolean touchBusy(long now, long last) { return last != 0 && now - last < ROAM_HOLD_MS; }
 
     static boolean roamNow(boolean roaming, boolean busy) { return roaming && !busy; }

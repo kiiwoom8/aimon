@@ -15,6 +15,8 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.pm.ServiceInfo;
 import android.graphics.Canvas;
+import android.graphics.Typeface;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.ConnectivityManager;
@@ -98,7 +100,14 @@ public class TailmonService extends Service {
     private boolean pressed;              // her own window is being touched
     private long lastTouch;               // uptime of the user's last touch outside her window (0 = none)
     private boolean yielding;             // taps pass through her for a moment
-    private final Runnable endYield = () -> { yielding = false; applyWindow(); };
+    private final Runnable endYield = () -> { yielding = false; applyWindow(); main.removeCallbacks(this.yieldTick); if (view != null) view.invalidate(); };
+    /** repaints her when the countdown number changes (a still picture has no frame loop to do it) */
+    private final Runnable yieldTick = () -> {
+        if (!yielding || view == null) return;
+        view.invalidate();
+        long next = RoamPolicy.yieldNextChangeMs(android.os.SystemClock.uptimeMillis(), lastTouch);
+        if (next > 0) main.postDelayed(this.yieldTick, next + 1);
+    };
     private final Runnable endHold = () -> { if (brain != null && !destroyed) { brain.flags(roamNow(), playing()); startLoop(); } };
     private boolean typing;               // she is faded out: the keyboard is up (KeyboardWatch) or another app is in immersive full screen (Aware)
     private boolean kbUp, fullscreen;     // the two reasons
@@ -1641,8 +1650,6 @@ public class TailmonService extends Service {
         if (destroyed || (on == typing && (!on || keyboardReason == kbUp))) return;
         keyboardReason = kbUp;
         if (on && bubble.searching()) return;   // the bubble's own search field has the keyboard: she stays
-        if (attached && present && screenOn && on)
-            view.touchHint(kbUp ? Tx.t("TOUCH_TYPING") : Tx.t("TOUCH_FULLSCREEN"));
         if (on == typing) return;   // only the reason changed, keep the fade
         typing = on;
         if (on) {
@@ -1684,9 +1691,11 @@ public class TailmonService extends Service {
         if (!RoamPolicy.countsAsUserTouch(present, typing, bubble.isOpen(), bubble.noteShown(), destroyed, pressed)) return;
         boolean wasBusy = touchBusy();   // O(1) per tap: the core is told only when the hold starts
         lastTouch = android.os.SystemClock.uptimeMillis();
-        if (!yielding) view.touchHint(Tx.t("TOUCH_YIELD"));
         yielding = true;
         applyWindow();
+        view.invalidate();   // the countdown number on her body restarts at 2
+        main.removeCallbacks(yieldTick);
+        main.post(yieldTick);
         main.removeCallbacks(endYield);
         main.postDelayed(endYield, RoamPolicy.YIELD_TAP_MS);
         main.removeCallbacks(endHold);
@@ -1726,6 +1735,26 @@ public class TailmonService extends Service {
             if (hint != null) main.postDelayed(expireHint, 1500);
         }
 
+        private final Paint countFill = new Paint(Paint.ANTI_ALIAS_FLAG), countEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        /** "2s" / "1s" small on her body while taps pass through to the app (white with a dark edge, readable on any art; no card) */
+        void drawYieldCount(Canvas canvas, String text, int w, int h) {
+            float dp = getResources().getDisplayMetrics().density, size = Math.max(11 * dp, Math.min(20 * dp, w * 0.16f));
+            for (Paint p : new Paint[] {countFill, countEdge}) {
+                p.setTextSize(size);
+                p.setTextAlign(Paint.Align.CENTER);
+                p.setTypeface(Typeface.DEFAULT_BOLD);
+            }
+            countFill.setColor(0xFFFFFFFF);
+            countEdge.setColor(0xCC000000);
+            countEdge.setStyle(Paint.Style.STROKE);
+            countEdge.setStrokeJoin(Paint.Join.ROUND);
+            countEdge.setStrokeWidth(Math.max(2f, size * 0.22f));
+            float x = w / 2f, y = h * 0.62f;
+            canvas.drawText(text, x, y, countEdge);
+            canvas.drawText(text, x, y, countFill);
+        }
+
         private boolean singleTouch;
         CatView(Context c) { super(c); setContentDescription(Tx.t("CAT_DESC")); setClickable(true); }
 
@@ -1740,7 +1769,11 @@ public class TailmonService extends Service {
         }
 
         @Override
-        protected void onDraw(Canvas canvas) { brain.draw(canvas, getWidth(), getHeight()); }
+        protected void onDraw(Canvas canvas) {
+            brain.draw(canvas, getWidth(), getHeight());
+            int left = yielding ? RoamPolicy.yieldSecondsLeft(android.os.SystemClock.uptimeMillis(), lastTouch) : 0;
+            if (left > 0) drawYieldCount(canvas, Tx.t("TOUCH_SEC", left), getWidth(), getHeight());
+        }
 
         /* only her own window is touchable: press, drag and drop her (the core reacts); the rest goes to the app below */
         @Override
