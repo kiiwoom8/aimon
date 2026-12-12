@@ -158,4 +158,8 @@ Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that updat
 - Phone: `tools/android_javac.sh` and the JVM tests. CI runs the emulator tests.
 - Colours: `python tools/design_check.py <tokens.json>` checks every contrast floor above for the base light and dark
   sets, the six accents and the four themes, and exits 1 on a miss.
+- Colour values to code: `python tools/design_tokens.py [assets/ui/tokens.json]` runs `design_check.py` first, stops on a miss, then rewrites the
+  colour block of `server/web.html` (`aimon-colors:light|dark` markers: roles, six accents, themes, `--accent-soft-a`) and `studio.html`'s
+  `--acc-ink`; `--check` writes nothing and exits 1 when they differ. `--print java` and `--print c` print the rows for `PetBubble.java` and
+  `aimon_theme.h` (their owners paste them). Without `themes` in the tokens, web.html keeps today's theme lines.
 - Looks are judged by ChatGPT on the screenshots above. The agents measure contrast, overflow and alignment.
