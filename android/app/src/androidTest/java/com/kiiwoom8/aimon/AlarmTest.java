@@ -301,6 +301,24 @@ public class AlarmTest {
         assertEquals(240, AlarmToneDecode.frameAt(2500, 0, 480, 96000));
     }
 
+    @Test public void toneLoopWrapsOnWholeFramesAndStaysSeamless() {
+        byte[] data = new byte[12];   // three stereo frames
+        for (int i = 0; i < data.length; i++) data[i] = (byte) i;
+        byte[] out = new byte[28];    // seven frames: wraps twice
+        int next = AlarmToneLoop.fill(data, 4, out, out.length);
+        for (int i = 0; i < out.length; i++) assertEquals("byte " + i, data[(4 + i) % 12], out[i]);
+        assertEquals((4 + 28) % 12, next);
+        assertEquals(0, AlarmToneLoop.fill(data, 8, new byte[4], 4));   // ends exactly on the seam: the next write starts at 0
+    }
+
+    @Test public void toneLoopBufferIsSmallAndWholeFrames() {
+        assertEquals(35280, AlarmToneLoop.bufferBytes(8000, 35280, 4));
+        assertEquals(40000, AlarmToneLoop.bufferBytes(40000, 35280, 4));
+        assertEquals(1 << 20, AlarmToneLoop.bufferBytes(Integer.MAX_VALUE, 35280, 4));
+        assertEquals(35280, AlarmToneLoop.bufferBytes(-1, 35283, 4));
+        assertEquals(2, AlarmToneLoop.bufferBytes(0, 0, 2));
+    }
+
     @Test public void selectedWavSegmentDecodes() throws Exception {
         int rate = 8000, frames = rate;
         java.io.File wav = java.io.File.createTempFile("tone-test-", ".wav", ctx.getCacheDir());

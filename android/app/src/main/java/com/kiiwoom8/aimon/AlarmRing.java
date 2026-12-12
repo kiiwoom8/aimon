@@ -55,7 +55,7 @@ public class AlarmRing extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Ringtone tone;
-    private android.media.AudioTrack customTone;
+    private AlarmToneLoop customTone;
     private Vibrator vibrator;
     private PowerManager.WakeLock lock;
     private boolean volumeChanged, polling, rise;
@@ -288,8 +288,7 @@ public class AlarmRing extends Service {
             tone = null;
         }
         if (customTone != null) {
-            try { customTone.stop(); } catch (RuntimeException ignored) { }
-            customTone.release();
+            customTone.stop();   // the writer thread releases the track
             customTone = null;
         }
         if (vibrator != null) {
@@ -376,6 +375,11 @@ public class AlarmRing extends Service {
         } catch (RuntimeException e) {
             volumeChanged = false;   // Do Not Disturb may refuse: it rings at the volume it has
         }
+        startRingtone(aa);
+    }
+
+    /** The system alarm sound, looping (the ring's default voice, and where a dead custom voice falls back to). */
+    private void startRingtone(AudioAttributes aa) {
         try {
             Uri uri = alarmTone(this);
             tone = uri == null ? null : RingtoneManager.getRingtone(this, uri);
@@ -403,43 +407,33 @@ public class AlarmRing extends Service {
         }
     }
 
-    /** Decode without holding up the alarm: the system tone rings until a ready custom segment replaces it. */
+    /** Decode without holding up the alarm: the system tone rings until a ready custom segment replaces it. The segment loops through
+     *  a small streamed track (AlarmToneLoop); if its voice dies later, the default sound comes back and the card says why. */
     private void startCustomTone(Alarms.TonePart part, String id, long at) {
         final Context app = getApplicationContext();
         final long ringStarted = startedAt;
         new Thread(() -> {
-            android.media.AudioTrack track = null;
+            AlarmToneLoop loop = null;
             try {
                 java.io.File file = AlarmToneCache.file(app, part.key);
                 if (!file.isFile()) throw new java.io.IOException("Tone is not cached");
                 AlarmToneDecode.Pcm pcm = AlarmToneDecode.decode(file, part.start, part.end);
-                int channel = pcm.channels == 1 ? android.media.AudioFormat.CHANNEL_OUT_MONO : android.media.AudioFormat.CHANNEL_OUT_STEREO;
-                android.media.AudioFormat format = new android.media.AudioFormat.Builder().setSampleRate(pcm.rate)
-                        .setChannelMask(channel).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build();
-                AudioAttributes attrs = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
-                track = new android.media.AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(format)
-                        .setBufferSizeInBytes(pcm.data.length).setTransferMode(android.media.AudioTrack.MODE_STATIC).build();
-                if (track.getState() == android.media.AudioTrack.STATE_UNINITIALIZED
-                        || track.write(pcm.data, 0, pcm.data.length) != pcm.data.length
-                        || track.getState() != android.media.AudioTrack.STATE_INITIALIZED
-                        || track.setLoopPoints(0, pcm.data.length / (pcm.channels * 2), -1) != android.media.AudioTrack.SUCCESS)
-                    throw new java.io.IOException("Cannot play selected tone");
-                final android.media.AudioTrack ready = track;
-                track = null;
+                final AlarmToneLoop[] self = {null};
+                loop = AlarmToneLoop.create(pcm, () -> toneDied(self[0], ringStarted));
+                self[0] = loop;
+                final AlarmToneLoop ready = loop;
+                loop = null;
                 main.post(() -> {
-                    if (!ringing || !id.equals(curId) || Math.abs(at - curAt) > Alarms.SAME_MS || startedAt != ringStarted || instance != this) { ready.release(); return; }
+                    if (!ringing || !id.equals(curId) || Math.abs(at - curAt) > Alarms.SAME_MS || startedAt != ringStarted || instance != this) { ready.stop(); return; }
                     try {
                         float k = rise ? Math.min(1f, (SystemClock.elapsedRealtime() - startedAt) / (float) RISE_MS) : 1f;
-                        ready.setVolume(rise ? 0.2f + 0.8f * k : 1f);
-                        ready.play();
-                        if (ready.getPlayState() != android.media.AudioTrack.PLAYSTATE_PLAYING) throw new IllegalStateException("Tone did not start");
+                        ready.start(rise ? 0.2f + 0.8f * k : 1f);
                         if (tone != null) { try { tone.stop(); } catch (RuntimeException ignored) { } tone = null; }
                         customTone = ready;
                         main.removeCallbacks(louder);
                         if (rise && k < 1f) main.postDelayed(louder, 1000);
                     } catch (RuntimeException e) {
-                        ready.release();
+                        ready.stop();
                         toneProblem = Tx.t("CK_TONE_FALLBACK");
                         changed();
                     }
@@ -452,9 +446,19 @@ public class AlarmRing extends Service {
                     }
                 });
             } finally {
-                if (track != null) track.release();
+                if (loop != null) loop.stop();
             }
         }, "aimon-alarm-tone").start();
+    }
+
+    /** The custom voice failed while it rang (main thread): back to the default sound, and the card says why. */
+    private void toneDied(AlarmToneLoop dead, long ringStarted) {
+        if (dead == null || !ringing || instance != this || startedAt != ringStarted || customTone != dead) return;
+        customTone = null;
+        toneProblem = Tx.t("CK_TONE_FALLBACK");
+        startRingtone(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        changed();
     }
 
     @SuppressWarnings("deprecation")   // vibrate(effect, AudioAttributes) is the form every level from 26 has
