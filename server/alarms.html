@@ -1,46 +1,46 @@
 <style>
   /* 알람 (모듈 → 알람; docs/SERVER.md "알람", "The web page") */
   .al-add input { flex:1; min-width:0; }
-  .al-hint { min-height:20px; margin:6px 2px 8px; }
+  .al-hint { min-height:20px; margin:6px 2px var(--sp-2); }
   .al-new { display:flex; width:100%; margin:0 0 10px; justify-content:center; }
-  .al-quick { display:flex; flex-wrap:wrap; gap:8px; }
+  .al-quick { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
   .al-list { list-style:none; margin:14px 0 0; padding:0; }
-  .al-list > li { border-top:1px solid var(--line); padding:12px 0; min-width:0; }
+  .al-list > li { border-top:1px solid var(--line); padding:var(--sp-3) 0; min-width:0; }
   .al-list > li:first-child { border-top:0; }
   .al-list > li:last-child { padding-bottom:0; }
   .al-row { display:flex; align-items:center; gap:10px; min-width:0; }
   .al-main { flex:1; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:8px; }
-  .al-time { display:block; font-size:30px; line-height:1.15; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .al-time { display:block; font-size:var(--fs-disp); line-height:1.15; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
   .al-row.off .al-time, .al-row.off .al-label { color:var(--ink-3); }
   .al-label { display:block; font-weight:650; overflow-wrap:anywhere; }
-  .al-sub { display:block; color:var(--ink-2); font-size:13px; font-variant-numeric:tabular-nums; }
-  .al-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; align-items:center; }
-  .al-edit { display:flex; flex-direction:column; gap:12px; }
+  .al-sub { display:block; color:var(--ink-2); font-size:var(--fs-sm); font-variant-numeric:tabular-nums; }
+  .al-acts { display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-top:var(--sp-2); align-items:center; }
+  .al-edit { display:flex; flex-direction:column; gap:var(--sp-3); }
   .al-edit .al-two { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; }
   .al-edit .al-two > label { min-width:0; }
   .al-edit input[type="time"] { font-size:22px; font-weight:700; }
-  .al-days { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; }
-  .al-days button { height:38px; min-width:0; padding:0; border:0; border-radius:10px; background:var(--surface-2); color:var(--ink-2); font:inherit; font-size:13px; font-weight:650; cursor:pointer; }
+  .al-days { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:var(--sp-1); }
+  .al-days button { height:38px; min-width:0; padding:0; border:0; border-radius:var(--r-sm); background:var(--surface-2); color:var(--ink-2); font:inherit; font-size:var(--fs-sm); font-weight:650; cursor:pointer; }
   .al-days button[aria-pressed="true"] { background:var(--acc); color:var(--acc-ink); }
   .al-opt { display:flex; align-items:center; gap:10px; font-size:14px; }
   .al-opt > span:first-child { flex:1; min-width:0; }
   /* 스톱워치 and 세계 시계 (the cards below the alarm list) */
-  .ck-time { font-size:clamp(34px, 11vw, 52px); line-height:1.1; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; margin:2px 2px 12px; overflow-wrap:anywhere; }
-  .ck-acts { display:flex; flex-wrap:wrap; gap:8px; }
+  .ck-time { font-size:clamp(34px, 11vw, 52px); line-height:1.1; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; margin:2px 2px var(--sp-3); overflow-wrap:anywhere; }
+  .ck-acts { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
   .ck-acts .btn { gap:6px; }
   .ck-laps { list-style:none; margin:0; padding:0; }
   .ck-laps:empty { display:none; }
-  .ck-laps > li { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:4px 14px; align-items:baseline; padding:9px 2px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  .ck-laps > li { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:var(--sp-1) 14px; align-items:baseline; padding:9px 2px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
   .ck-laps > li:first-child { border-top:0; }
-  .ck-laps .lap-split { color:var(--ink-2); font-size:13px; }
+  .ck-laps .lap-split { color:var(--ink-2); font-size:var(--fs-sm); }
   .ck-laps .lap-total { font-weight:650; min-width:5.5em; text-align:right; }
   .ck-cities { list-style:none; margin:6px 0 0; padding:0; }
   .ck-cities > li { display:flex; align-items:center; gap:10px; min-width:0; padding:10px 0; border-top:1px solid var(--line); }
   .ck-cities > li:first-child { border-top:0; }
   .ck-body { flex:1; min-width:0; }
   .ck-name { display:block; font-weight:650; overflow-wrap:anywhere; }
-  .ck-sub { display:block; color:var(--ink-2); font-size:13px; overflow-wrap:anywhere; }
-  .ck-clock { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ck-sub { display:block; color:var(--ink-2); font-size:var(--fs-sm); overflow-wrap:anywhere; }
+  .ck-clock { font-size:var(--fs-disp-s); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .ck-pick { display:block; width:100%; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:8px; }
 </style>
 <script>

@@ -11,29 +11,29 @@
      web/aimon-ops.py writes on the VM ({"checked": unix s, "backup": {"last": unix s, "ok": true}}). tools/build_web.py fills the API address
      in below. -->
 <style>
-  :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --fg: #15171a; --mute: #6a7078; --ok: #1a8f4c; --bad: #d33b3b; --unk: #8a9099; --line: #e2e5ea; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0b0c0f; --card: #15171b; --fg: #eef0f3; --mute: #9aa1ab; --ok: #3ccf7a; --bad: #ff6b6b; --unk: #7d8590; --line: #262a30; } }
+  :root { /*@aimon-scales*/ color-scheme: light dark; --bg: #f4f5f7; --surface: #fff; --ink: #15171a; --ink-2: #6a7078; --ok: #1a8f4c; --bad: #d33b3b; --ink-3: #8a9099; --line: #e2e5ea; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0b0c0f; --surface: #15171b; --ink: #eef0f3; --ink-2: #9aa1ab; --ok: #3ccf7a; --bad: #ff6b6b; --ink-3: #7d8590; --line: #262a30; } }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-  main { max-width: 560px; margin: 0 auto; padding: 32px 16px 48px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--mute); margin: 0 0 20px; }
-  .banner { border-radius: 14px; padding: 14px 16px; margin-bottom: 16px; font-weight: 600; background: var(--card); border: 1px solid var(--line); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: var(--sp-7) var(--sp-4) 48px; }
+  h1 { font-size: 22px; margin: 0 0 var(--sp-1); }
+  .sub { color: var(--ink-2); margin: 0 0 var(--sp-5); }
+  .banner { border-radius: var(--r-md); padding: 14px var(--sp-4); margin-bottom: var(--sp-4); font-weight: 600; background: var(--surface); border: 1px solid var(--line); }
   .banner.ok { border-color: var(--ok); } .banner.bad { border-color: var(--bad); }
-  ul { list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
-  li { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--line); }
+  ul { list-style: none; padding: 0; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+  li { display: flex; align-items: center; gap: var(--sp-3); padding: 14px var(--sp-4); border-top: 1px solid var(--line); }
   li:first-child { border-top: 0; }
-  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--unk); flex: none; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-3); flex: none; }
   .ok .dot, li.ok .dot { background: var(--ok); } li.bad .dot { background: var(--bad); }
-  .name { flex: 1; } .name small { display: block; color: var(--mute); font-size: 13px; }
-  .state { font-weight: 600; font-size: 14px; } li.ok .state { color: var(--ok); } li.bad .state { color: var(--bad); } li .state { color: var(--unk); }
-  footer { color: var(--mute); font-size: 13px; margin-top: 16px; }
+  .name { flex: 1; } .name small { display: block; color: var(--ink-2); font-size: var(--fs-sm); }
+  .state { font-weight: 600; font-size: 14px; } li.ok .state { color: var(--ok); } li.bad .state { color: var(--bad); } li .state { color: var(--ink-3); }
+  footer { color: var(--ink-2); font-size: var(--fs-sm); margin-top: var(--sp-4); }
   a { color: inherit; }
 </style>
 </head>
 <body>
 <main>
-  <h1>아이몬 상태 <span style="font-weight:400;color:var(--mute)">Aimon status</span></h1>
+  <h1>아이몬 상태 <span style="font-weight:400;color:var(--ink-2)">Aimon status</span></h1>
   <p class="sub" id="when">확인하는 중… / Checking…</p>
   <div class="banner" id="banner">확인하는 중… / Checking…</div>
   <ul id="list"></ul>

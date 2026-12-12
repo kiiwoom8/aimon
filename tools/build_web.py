@@ -44,12 +44,40 @@ def sign_in_page(code: str, api: str, out: pathlib.Path) -> str:
     icon = re.search(r"g: '(data:image/png;base64,[A-Za-z0-9+/=]+)'", (ROOT / "server" / "gicons.html").read_text(encoding="utf-8"))
     if not icon:
         sys.exit("server/gicons.html: no G picture")
+    page = with_scales(page, "web/login.html")
     for key, value in (('"__AIMON_API__"', api), ('"__GOOGLE_CLIENT_ID__"', client), ('"__GICON_G__"', icon.group(1))):
         if page.count(key) != 1:
             sys.exit("web/login.html: expected one %s" % key)
         page = page.replace(key, _js(value))
     (out / "login.html").write_text(page, encoding="utf-8", newline="\n")
     return const(code, "WEB_PAGE") + "login.html" if client else const(code, "LOGIN_URL")
+
+
+SCALES_MARK = "/*@aimon-scales*/"
+SCALES_RE = r"/\* aimon-scales:begin \*/\n(.*?)\n[ \t]*/\* aimon-scales:end \*/"
+
+
+def scales() -> str:
+    """The Aimon UI 2 scales (space, radius, type, elevation, motion): one block in server/web.html between
+    `aimon-scales:begin` and `:end`, copied here into every standalone page at `/*@aimon-scales*/` (docs/DESIGN.md).
+    The Apps Script page cannot include a file, so web.html holds the block itself."""
+    m = re.search(SCALES_RE, (ROOT / "server" / "web.html").read_text(encoding="utf-8"), re.S)
+    if not m:
+        sys.exit("server/web.html: no aimon-scales block")
+    return "\n".join(l.strip() for l in m.group(1).splitlines())
+
+
+def with_scales(text: str, name: str) -> str:
+    if text.count(SCALES_MARK) != 1:
+        sys.exit("%s: expected one %s" % (name, SCALES_MARK))
+    return text.replace(SCALES_MARK, "\n" + scales() + "\n")
+
+
+def check_studio() -> None:
+    """studio/studio.html is read from GitHub by z, not built: its copy of the scales must be this block"""
+    m = re.search(SCALES_RE, (ROOT / "studio" / "studio.html").read_text(encoding="utf-8"), re.S)
+    if not m or "\n".join(l.strip() for l in m.group(1).splitlines()) != scales():
+        sys.exit("studio/studio.html: its aimon-scales block differs from server/web.html (copy it over)")
 
 
 def contact() -> str:
@@ -165,6 +193,7 @@ def pet_pictures(out: pathlib.Path) -> dict:
 
 
 def build(out: pathlib.Path) -> pathlib.Path:
+    check_studio()
     code = (ROOT / "server" / "Code.js").read_text(encoding="utf-8")
     api = const(code, "API_URL")   # the API on the VM (docs/SERVER.md "The API on the VM")
     out.mkdir(parents=True, exist_ok=True)
@@ -221,13 +250,13 @@ def build(out: pathlib.Path) -> pathlib.Path:
         text = status.read_text(encoding="utf-8")
         if text.count("__AIMON_API__") != 1:
             sys.exit("web/static/status.html: expected one __AIMON_API__")
-        status.write_text(text.replace("__AIMON_API__", api), encoding="utf-8", newline="\n")
+        status.write_text(with_scales(text.replace("__AIMON_API__", api), "web/static/status.html"), encoding="utf-8", newline="\n")
     (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
     for name in ("privacy.html", "privacy.en.html", "privacy.ja.html"):   # the policy in Korean (the original), English, Japanese
         policy = (ROOT / "web" / name).read_text(encoding="utf-8")
         if policy.count("{{CONTACT}}") != 1:
             sys.exit("web/%s: expected one {{CONTACT}}" % name)
-        (out / name).write_text(policy.replace("{{CONTACT}}", html.escape(contact())), encoding="utf-8", newline="\n")
+        (out / name).write_text(with_scales(policy.replace("{{CONTACT}}", html.escape(contact())), "web/" + name), encoding="utf-8", newline="\n")
     welcome(out)
     return out / "index.html"
 
@@ -237,7 +266,7 @@ def welcome(out: pathlib.Path) -> None:
     welcome/index.html, English at welcome/en.html, Japanese at welcome/ja.html. The demo video
     welcome/demo.mp4 is never built: the owner puts it on the VM, the page shows it only when it exists."""
     src = ROOT / "web" / "welcome"
-    template = (src / "template.html").read_text(encoding="utf-8")
+    template = with_scales((src / "template.html").read_text(encoding="utf-8"), "web/welcome/template.html")
     strings = json.loads((src / "strings.json").read_text(encoding="utf-8"))
     keys = set(strings["ko"])
     shared = {"pic": "https://raw.githubusercontent.com/kiiwoom8/aimon-releases/main/species",

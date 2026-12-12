@@ -1,5 +1,5 @@
 <style>
-  .so-thumbs { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .so-thumbs { display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-top:10px; }
   .so-thumbs img, .so-idea .pics img { width:84px; height:84px; object-fit:cover; border-radius:12px; background:var(--surface-2); border:1px solid var(--line, transparent); }
   .so-idea { border:1px solid var(--line, transparent); border-radius:16px; padding:14px; background:var(--surface); min-width:0; }
   .so-idea h3 { font-size:16px; margin:0 0 2px; }
@@ -212,9 +212,9 @@ function renderIdeaAdmin(v) {
 /* the admin's brief for ChatGPT: the idea, the art rules, the credit (the nickname for species.json `credit`) */
 function renderMonthAdmin(m) {
   var b = m && m.brief;
-  stableHtml('idAdminMonth', b ? '<div class="so-idea" style="margin-bottom:12px"><b>' + esc(S('monthAdmin', b.name)) + '</b> ' +
+  stableHtml('idAdminMonth', b ? '<div class="so-idea" style="margin-bottom:var(--sp-3)"><b>' + esc(S('monthAdmin', b.name)) + '</b> ' +
     '<div class="faint">' + esc(b.credit ? S('monthCredit', b.credit) : S('monthNoCredit')) + '</div>' +
-    '<p class="mute" style="margin:8px 0 4px">' + esc(S('monthBriefTitle')) + '</p>' +
+    '<p class="mute" style="margin:var(--sp-2) 0 var(--sp-1)">' + esc(S('monthBriefTitle')) + '</p>' +
     '<textarea id="idBrief" readonly rows="9" style="width:100%" aria-label="' + esc(S('monthBriefTitle')) + '">' + esc(b.text) + '</textarea>' +
     '<div class="row"><button class="btn sm p" data-id-copy="1">' + icon('content_copy') + esc(S('monthCopy')) + '</button>' +
     '<button class="btn sm" data-id-month="">' + esc(S('monthUnpick')) + '</button></div></div>' : '');

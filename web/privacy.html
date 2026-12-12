@@ -16,26 +16,26 @@
 <title>아이몬 개인정보 처리방침</title>
 <link rel="icon" href="/favicon.png" type="image/png">
 <style>
-  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --ink:#15171c; --ink2:#4b5160; --line:#e3e5ea; --acc:#3b6df0; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0b0c0f; --card:#14161b; --ink:#eceef2; --ink2:#a4aab7; --line:#262a33; --acc:#8fb0ff; } }
+  :root { /*@aimon-scales*/ color-scheme: light dark; --bg:#f4f5f7; --surface:#fff; --ink:#15171c; --ink-2:#4b5160; --line:#e3e5ea; --acc:#3b6df0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b0c0f; --surface:#14161b; --ink:#eceef2; --ink-2:#a4aab7; --line:#262a33; --acc:#8fb0ff; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif; }
   main { max-width:720px; margin:0 auto; padding:28px 18px 60px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px 22px 8px; margin-top:16px; }
-  h1 { font-size:26px; margin:6px 0 4px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:22px 22px var(--sp-2); margin-top:var(--sp-4); }
+  h1 { font-size:26px; margin:6px 0 var(--sp-1); }
   h2 { font-size:18px; margin:22px 0 6px; }
   h2:first-child { margin-top:0; }
-  p, li { color:var(--ink2); }
-  p { margin:6px 0 12px; }
-  ul { padding-left:20px; margin:6px 0 14px; }
-  li { margin:4px 0; }
+  p, li { color:var(--ink-2); }
+  p { margin:6px 0 var(--sp-3); }
+  ul { padding-left:var(--sp-5); margin:6px 0 14px; }
+  li { margin:var(--sp-1) 0; }
   b { color:var(--ink); }
   a { color:var(--acc); }
   .top a { text-decoration:none; font-weight:650; }
-  table { border-collapse:collapse; width:100%; margin:6px 0 16px; font-size:14.5px; }
-  th, td { text-align:left; vertical-align:top; padding:8px 10px 8px 0; border-bottom:1px solid var(--line); color:var(--ink2); }
+  table { border-collapse:collapse; width:100%; margin:6px 0 var(--sp-4); font-size:14.5px; }
+  th, td { text-align:left; vertical-align:top; padding:var(--sp-2) 10px var(--sp-2) 0; border-bottom:1px solid var(--line); color:var(--ink-2); }
   th { color:var(--ink); white-space:nowrap; }
-  .small { font-size:13px; }
+  .small { font-size:var(--fs-sm); }
 </style>
 </head>
 <body>

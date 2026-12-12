@@ -23,13 +23,13 @@
 })();
 </script>
 <style>
-  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --ink:#15171c; --ink2:#4b5160; --line:#e3e5ea; --acc:#3b6df0; --on:#fff; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0b0c0f; --card:#14161b; --ink:#eceef2; --ink2:#a4aab7; --line:#262a33; --acc:#8fb0ff; --on:#0b0c0f; } }
+  :root { /*@aimon-scales*/ color-scheme: light dark; --bg:#f4f5f7; --surface:#fff; --ink:#15171c; --ink-2:#4b5160; --line:#e3e5ea; --acc:#3b6df0; --acc-ink:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b0c0f; --surface:#14161b; --ink:#eceef2; --ink-2:#a4aab7; --line:#262a33; --acc:#8fb0ff; --acc-ink:#0b0c0f; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,"Segoe UI","Malgun Gothic","Hiragino Sans","Yu Gothic",sans-serif; }
   a { color:var(--acc); }
   a:focus-visible, button:focus-visible { outline:3px solid var(--acc); outline-offset:3px; border-radius:8px; }
-  .skip { position:absolute; left:-999px; top:8px; background:var(--card); padding:8px 12px; border-radius:8px; z-index:9; }
+  .skip { position:absolute; left:-999px; top:8px; background:var(--surface); padding:var(--sp-2) var(--sp-3); border-radius:8px; z-index:9; }
   .skip:focus { left:8px; }
   header, main, footer { max-width:880px; margin:0 auto; padding:0 18px; }
   header { display:flex; align-items:center; gap:10px; padding-top:18px; padding-bottom:6px; }
@@ -39,25 +39,25 @@
   nav.lang a { text-decoration:none; margin-left:10px; }
   nav.lang a[aria-current] { font-weight:700; color:var(--ink); }
   .hero { text-align:center; padding:34px 0 14px; }
-  .hero h1 { font-size:clamp(28px,6vw,44px); line-height:1.2; margin:10px 0 12px; }
-  .hero p { color:var(--ink2); max-width:600px; margin:0 auto 22px; font-size:18px; }
-  .cast { display:flex; justify-content:center; gap:6px; flex-wrap:wrap; margin:6px 0 24px; }
+  .hero h1 { font-size:clamp(28px,6vw,44px); line-height:1.2; margin:10px 0 var(--sp-3); }
+  .hero p { color:var(--ink-2); max-width:600px; margin:0 auto 22px; font-size:18px; }
+  .cast { display:flex; justify-content:center; gap:6px; flex-wrap:wrap; margin:6px 0 var(--sp-6); }
   .cast figure { margin:0; width:132px; text-align:center; }
   .cast img { width:132px; height:132px; object-fit:contain; }
-  .cast figcaption { font-size:13px; color:var(--ink2); }
-  .dl { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
-  .btn { display:inline-block; padding:13px 22px; border-radius:12px; background:var(--acc); color:var(--on); font-weight:700; text-decoration:none; min-width:200px; text-align:center; }
+  .cast figcaption { font-size:var(--fs-sm); color:var(--ink-2); }
+  .dl { display:flex; gap:var(--sp-3); justify-content:center; flex-wrap:wrap; }
+  .btn { display:inline-block; padding:13px 22px; border-radius:12px; background:var(--acc); color:var(--acc-ink); font-weight:700; text-decoration:none; min-width:200px; text-align:center; }
   .btn.alt { background:transparent; color:var(--acc); border:2px solid var(--acc); }
-  .more { margin:14px 0 0; font-size:14px; color:var(--ink2); text-align:center; }
+  .more { margin:14px 0 0; font-size:14px; color:var(--ink-2); text-align:center; }
   section { margin-top:34px; }
-  h2 { font-size:24px; margin:0 0 12px; }
+  h2 { font-size:var(--fs-disp-s); margin:0 0 var(--sp-3); }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; padding:0; margin:0; list-style:none; }
-  .grid li { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; }
-  .grid h3 { margin:0 0 4px; font-size:17px; }
-  .grid p { margin:0; color:var(--ink2); font-size:15px; }
+  .grid li { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:var(--sp-4) 18px; }
+  .grid h3 { margin:0 0 var(--sp-1); font-size:var(--fs-title-s); }
+  .grid p { margin:0; color:var(--ink-2); font-size:var(--fs-body); }
   #demo[hidden] { display:none; }
   #demo video { width:100%; border-radius:16px; background:#000; }
-  footer { padding-top:30px; padding-bottom:50px; color:var(--ink2); font-size:14px; text-align:center; }
+  footer { padding-top:30px; padding-bottom:50px; color:var(--ink-2); font-size:14px; text-align:center; }
   @media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto !important; } }
 </style>
 </head>
