@@ -112,6 +112,36 @@ void tone_wav_scaled(const BYTE *src, DWORD len, BYTE *dst, double gain)
     }
 }
 
+// As tone_wav_scaled, but the loop starts `elapsed_ms` into the part (modulo its length): a louder step carries on where the sound was.
+void tone_wav_scaled_from(const BYTE *src, DWORD len, BYTE *dst, double gain, DWORD elapsed_ms)
+{
+    DWORD rate, align, data, off, i, n;
+    if (len < 46) return;
+    rate = (DWORD)(src[24] | src[25] << 8 | src[26] << 16 | (DWORD)src[27] << 24);
+    align = (DWORD)(src[32] | src[33] << 8);
+    data = len - 44;
+    if (align < 2 || align > 8 || rate == 0 || data < align) { tone_wav_scaled(src, len, dst, gain); return; }
+    data -= data % align;
+    off = (DWORD)(((unsigned long long)elapsed_ms * rate % (data / align)) * align);   // the frames played so far, mod the part
+    memcpy(dst, src, 44);
+    n = 0;
+    for (i = 44 + off; i + 1 < 44 + data && n < data; i += 2, n += 2) {
+        int v = (int)((short)(src[i] | src[i + 1] << 8) * gain);
+        if (v > 32767) v = 32767;
+        if (v < -32768) v = -32768;
+        dst[44 + n] = (BYTE)v;
+        dst[44 + n + 1] = (BYTE)(v >> 8);
+    }
+    for (i = 44; n < data; i += 2, n += 2) {
+        int v = (int)((short)(src[i] | src[i + 1] << 8) * gain);
+        if (v > 32767) v = 32767;
+        if (v < -32768) v = -32768;
+        dst[44 + n] = (BYTE)v;
+        dst[44 + n + 1] = (BYTE)(v >> 8);
+    }
+    for (i = 44 + data; i < len; ++i) dst[i] = src[i];
+}
+
 // ---------------------------------------------------------------------------
 // Media Foundation Source Reader, by hand
 
@@ -192,18 +222,22 @@ static const GUID T_NULL = {0, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0}};
 
 static BOOL mf_ready(void)
 {
-    static int state;   // 0 = not tried, 1 = loaded, -1 = missing
+    static volatile LONG state;   // 0 = not tried, 2 = loading, 1 = loaded, -1 = missing
     HMODULE plat, rw;
-    if (state) return state > 0;
-    state = -1;
+    for (;;) {
+        LONG st = state;
+        if (st == 1 || st == -1) return st > 0;
+        if (st == 0 && InterlockedCompareExchange(&state, 2, 0) == 0) break;
+        Sleep(1);   // another thread is loading
+    }
     plat = LoadLibraryW(L"mfplat.dll");
     rw = LoadLibraryW(L"mfreadwrite.dll");
-    if (!plat || !rw) return FALSE;
+    if (!plat || !rw) { InterlockedExchange(&state, -1); return FALSE; }
     t_startup = (ToneStartupFn)(void *)GetProcAddress(plat, "MFStartup");
     t_type = (ToneCreateTypeFn)(void *)GetProcAddress(plat, "MFCreateMediaType");
     t_reader = (ToneCreateReaderFn)(void *)GetProcAddress(rw, "MFCreateSourceReaderFromURL");
-    if (!t_startup || !t_type || !t_reader || FAILED(t_startup(T_VERSION, 0))) return FALSE;
-    state = 1;
+    if (!t_startup || !t_type || !t_reader || FAILED(t_startup(T_VERSION, 0))) { InterlockedExchange(&state, -1); return FALSE; }
+    InterlockedExchange(&state, 1);
     return TRUE;
 }
 
@@ -403,7 +437,12 @@ static BOOL g_ring_busy;                // an alarm rings: the preview neither s
 
 static void prev_lock(void)
 {
-    if (InterlockedCompareExchange(&g_prev_cs_ready, 1, 0) == 0) InitializeCriticalSection(&g_prev_cs);
+    if (g_prev_cs_ready != 1) {
+        if (InterlockedCompareExchange(&g_prev_cs_ready, 2, 0) == 0) {
+            InitializeCriticalSection(&g_prev_cs);
+            InterlockedExchange(&g_prev_cs_ready, 1);
+        } else while (g_prev_cs_ready != 1) Sleep(1);
+    }
     EnterCriticalSection(&g_prev_cs);
 }
 

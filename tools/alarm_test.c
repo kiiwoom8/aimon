@@ -782,6 +782,10 @@ int main(void)
             if (d) {
                 tone_wav_scaled(pcm, len, d, 0.5);
                 CHECK(memcmp(d, pcm, 44) == 0 && (short)(d[44 + 2 * 49] | d[45 + 2 * 49] << 8) == (short)(((short)(pcm[44 + 2 * 49] | pcm[45 + 2 * 49] << 8)) / 2));
+                // from 100 ms in: 8 kHz mono, so the first sample is the one 800 frames in, the last the one before it
+                tone_wav_scaled_from(pcm, len, d, 1.0, 100);
+                CHECK((short)(d[44] | d[45] << 8) == (short)(pcm[44 + 2 * 800] | pcm[45 + 2 * 800] << 8)
+                      && (short)(d[len - 2] | d[len - 1] << 8) == (short)(pcm[44 + 2 * 799] | pcm[45 + 2 * 799] << 8));
                 free(d);
             }
         }

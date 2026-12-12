@@ -938,7 +938,7 @@ static BOOL sound_play_tone(double gain)
         }
         if (g_twav && g_twav_cap >= z->len) {
             sound_stop();   // the buffer is the one playing
-            tone_wav_scaled(z->wav, z->len, g_twav, gain);
+            tone_wav_scaled_from(z->wav, z->len, g_twav, gain, GetTickCount() - g_ring.since);   // carries on where the last step was
             ok = PlaySoundW((LPCWSTR)g_twav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT) != FALSE;
             if (!ok) snprintf(why, sizeof(why), "the sound could not be played");
         }
