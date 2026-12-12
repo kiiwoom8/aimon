@@ -2420,8 +2420,8 @@ public class TailmonService extends Service {
 
         @Override public void setSize(int step) { TailmonService.setSize(TailmonService.this, step); }
 
-        @Override public void used(int slot) {   // a use: the count of the slots document's meta goes up, on every device
-            if (slot > ShortcutsActivity.SLOTS) { Links.used(TailmonService.this, Links.rowId(slot)); return; }   // an extra row (Links)
+        @Override public void used(int slot, String link) {   // a use: the count of the slots document's meta goes up, on every device
+            if (!link.isEmpty()) { Links.used(TailmonService.this, link); return; }   // a row of the account's list (by its id: the rows may have been redrawn)
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 String key = Integer.toString(slot);
                 if (slots.optString(key, "").isEmpty()) return;
@@ -2430,8 +2430,8 @@ public class TailmonService extends Service {
             });
         }
 
-        @Override public void pin(int slot, boolean on) {
-            if (slot > ShortcutsActivity.SLOTS) { Links.pin(TailmonService.this, Links.rowId(slot), on); return; }
+        @Override public void pin(int slot, String link, boolean on) {
+            if (!link.isEmpty()) { Links.pin(TailmonService.this, link, on); return; }
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 String key = Integer.toString(slot);
                 if (slots.optString(key, "").isEmpty()) return;
@@ -2441,8 +2441,8 @@ public class TailmonService extends Service {
             });
         }
 
-        @Override public void remove(int slot) {
-            if (slot > ShortcutsActivity.SLOTS) { Links.trash(TailmonService.this, Links.rowId(slot), null); return; }   // to the trash, 30 days
+        @Override public void remove(int slot, String link) {
+            if (!link.isEmpty()) { Links.trash(TailmonService.this, link, null); return; }   // to the trash, 30 days
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 slots.remove(Integer.toString(slot));
                 meta.remove(Integer.toString(slot));
@@ -2461,8 +2461,8 @@ public class TailmonService extends Service {
 
         @Override public void move(int slot, String raw, int target, String targetRaw, boolean after) {   // a row dragged in the bubble
             if (slot > ShortcutsActivity.SLOTS || target > ShortcutsActivity.SLOTS) {   // the account's list: one move on the server (Links.move)
-                if (slot > ShortcutsActivity.SLOTS && target > ShortcutsActivity.SLOTS)
-                    Links.move(TailmonService.this, Links.rowId(slot), Links.rowId(target), after, null);
+                if (slot > ShortcutsActivity.SLOTS && target > ShortcutsActivity.SLOTS)   // raw and targetRaw are the link ids
+                    Links.move(TailmonService.this, raw, targetRaw, after, null);
                 return;
             }
             Account.editSlots(TailmonService.this, (slots, meta) -> ShortcutsActivity.move(slots, meta, slot, raw, target, targetRaw, after));
@@ -2482,8 +2482,8 @@ public class TailmonService extends Service {
 
         @Override public boolean recording() { return ScreenRecorder.recording(); }
 
-        @Override public void open(int slot, Uri url) {
-            Links.Item it = slot > ShortcutsActivity.SLOTS ? Links.find(TailmonService.this, Links.rowId(slot)) : null;
+        @Override public void open(int slot, String link, Uri url) {
+            Links.Item it = link.isEmpty() ? null : Links.find(TailmonService.this, link);
             if (it != null) Links.open(TailmonService.this, it); else ShortcutsActivity.open(TailmonService.this, slot, url);
         }
 

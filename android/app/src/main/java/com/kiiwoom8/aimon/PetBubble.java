@@ -97,10 +97,10 @@ final class PetBubble {
         void action(int kind);
         void togglePlay();              // 놀이 chip
         void setSize(int step);         // 크기: she grows or shrinks, the bubble closes
-        void open(int slot, Uri url);   // ShortcutsActivity.open: the owning app, else this slot's own tab
-        void used(int slot);            // a row opened: its use count goes up (the `slots` document's meta)
-        void pin(int slot, boolean on);
-        void remove(int slot);
+        void open(int slot, String link, Uri url);   // the row's shortcut (`link` its id, "" for a slot): the owning app, else its own tab
+        void used(int slot, String link);   // a row opened: its use count goes up (the link, else the `slots` document's meta)
+        void pin(int slot, String link, boolean on);
+        void remove(int slot, String link);
         void restore(int slot, String raw, boolean pin, int uses);   // 실행 취소
         /** a row dragged to a new place: the shortcut in `slot` (text `raw`) goes just before the one in `target` (after it
          *  with `after`), on every device (ShortcutsActivity.move; the PC's secretary.c move_slot) */
@@ -905,7 +905,7 @@ final class PetBubble {
             row.setPadding(px(4), px(4), px(4), px(4));
             addMenuButton(row, Tx.t("B_ROW_EDIT"), t.ink, () -> { dismiss(true); host.edit(s.slot); });
             addMenuButton(row, s.pin ? Tx.t("B_UNPIN") : Tx.t("B_PIN"), t.ink, () -> {
-                host.pin(s.slot, !s.pin);
+                host.pin(s.slot, s.link == null ? "" : s.link, !s.pin);
                 menuSlot = 0;
                 renderRows();
             });
@@ -913,7 +913,7 @@ final class PetBubble {
                 undone = s;
                 undonePos = index;
                 menuSlot = 0;
-                host.remove(s.slot);
+                host.remove(s.slot, s.link == null ? "" : s.link);
                 renderRows();
                 if (undoExpiry != null) card.removeCallbacks(undoExpiry);
                 undoExpiry = () -> { undone = null; renderRows(); };
@@ -985,7 +985,7 @@ final class PetBubble {
         final int at = rowViews.size();
         rowViews.add(row);
         rowSlots.add(s);
-        tappable(row, () -> { host.used(s.slot); host.open(s.slot, url); });
+        tappable(row, () -> { String lk = s.link == null ? "" : s.link; host.used(s.slot, lk); host.open(s.slot, lk, url); });
         row.setOnTouchListener((view, e) -> carryTouch(view, e) || sink(view, e));
         row.setOnLongClickListener(v -> {   // the PC's right-click or half-second hold: lifted, then a move carries it
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);

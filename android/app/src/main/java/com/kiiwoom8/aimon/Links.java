@@ -87,7 +87,6 @@ final class Links {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static State state;
     private static String stateDevice = "";
-    private static volatile List<String> rowIds = Collections.emptyList();   // the rows the bubble drew last: its slot SLOTS + 1 is [0]
 
     private Links() {}
 
@@ -290,13 +289,10 @@ final class Links {
         }
     }
 
-    /** the rows of the bubble: the canonical list, at most ROW_MAX of them; the bubble's slot SLOTS + 1 + i is rowIds[i] */
+    /** the rows of the bubble: the canonical list, at most ROW_MAX of them */
     static List<Item> rows(Context c) {
         List<Item> out = canonical(state(c));
         if (out.size() > ROW_MAX) out = new ArrayList<>(out.subList(0, ROW_MAX));
-        ArrayList<String> ids = new ArrayList<>();
-        for (Item it : out) ids.add(it.id);
-        rowIds = ids;
         return out;
     }
 
@@ -304,13 +300,6 @@ final class Links {
     static boolean loaded(Context c) {
         State s = state(c);
         return s.seq > 0 || !s.items.isEmpty();
-    }
-
-    /** the link id of a row of the bubble (slot SLOTS + 1 + i), "" when it is gone */
-    static String rowId(int slot) {
-        List<String> ids = rowIds;
-        int i = slot - ShortcutsActivity.SLOTS - 1;
-        return i >= 0 && i < ids.size() ? ids.get(i) : "";
     }
 
     static Item find(Context c, String id) {

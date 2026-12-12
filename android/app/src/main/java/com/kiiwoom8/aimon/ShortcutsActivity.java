@@ -21,7 +21,7 @@ public final class ShortcutsActivity extends Activity {
     static final int SLOTS = 30, LABEL_MAX = 79, TARGET_MAX = 2047;
 
     /** one row of the bubble: a filled slot (1-30) whose target the phone can open, or (the account's list is there) any
-     *  shortcut of Links in the canonical order, its `slot` then SLOTS + 1 + its place (Links.rowId), `raw` and `link` its id */
+     *  shortcut of Links in the canonical order, its `slot` then SLOTS + 1 + its place (a key only: the callbacks name the row by `link`), `raw` and `link` its id */
     static final class Slot {
         final int slot;
         final String label;
