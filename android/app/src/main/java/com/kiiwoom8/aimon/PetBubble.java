@@ -143,23 +143,8 @@ final class PetBubble {
             this.ripple = ripple; this.shadow = shadow;
         }
         final int surface, surface2, ink, ink2, ink3, line, acc, accInk, accSoft, bad, ripple, shadow;
-        /* UI 2 tokens (docs/DESIGN.md): today they hold today's colours, so nothing reads a new look yet */
+        /* UI 2 tokens (docs/DESIGN.md) */
         final int bg, surface3, lineStrong, ok, warn, gold;
-        Theme(int surface, int surface2, int ink, int ink2, int ink3, int line, int acc, int accInk, int accSoft, int bad,
-              int ripple, int shadow) {
-            this.surface = surface; this.surface2 = surface2; this.ink = ink; this.ink2 = ink2; this.ink3 = ink3;
-            this.line = line; this.acc = acc; this.accInk = accInk; this.accSoft = accSoft; this.bad = bad;
-            this.ripple = ripple; this.shadow = shadow;
-            boolean dark = (ink >>> 24 == 0xff) && ((ink >> 16 & 0xff) + (ink >> 8 & 0xff) + (ink & 0xff)) > 3 * 128;
-            this.bg = surface2; this.surface3 = dark ? lighter(surface2) : 0xffffffff;   // light: white, raised by its shadow; dark: one step above surface2
-             this.lineStrong = (ink & 0xffffff) | 0x33000000;
-            this.ok = dark ? 0xff5fdc86 : 0xff15803d; this.warn = dark ? 0xfffb923c : 0xffc2610c; this.gold = dark ? 0xffe5b13a : 0xffb7791f;
-        }
-    }
-    /** one step lighter (6 % toward white), for the dark themes' surface3 */
-    private static int lighter(int c) {
-        int r = c >> 16 & 0xff, g = c >> 8 & 0xff, b = c & 0xff;
-        return 0xff000000 | (r + (255 - r) * 6 / 100) << 16 | (g + (255 - g) * 6 / 100) << 8 | (b + (255 - b) * 6 / 100);
     }
 
     /* the accent presets (web.html ACCENTS, secretary.c accent_light / accent_dark): teal, blue, violet, pink, orange, green */
@@ -169,10 +154,10 @@ final class PetBubble {
     /* 말풍선 테마 (Aware.THEME_IDS 1-4: night sky, cherry blossom, mint, mono; secretary.c bubble_themes, web.html THEME_ACC): a
        palette replaces the light / dark pair and the accent. Colours only. */
     private static final Theme[] THEMES = {
-        new Theme(0xff141a33, 0xff1c2444, 0xffe8ecff, 0xffaab3dd, 0xff7580ad, 0x1affffff, 0xff9db4ff, 0xff0d1230, 0x2b9db4ff, 0xffff9d7a, 0x409db4ff, 0x99000000),
-        new Theme(0xfffff5f8, 0xffffe8ef, 0xff3d2230, 0xff7d5266, 0xffa98494, 0x1a7a3350, 0xffd6457f, 0xffffffff, 0x1fd6457f, 0xffc2410c, 0x33d6457f, 0x38101216),
-        new Theme(0xfff3fcf9, 0xffe1f6ef, 0xff0f2a26, 0xff436a62, 0xff7a9a93, 0x17103a33, 0xff0f9d8a, 0xffffffff, 0x1f0f9d8a, 0xffc2410c, 0x330f9d8a, 0x38101216),
-        new Theme(0xffffffff, 0xfff0f0f0, 0xff111111, 0xff555555, 0xff8a8a8a, 0x1a000000, 0xff3c3c3c, 0xffffffff, 0x1f3c3c3c, 0xff4a4a4a, 0x333c3c3c, 0x38101216)};
+        new Theme(0xff0e141b, 0xff151f29, 0xff1c2935, 0xff253440, 0xffe7eff5, 0xffb5c6d2, 0xff8fa5b6, 0xff293744, 0xff435666, 0xff9db4ff, 0xff15203b, 0xff28344e, 0xff8bcb98, 0xffe8bb78, 0xffee9696, 0xffd9b86c, 0x409db4ff, 0x99000000),
+        new Theme(0xfffaf6f3, 0xfffffcfa, 0xfff3ebe6, 0xffffffff, 0xff322923, 0xff66534a, 0xff806a60, 0xffe8ddd7, 0xffcbb8ad, 0xffd6457f, 0xff12060c, 0xfff9e5ed, 0xff367343, 0xff94601b, 0xffb54141, 0xff8c691f, 0x33d6457f, 0x38101216),
+        new Theme(0xffeef7f3, 0xfff9fdfb, 0xffe3f1ea, 0xffffffff, 0xff182d26, 0xff405b50, 0xff607a6d, 0xffd4e5dc, 0xffabc8b9, 0xff0f9d8a, 0xff102520, 0xffd7f2e9, 0xff367343, 0xff94601b, 0xffb54141, 0xff8c691f, 0x330f9d8a, 0x38101216),
+        new Theme(0xfff5f5f5, 0xffffffff, 0xffeeeeee, 0xffffffff, 0xff242424, 0xff505050, 0xff6d6d6d, 0xffe0e0e0, 0xffbfbfbf, 0xff3c3c3c, 0xffffffff, 0xffe8e8e8, 0xff367343, 0xff94601b, 0xffb54141, 0xff8c691f, 0x333c3c3c, 0x38101216)};
 
     private static Theme theme(boolean night, int accent, int bought) {
         if (bought > 0 && bought <= THEMES.length) return THEMES[bought - 1];
