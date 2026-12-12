@@ -1144,6 +1144,7 @@ int main(void)
     g_hinst = GetModuleHandleW(NULL);
     g_cfg.secretary_lang = _wcsicmp(lang, L"en") == 0 ? 2 : _wcsicmp(lang, L"ja") == 0 ? 3 : 1;
     GdiplusStartup(&gdiplus, &input, NULL);
+    if (!GetEnvironmentVariableW(L"AIMON_PREVIEW_NOART", NULL, 0)) aimon_empty_use_placeholders();   // a block where the art goes
     InitializeCriticalSection(&g_cs);
     InitializeCriticalSection(&g_file_cs);   // notes_save writes tools/notes_preview.notes (deleted at the end)
     g_inited = TRUE;

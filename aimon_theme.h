@@ -147,6 +147,13 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_FS_NUM_M 40   // the alarm ring's time
 #define AT_FS_NUM_S 26 // a time in the clock's list rows
 
+/* ---- the empty state (DESIGN.md "Empty state"; px at 96 dpi) ---- */
+#define AT_EMPTY_ART_H 160 // the art's height (4:3)
+#define AT_EMPTY_W 320     // the widest the block gets
+#define AT_EMPTY_GAP 16    // art to title
+#define AT_EMPTY_LINE_GAP 4 // title to line
+#define AT_EMPTY_MARGIN 24 // the block keeps this much above and below, else the art is dropped and the text stays
+
 /* ---- motion (ms) ---- */
 #define AT_MS_HOVER 120            // a highlight fades in over this (motion: fast 120, base 200, slow 320)
 #define AT_MS_BUBBLE_OPEN 200      // the bubble pops out of its tail

@@ -27,6 +27,7 @@
 #include <ole2.h>
 #include <gdiplus.h>
 #include "aimon_draw.h"
+#include "aimon_empty.h"
 #include "aimon_google_icons.h"
 #include <shellapi.h>
 #include <math.h>
@@ -3878,8 +3879,16 @@ static void when_text(const Row *r, WCHAR *out, size_t cch, unsigned int *col, B
     } else *col = P.acc;
 }
 
-static void draw_message(GpGraphics *g, GpSolidFill *br, const WCHAR *head, const WCHAR *hint)
+// `which` >= 0: an empty state (aimon_empty.c: the art when there is room, the title and the line centred in the list);
+// -1: a plain status message at the top of the list (the archive's).
+static void draw_message(GpGraphics *g, GpSolidFill *br, const WCHAR *head, const WCHAR *hint, int which)
 {
+    if (which >= 0) {
+        RECT area = R(0, L.list_t, L.W, L.list_b);
+        AeStyle st = {f_title, f_count, P.ink, P.ink2, S(100) / 100.0};
+        aimon_draw_empty(g, br, which, &area, &st, head, hint);
+        return;
+    }
     RECT a = R(S(28), L.list_t + S(26), L.W - S(28), L.list_t + S(26));
     int hh = text_h(f_msg, head, L.W - S(56), 3);
     a.bottom = a.top + hh;
@@ -4101,13 +4110,13 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
     }
     if (g_arc_view && g_nrow == 0) {
         int st = notes_arc_state();
-        if (st == NT_ARC_FAILED) draw_message(g, br, TX(T_NT_ARC_FAIL), NULL);
-        else if (st == NT_ARC_LOADED) draw_message(g, br, TX(T_NT_ARC_EMPTY), TX(T_NT_ARC_EMPTY_HINT));
-        else draw_message(g, br, TX(T_NT_ARC_LOADING), NULL);
+        if (st == NT_ARC_FAILED) draw_message(g, br, TX(T_NT_ARC_FAIL), NULL, -1);
+        else if (st == NT_ARC_LOADED) draw_message(g, br, TX(T_NT_ARC_EMPTY), TX(T_NT_ARC_EMPTY_HINT), -1);
+        else draw_message(g, br, TX(T_NT_ARC_LOADING), NULL, -1);
     } else if (list_loading()) draw_skeleton(g, br);
-    else if (list_failed() && g_nrow == 0) draw_message(g, br, TX(T_NT_LOAD_FAIL), NULL);
-    else if (g_nrow == 0 && cal_on()) draw_message(g, br, TX(T_NT_CAL_EMPTY), g_cal_day > today_local() ? TX(T_NT_CAL_EMPTY_HINT) : NULL);
-    else if (g_nrow == 0) draw_message(g, br, TX(g_tab ? T_NT_MEMO_EMPTY : T_NT_EMPTY), TX(g_tab ? T_NT_MEMO_EMPTY_HINT : T_NT_EMPTY_HINT));
+    else if (list_failed() && g_nrow == 0) draw_message(g, br, TX(T_NT_LOAD_FAIL), NULL, AE_OFFLINE);
+    else if (g_nrow == 0 && cal_on()) draw_message(g, br, TX(T_NT_CAL_EMPTY), g_cal_day > today_local() ? TX(T_NT_CAL_EMPTY_HINT) : NULL, AE_CALENDAR);
+    else if (g_nrow == 0) draw_message(g, br, TX(g_tab ? T_NT_MEMO_EMPTY : T_NT_EMPTY), TX(g_tab ? T_NT_MEMO_EMPTY_HINT : T_NT_EMPTY_HINT), AE_NOTES);
     for (pass = 0; pass < 2; ++pass)   // the rows in their places, then the ones sliding (over them)
         for (i = 0; i < g_nrow; ++i) {
             RECT rr;

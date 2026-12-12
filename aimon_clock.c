@@ -20,6 +20,7 @@
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
 #include "aimon_draw.h"
+#include "aimon_empty.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,7 +104,7 @@ static HFONT g_hfont;
 static HBRUSH g_br_field;
 static int g_lh;
 static GpFontFamily *gf_family;
-static GpFont *f_big, *f_time, *f_row_b, *f_row, *f_small, *f_small_b, *f_chip;
+static GpFont *f_big, *f_time, *f_row_b, *f_row, *f_small, *f_small_b, *f_chip, *f_title_s;
 static GpStringFormat *sf_line, *sf_center, *sf_right, *sf_wrapc;   // sf_wrapc: centred and wrapping, for a sentence in a box
 static HDC g_bdc;
 static HBITMAP g_bbmp, g_bold;
@@ -916,7 +917,7 @@ BOOL clock_shown(void) { return g_win != NULL; }
 
 static void fonts_free(void)
 {
-    GpFont **all[] = {&f_big, &f_time, &f_row_b, &f_row, &f_small, &f_small_b, &f_chip};
+    GpFont **all[] = {&f_big, &f_time, &f_row_b, &f_row, &f_small, &f_small_b, &f_chip, &f_title_s};
     size_t i;
     for (i = 0; i < sizeof(all) / sizeof(all[0]); ++i) if (*all[i]) { GdipDeleteFont(*all[i]); *all[i] = NULL; }
     if (sf_line) GdipDeleteStringFormat(sf_line);
@@ -951,6 +952,7 @@ static BOOL fonts_ensure(void)
     f_small = mkfont(AT_FS_SM, FontStyleRegular);
     f_small_b = mkfont(AT_FS_SM, FontStyleBold);
     f_chip = mkfont(AT_FS_SM, FontStyleRegular);
+    f_title_s = mkfont(AT_FS_TITLE_S, FontStyleBold);
     if (GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_line) != Ok || GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_center) != Ok) {
         fonts_free();
         return FALSE;
@@ -2168,8 +2170,12 @@ static void draw_empty(GpGraphics *g, GpSolidFill *br)
     }
     if (L.nvis || (g_new_on && g_tab == TAB_ALARM)) return;
     if (!loaded) draw_note(g, br, TX(T_CL_LOADING), NULL);
-    else if (g_tab == TAB_TIMER) draw_note(g, br, TX(T_CL_TIMER_EMPTY), TX(T_CL_TIMER_EMPTY2));
-    else draw_note(g, br, TX(T_CL_EMPTY), NULL);
+    else {   // the empty state (aimon_empty.c): the art when the list has room, else the words
+        RECT area = R(0, L.list_t, L.W, L.list_b);
+        AeStyle st = {f_title_s, f_small, P.ink, P.ink2, S(100) / 100.0};
+        if (g_tab == TAB_TIMER) aimon_draw_empty(g, br, AE_ALARMS, &area, &st, TX(T_CL_TIMER_EMPTY), TX(T_CL_TIMER_EMPTY2));
+        else aimon_draw_empty(g, br, AE_ALARMS, &area, &st, TX(T_CL_EMPTY), NULL);
+    }
 }
 
 static void paint(HDC dc)

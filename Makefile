@@ -3,7 +3,7 @@ WINDRES ?= windres
 # EXTRA_CFLAGS=-DAIMON_STORE builds the Microsoft Store flavour: no self-update (update.c; docs/LAUNCH.md)
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
-SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c aimon_calrem.c
+SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c aimon_calrem.c aimon_empty.c
 SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_tone.c aimon_clock.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c snip.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
@@ -18,7 +18,7 @@ all: $(TARGET)
 $(TARGET): $(OBJS) $(RESOBJ)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(RESOBJ) $(LDFLAGS)
 
-%.o: %.c common.h aimon_text.h aimon_theme.h
+%.o: %.c common.h aimon_text.h aimon_theme.h aimon_empty.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 hint.o: labelbox.h
