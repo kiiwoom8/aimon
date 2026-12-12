@@ -6,7 +6,7 @@
    values; web.html :root and PetBubble.Theme mirror the same token names.
 
    Step 2a (2026-12-13): the radius ladder (xs 6, sm 10, md 14, lg 20, xl 28), the type steps (12 13 15 17 20 24 30), the 36x22 switch,
-   the 36 px button and the 120 / 200 ms motion are applied (docs/DESIGN.md); colours stay today's until step 2b.
+   the 36 px button and the 120 / 200 ms motion are applied (docs/DESIGN.md); the base light / dark roles and the six accents are the "Quiet Teal" values (step 2b; the four bought themes still today's).
 
    Step 1 (2026-12-12): every value below is the value the code had before it moved here, so no pixel changed (before / after
    preview PNGs of bubble, notice, notes and clock are byte-identical). Step 2 changes the values in this file (and the
@@ -23,12 +23,14 @@ typedef struct {
     BOOL hc;                 // Windows' High Contrast is on: the system colours, outlines instead of tints
 } BubbleTheme;
 // web.html's colours, and its prefers-color-scheme: dark block
+// Aimon UI 2 "Quiet Teal" (docs/DESIGN.md Values, assets/ui/tokens.json). `press` has no role of its own: light takes `line`,
+// dark `surface3`. `line` is the role's colour as an alpha of `ink`, so it also reads on a coloured note card.
 static const BubbleTheme bubble_light = {
-    0xffffffff, 0xffeef0f3, 0xffe2e5ea, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216,
-    0xff0b8f80, 0xff0a7d71, 0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x1cc2410c, 5, FALSE};
+    0xffffffff, 0xffedf2f2, 0xffdee5e5, 0xff17282b, 0xff46595c, 0xff64777a, 0x2417282b,
+    0xff16766f, 0xff13655f, 0xffffffff, 0x1f16766f, 0xffb54141, 0x1cb54141, 5, FALSE};
 static const BubbleTheme bubble_dark = {
-    0xff15171c, 0xff1d2027, 0xff292d36, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
-    0xff3fd3c0, 0xff68ddcd, 0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, 13, FALSE};
+    0xff172326, 0xff1d2c2f, 0xff26383b, 0xffe8f1f1, 0xffb7c9cb, 0xff91a5a8, 0x17e8f1f1,
+    0xff75c8be, 0xff88d0c7, 0xff102527, 0x2475c8be, 0xffee9696, 0x26ee9696, 13, FALSE};
 // 말풍선 테마 (colours only; the web page's THEME_ACC and PetBubble.java THEMES hold the same palettes): night sky, cherry
 // blossom, mint and mono replace the light / dark pair and the accent while one is chosen (g_cfg.secretary_theme 1-4)
 static const BubbleTheme bubble_themes[BUBBLE_THEMES - 1] = {
@@ -41,21 +43,21 @@ static const BubbleTheme bubble_themes[BUBBLE_THEMES - 1] = {
     {0xffffffff, 0xfff0f0f0, 0xffe0e0e0, 0xff111111, 0xff555555, 0xff8a8a8a, 0x1a000000,
      0xff3c3c3c, 0xff222222, 0xffffffff, 0x1f3c3c3c, 0xff4a4a4a, 0x1c4a4a4a, 5, FALSE}};
 // The accent presets (web.html ACCENTS): teal (the default), blue, violet, pink, orange, green; light and dark.
-static const ARGB accent_light[6] = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
-static const ARGB accent_dark[6] = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
+static const ARGB accent_light[6] = {0xff16766f, 0xff285fae, 0xff6945a5, 0xffa33f70, 0xffa34e19, 0xff38733f};
+static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2c4, 0xfff1b17d, 0xff9acb95};
 // on an accent: the ink of a custom accent (build_theme), and how far the hover mixes toward white / black
-#define AT_ACC_INK_DARK 0xff06100f
+#define AT_ACC_INK_DARK 0xff102527
 #define AT_ACC_INK_LIGHT 0xffffffff
 #define AT_ACC_HOVER_MIX 0.14
-#define AT_ACC_SOFT_A_DARK 0x2b
+#define AT_ACC_SOFT_A_DARK 0x24
 #define AT_ACC_SOFT_A_LIGHT 0x1f
 #endif
 
 /* ---- colour: status and fixed colours the panels use outside the palette ---- */
-#define AT_OK_LIGHT 0xff188038u         // a calendar "done" dot (Google's green 700 / 300)
-#define AT_OK_DARK 0xff81c995u
-#define AT_WARN_LIGHT 0xffb06000u       // a calendar "pending" dot
-#define AT_WARN_DARK 0xfffdd663u
+#define AT_OK_LIGHT 0xff367343u         // a calendar "done" dot (the `ok` role)
+#define AT_OK_DARK 0xff8bcb98u
+#define AT_WARN_LIGHT 0xff94601bu       // a calendar "pending" dot (the `warn` role)
+#define AT_WARN_DARK 0xffe8bb78u
 #define AT_WHITE 0xffffffffu
 #define AT_BLACK 0xff000000u
 #define AT_SHADOW_PANEL 0.05            // a panel card's drop shadow: black at this alpha, drawn in rings

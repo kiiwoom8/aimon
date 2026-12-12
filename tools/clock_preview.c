@@ -33,15 +33,15 @@ static int g_warn, g_checks;
 
 static void pal_light(SecretaryPalette *p)
 {
-    SecretaryPalette v = {0xffffffff, 0xffeef0f3, 0xffe2e5ea, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216, 0xff0b8f80, 0xff0a7d71,
-                          0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x1cc2410c, FALSE, FALSE};
+    SecretaryPalette v = {0xffffffff, 0xffedf2f2, 0xffdee5e5, 0xff17282b, 0xff46595c, 0xff64777a, 0x2417282b, 0xff16766f, 0xff13655f,
+                          0xffffffff, 0x1f16766f, 0xffb54141, 0x1cb54141, FALSE, FALSE};
     *p = v;
 }
 
 static void pal_dark(SecretaryPalette *p)
 {
-    SecretaryPalette v = {0xff15171c, 0xff1d2027, 0xff292d36, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff, 0xff3fd3c0, 0xff68ddcd,
-                          0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, TRUE, FALSE};
+    SecretaryPalette v = {0xff172326, 0xff1d2c2f, 0xff26383b, 0xffe8f1f1, 0xffb7c9cb, 0xff91a5a8, 0x17e8f1f1, 0xff75c8be, 0xff88d0c7,
+                          0xff102527, 0x2475c8be, 0xffee9696, 0x26ee9696, TRUE, FALSE};
     *p = v;
 }
 
