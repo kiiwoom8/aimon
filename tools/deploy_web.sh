@@ -13,7 +13,7 @@
 #   AIMON_VM_KEY  ssh key (default: the first of ~/.ssh/me_usage_oci, ~/.ssh/me_usage_oci_book)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PY=${PY:-python}
+. "$ROOT/tools/py.sh"
 VM=${AIMON_VM:-ubuntu@132.145.120.208}
 PAGE=https://aimon-132-145-120-208.sslip.io/
 KEY=${AIMON_VM_KEY:-}

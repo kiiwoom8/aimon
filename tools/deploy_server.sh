@@ -22,7 +22,7 @@ trap 'rm -f "$ROOT/server/secret.js" "$ROOT/server-login/secret.js"' EXIT
 # Admins (the owner): the SHA-256 hex of each lower-cased, trimmed, non-empty line of ~/.config/aimon/admins (optional).
 # server/Code.js's isAdmin_ compares them with hash_(email); only server/secret.js needs the list, and the addresses
 # themselves are never in git. No file (or an empty one) writes an empty list.
-PY=${PY:-python}
+. "$ROOT/tools/py.sh"
 ADMINS_FILE="$HOME/.config/aimon/admins"
 ADMIN_HASHES='[]'
 if [ ! -s "$ADMINS_FILE" ]; then
@@ -92,7 +92,7 @@ if [ "${AIMON_LOGIN_PUSH:-0}" = 1 ]; then   # the sign-in page only, on request 
   (cd "$ROOT/server-login" && $CLASP deploy --deploymentId "$LOGIN_DEPLOYMENT" --description "$DESC")
   rm -f "$ROOT/server-login/secret.js"
 fi
-PY=${PY:-python}
+. "$ROOT/tools/py.sh"
 # the VM: the server files and the API host (restarted only when they changed), then the page that calls them
 PY="$PY" bash "$ROOT/tools/deploy_web.sh"
 # the live test goes through the VM's address
