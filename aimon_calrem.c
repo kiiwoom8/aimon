@@ -7,9 +7,7 @@
 //   - once per event and start (`id@start`), kept in "<settings>.calrem" so a restart does not show it twice; a repeat of an event is a
 //     new start and a new card;
 //   - not before its time, and while the event has not begun (a minute of grace after it): a card for a past event is never shown;
-//   - not with [modules] note or note_cal off, not while she is away, not while another card or the bubble or the panel is up;
-//   - one card with the 일정 알림 (module calendar, tailmon_presence.c agenda_ui): the same start minute and the same title is one card, whichever
-//     comes first (calrem_card_seen / calrem_card_mark, UI thread).
+//   - not with [modules] note or note_cal off, not while she is away, not while another card or the bubble or the panel is up.
 #include "common.h"
 #include "aimon_text.h"
 #include <stdio.h>
@@ -23,7 +21,6 @@
 #define CR_RETRY_MS   30000
 #define CR_GRACE_MS   60000              // an event is still announced this long after it began
 #define CR_SEEN       64                 // keys kept in the file
-#define CR_CARDS      24                 // cards shown here or by the 일정 알림, for the one-card rule
 #define CR_TITLE      640                // 200 characters of UTF-8
 
 typedef struct { char id[16]; char day[11]; char t[8]; long long at, start; char title[CR_TITLE]; } CalFire;
@@ -39,9 +36,6 @@ static DWORD g_next;                     // worker only: when to ask again
 static char g_seen[CR_SEEN][40];         // UI thread: shown keys, oldest first (the file's lines)
 static int g_nseen;
 static BOOL g_loaded;
-typedef struct { long long minute; char title[96]; } Shown;
-static Shown g_cards[CR_CARDS];          // UI thread: (start minute, title) of cards shown, a ring
-static int g_ncards;
 static BOOL g_card_on;                   // our card is up
 static char g_card_day[11];              // its event's day, for 열기
 
@@ -93,29 +87,7 @@ static BOOL cr_has(const char *key)
     return FALSE;
 }
 
-// the one-card rule: the start's minute and the title (trimmed, ASCII case folded)
-static void cr_norm(const char *title, char *out, size_t cch)
-{
-    size_t n;
-    while (*title == ' ' || *title == '\t') ++title;
-    lstrcpynA(out, title, (int)cch);
-    out[cch - 1] = 0;
-    n = strlen(out);
-    while (n && (out[n - 1] == ' ' || out[n - 1] == '\t' || out[n - 1] == '\r' || out[n - 1] == '\n')) out[--n] = 0;
-}
-
-static BOOL cr_card_has(const char *title, long long start)
-{
-    char norm[96];
-    int i;
-    cr_norm(title, norm, sizeof(norm));
-    for (i = 0; i < CR_CARDS; ++i)
-        if (g_cards[i].minute == start / 60000 && g_cards[i].title[0] && _stricmp(g_cards[i].title, norm) == 0) return TRUE;
-    return FALSE;
-}
-
-// The first fire to show now: its time is here, the event has not been over for a minute, and neither this key nor a card of the same
-// minute and title was shown. -1: none.
+// The first fire to show now: its time is here, the event has not been over for a minute, and this key was not shown. -1: none.
 static int cr_pick(const CalFire *f, int n, long long now)
 {
     int i;
@@ -123,7 +95,7 @@ static int cr_pick(const CalFire *f, int n, long long now)
     for (i = 0; i < n; ++i) {
         cr_key(&f[i], key, sizeof(key));
         if (f[i].at > now || now > f[i].start + CR_GRACE_MS) continue;
-        if (cr_has(key) || cr_card_has(f[i].title, f[i].start)) continue;
+        if (cr_has(key)) continue;
         return i;
     }
     return -1;
@@ -195,23 +167,6 @@ static void cr_mark(const CalFire *f)
     if (g_nseen >= CR_SEEN) { memmove(g_seen[0], g_seen[1], sizeof(g_seen[0]) * (CR_SEEN - 1)); --g_nseen; }
     lstrcpynA(g_seen[g_nseen++], key, (int)sizeof(g_seen[0]));
     cr_save();
-}
-
-// ---------------------------------------------------------------------------
-// The 일정 알림 card and ours are one card
-
-BOOL calrem_card_seen(const char *title_utf8, long long start_ms)
-{
-    return cr_card_has(title_utf8 ? title_utf8 : "", start_ms);
-}
-
-void calrem_card_mark(const char *title_utf8, long long start_ms)
-{
-    Shown *s = &g_cards[g_ncards % CR_CARDS];
-    cr_norm(title_utf8 ? title_utf8 : "", s->title, sizeof(s->title));
-    s->minute = start_ms / 60000;
-    ++g_ncards;
-    if (g_ncards >= 2 * CR_CARDS) g_ncards -= CR_CARDS;
 }
 
 // ---------------------------------------------------------------------------
@@ -319,8 +274,7 @@ void calrem_on_timer(BOOL can_show)
     c.sub[63] = 0;
     lstrcpynW(c.button, TX(T_AW_DL_OPEN), 16);
     secretary_card_show(&c);
-    cr_mark(&pick);   // shown (or refused for another card: it is not asked again, the one-card rule covers the rest)
-    calrem_card_mark(pick.title, pick.start);
+    cr_mark(&pick);   // shown (or refused for another card: it is not asked again)
     lstrcpynA(g_card_day, pick.day, (int)sizeof(g_card_day));
     g_card_on = secretary_note_shown();
 }

@@ -2,14 +2,13 @@
 //
 //  One child window of the notes panel (class AimonCalPane) that covers the panel's body while the 달력 tab is on: a Sunday-first month
 //  grid (dots for the day's events), the selected day's list (timed to-dos of the 할 일 list among them), a one-line add (calParse,
-//  then calAdd), a row editor under the row, delete with 되돌리기 (and 이 날만 / 모두 for a repeat), and the sync row (Aimon only /
-//  Google Calendar). Drawn like the panel itself (GDI+ in the bubble's palette); no dialog, no field focused on its own.
+//  then calAdd), a row editor under the row and delete with 되돌리기 (and 이 날만 / 모두 for a repeat). Drawn like the panel itself (GDI+ in the bubble's palette); no dialog, no field focused on its own.
 //
 //  Threads: the UI thread owns every decision and the window; one worker (tailmon_call slot 6, which the quit aborts) does the calls.
 //  A change is drawn at once from an overlay (an added row, an edited row, a deleted row hidden) and sent in the background with ONE
 //  request id (a retry of the same call reuses it); the answer, and the list read after it, replace the overlay. A refusal or a lost
 //  connection takes the change back and puts the typed text back. Unlike the notes, nothing is queued offline: the calendar needs the
-//  connection (the server alone decides repeats, Google and the limits).
+//  connection (the server alone decides repeats and the limits).
 #include "common.h"
 #include "aimon_theme.h"
 #include "aimon_text.h"
@@ -38,7 +37,7 @@
 #define CAL_CLASS     L"AimonCalPane"
 #define WM_CAL_RES    (WM_APP + 1)            // the worker to the pane: an answer is waiting
 
-enum { K_LIST = 1, K_PARSE, K_ADD, K_SET, K_DEL, K_SYNC, K_STATE, K_CONNECT };
+enum { K_LIST = 1, K_PARSE, K_ADD, K_SET, K_DEL };
 enum { RS_OK = 1, RS_REFUSED, RS_NET };
 
 typedef struct { int kind; char fn[12]; char req[48]; char *args; int tag; } Call;
@@ -190,9 +189,7 @@ static void run_call(Call *c)
     why[0] = 0;
     for (attempt = 0; attempt < 2 && !v; ++attempt) {
         if (!aimon_signed_in()) { lstrcpynA(why, "no key", (int)sizeof(why)); break; }
-        if (c->kind == K_STATE) v = tailmon_agenda_call("/agenda/state", "", why, (int)sizeof(why));
-        else if (c->kind == K_CONNECT) v = tailmon_agenda_call("/agenda/connect", ",\"write\":true", why, (int)sizeof(why));
-        else v = tailmon_call(c->fn, c->args, CAL_SLOT, why, (int)sizeof(why));
+        v = tailmon_call(c->fn, c->args, CAL_SLOT, why, (int)sizeof(why));
         if (v || stopping_now() || refusal(why, r.words)) break;
         if (attempt == 0) WaitForSingleObject(g_ev, 1500);   // the same request id goes again (a retried one is never done twice)
         if (stopping_now()) break;
@@ -207,7 +204,7 @@ static void run_call(Call *c)
     free(c->args);
     c->args = NULL;
     post_res(&r);
-    if (c->kind != K_LIST && c->kind != K_PARSE && c->kind != K_STATE && c->kind != K_CONNECT) InterlockedExchange(&g_list_want, 1);   // read what the server holds now
+    if (c->kind != K_LIST && c->kind != K_PARSE) InterlockedExchange(&g_list_want, 1);   // read what the server holds now
 }
 
 static void do_list(void)
@@ -365,7 +362,7 @@ typedef struct {
     WCHAR *note;                          // malloc'd for a server item and an overlay's; a view copy only points at it
     long long dayn, endn, untiln, basen;  // days since 1970-01-01 (0: none); basen: the first day of a repeat
     int minute, mins, color, rem, rep;    // minute -1: all day; rep 0 none, 1 day, 2 week, 3 month, 4 year
-    BOOL ro, first, pending, todo, nn, gid;   // gid: the event is on Google too (the server's list says so); nn: the list left the note out; an edit sends the note only when it changed
+    BOOL ro, first, pending, todo, nn;   // nn: the list left the note out; an edit sends the note only when it changed
     int seq;
 } CItem;
 
@@ -411,19 +408,6 @@ static int g_range_cur;                   // the range id of the list the UI wan
 static int g_seqn;
 static WCHAR g_msg[200];                  // a refusal or "no connection" (in the bad colour) ...
 static WCHAR g_und[160];                  // ... or what the one-line add understood (muted)
-// sync
-static char g_gmode[8], g_gstate[10];
-static long long g_glast, g_gnow, g_gnow_tick;
-static int g_gpending;
-static int g_consent, g_consent_tries;    // 1: waiting for the browser's consent (polling /agenda/state)
-static DWORD g_kept_at;                   // 구글 일정은 그대로 두었어요: shown for a while after choosing Aimon only
-static char g_sync_req[48];
-static double g_sw;                       // the switch's thumb: 0 Aimon only .. 1 Google (it slides)
-static DWORD g_tap_at;                    // the last tap on the status line (sync now): taps within 10 s are ignored
-static WCHAR g_syncn[96];                 // 일정 n개를 구글 캘린더와 동기화해요: the status line for a while after switching on
-static DWORD g_syncn_at;
-static BOOL g_want_n;                     // switched on: the first sync that is in names the count
-static BOOL g_anim;                       // timer 4 (the thumb, the pulse) is running
 
 static long long day_from_civil(int y, int m, int d) { return nc_days_from_civil(y, m, d); }
 
@@ -537,7 +521,6 @@ static BOOL item_read(const char *p, CItem *it, const char *notes)
     it->rem = (int)tailmon_jnum(tailmon_jfind(p, "rem"));
     it->ro = jtrue(p, "ro");
     it->first = jtrue(p, "first");
-    it->gid = tailmon_jnum(tailmon_jfind(p, "gid")) != 0;
     it->nn = jtrue(p, "nn");   // the answer left this note out (it was over the list's size): empty here, not "no note"
     note = (WCHAR *)calloc(CAL_NOTE + 8, sizeof(WCHAR));
     if (note) {   // the answer carries each note once, in its "notes" map by event id
@@ -894,96 +877,13 @@ static void add_submit(void)
     view_rebuild();
 }
 
-// ---- the sync row
-
-static void sync_send(const char *mode)
-{
-    AimonBuf a = {0};
-    make_req(g_sync_req, sizeof(g_sync_req));
-    aimon_buf_json(&a, g_sync_req);
-    aimon_buf_str(&a, ",");
-    aimon_buf_json(&a, mode);
-    aimon_buf_str(&a, ",");
-    aimon_buf_json(&a, g_tz_pc);
-    queue_call(K_SYNC, "calSync", g_sync_req, a.failed ? NULL : a.p, 0);
-    if (a.failed) free(a.p);
-}
-
-static void consent_start(BOOL force_connect)
-{
-    if (!aimon_signed_in()) { set_msg(TX(T_CAL_OFFLINE), TRUE); return; }
-    g_consent = 1;
-    g_consent_tries = 0;
-    if (force_connect) queue_call(K_CONNECT, "", "connect", NULL, 0);
-    else queue_call(K_STATE, "", "state", NULL, 0);
-    InvalidateRect(g_pane, NULL, FALSE);
-}
-
-static void consent_cancel(void)
-{
-    if (!g_consent) return;
-    g_consent = 0;
-    KillTimer(g_pane, 3);
-    InvalidateRect(g_pane, NULL, FALSE);
-}
-
-static void sync_on_local(void)
-{
-    lstrcpynA(g_gmode, "google", (int)sizeof(g_gmode));
-    lstrcpynA(g_gstate, "wait", (int)sizeof(g_gstate));
-    g_want_n = TRUE;
-    g_syncn_at = 0;
-    g_kept_at = 0;
-}
-
-static void kept_undo(void)   // [되돌리기]: Google again, at once (the grant is still there)
-{
-    if (strcmp(g_gmode, "google") == 0) return;
-    sync_send("google");
-    sync_on_local();
-    InvalidateRect(g_pane, NULL, FALSE);
-}
-
-static void sync_now(void)   // a tap on "synced ... ago" / the failure: a clean pull
-{
-    DWORD now = GetTickCount();
-    if (strcmp(g_gmode, "google") != 0) return;
-    if (g_tap_at && (long)(now - g_tap_at) < 10000) return;
-    g_tap_at = now ? now : 1;
-    sync_send("google");
-    lstrcpynA(g_gstate, "wait", (int)sizeof(g_gstate));
-    InvalidateRect(g_pane, NULL, FALSE);
-}
-
-static void choose_aimon(void)
-{
-    if (g_consent) consent_cancel();
-    if (strcmp(g_gmode, "google") != 0) return;
-    g_want_n = FALSE;
-    g_syncn_at = 0;
-    sync_send("aimon");
-    g_kept_at = GetTickCount();
-    if (!g_kept_at) g_kept_at = 1;
-    lstrcpynA(g_gmode, "aimon", (int)sizeof(g_gmode));
-    lstrcpynA(g_gstate, "off", (int)sizeof(g_gstate));
-    InvalidateRect(g_pane, NULL, FALSE);
-}
-
-static void choose_google(void)
-{
-    if (strcmp(g_gmode, "google") == 0 || g_consent) return;
-    consent_start(FALSE);
-}
-
 // ---- answers
 
 static void on_list(const Res *r)
 {
-    const char *items, *notes, *p, *g;
+    const char *items, *notes, *p;
     CItem *fresh;
     int n = 0, k;
-    char s[24];
-    long long now;
 
     if (r->status != RS_OK || !r->answer) {
         if (!g_net_bad) { g_net_bad = TRUE; InvalidateRect(g_pane, NULL, FALSE); }
@@ -1012,26 +912,6 @@ static void on_list(const Res *r)
     g_nitems = n;
     g_loaded = TRUE;
     if (jstr_a(r->answer, "tz", g_tz_srv, (int)sizeof(g_tz_srv))) {}
-    now = tailmon_jnum(tailmon_jfind(r->answer, "now"));
-    g = tailmon_jfind(r->answer, "g");
-    if (g && *g == '{') {
-        jstr_a(g, "mode", g_gmode, (int)sizeof(g_gmode));
-        jstr_a(g, "state", g_gstate, (int)sizeof(g_gstate));
-        g_glast = tailmon_jnum(tailmon_jfind(g, "last"));
-        g_gpending = (int)tailmon_jnum(tailmon_jfind(g, "pending"));
-    } else if (jstr_a(r->answer, "sync", s, (int)sizeof(s))) {
-        lstrcpynA(g_gmode, s, (int)sizeof(g_gmode));
-    }
-    if (g_consent && strcmp(g_gmode, "google") == 0) { g_consent = 0; KillTimer(g_pane, 3); }
-    if (g_want_n && strcmp(g_gmode, "google") == 0 && strcmp(g_gstate, "ok") == 0) {
-        g_want_n = FALSE;
-        if (g_nitems > 0) {
-            _snwprintf(g_syncn, 96, TX(T_CAL_SYNCED_N), g_nitems);
-            g_syncn[95] = 0;
-            g_syncn_at = GetTickCount() | 1;
-        }
-    }
-    if (now > 0) { g_gnow = now; g_gnow_tick = (long long)GetTickCount(); }
     view_rebuild();
 }
 
@@ -1099,40 +979,6 @@ static void on_result(Res *r)
             if (r->status == RS_REFUSED) cal_wake();
         }
         view_rebuild();
-        break;
-    }
-    case K_SYNC:
-        if (r->status != RS_OK) set_msg(r->words[0] ? r->words : TX(T_CAL_FAIL), TRUE);
-        else cal_wake();   // the list that follows brings the state
-        break;
-    case K_STATE: case K_CONNECT: {
-        BOOL ok = r->status == RS_OK && r->answer && jtrue(r->answer, "ok");
-        if (!g_consent) break;
-        if (!ok) {
-            if (g_consent == 1 || r->kind == K_CONNECT) { g_consent = 0; KillTimer(g_pane, 3); set_msg(TX(T_CAL_CONNECT_FAIL), TRUE); }
-            break;   // while polling, one lost answer is only one more try
-        }
-        if (r->kind == K_STATE && jtrue(r->answer, "connected") && jtrue(r->answer, "write")) {   // the grant is there: switch on
-            g_consent = 0;
-            KillTimer(g_pane, 3);
-            sync_send("google");
-            sync_on_local();
-        } else if (r->kind == K_STATE) {   // not connected (or without the write grant): the browser asks for it
-            if (g_consent == 1) queue_call(K_CONNECT, "", "connect", NULL, 0);
-        } else {   // connect: the address of Google's consent page
-            char url[1024];
-            WCHAR wurl[1024];
-            jstr_a(r->answer, "url", url, (int)sizeof(url));
-            if (strncmp(url, "https://", 8) == 0 && MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 1024) > 0) {
-                ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL);
-                g_consent = 2;
-                g_consent_tries = 0;
-                SetTimer(g_pane, 3, 3000, NULL);   // /agenda/state every 3 s until the grant is there
-            } else {
-                g_consent = 0;
-                set_msg(TX(T_CAL_CONNECT_FAIL), TRUE);
-            }
-        }
         break;
     }
     default:
@@ -1333,15 +1179,15 @@ static void month_title(WCHAR *out, int cch, int ym)
 
 // ---- the regions: what the pointer and the click hints can reach
 
-enum { H_NONE = 0, H_LABEL, H_PREV, H_NEXT, H_TODAY, H_DAY, H_ADDBOX, H_ROW, H_DEL, H_TICK, H_UNDO, H_CH_ONE, H_CH_ALL, H_CH_NO, H_SYNC_A, H_SYNC_G,
-       H_RECON, H_E_DAYP, H_E_DAYN, H_E_LEN, H_E_REP, H_E_REM, H_E_COL, H_E_SAVE, H_E_CANCEL, H_E_DEL, H_THUMB, H_STATE, H_CANCEL, H_KEPT_UNDO };
+enum { H_NONE = 0, H_LABEL, H_PREV, H_NEXT, H_TODAY, H_DAY, H_ADDBOX, H_ROW, H_DEL, H_TICK, H_UNDO, H_CH_ONE, H_CH_ALL, H_CH_NO,
+       H_E_DAYP, H_E_DAYN, H_E_LEN, H_E_REP, H_E_REM, H_E_COL, H_E_SAVE, H_E_CANCEL, H_E_DEL, H_THUMB };
 typedef struct { RECT r; int k, a; BOOL lst, on, dis; WCHAR t[28]; } Reg;
 #define MAXREG 220
 static Reg g_reg[MAXREG];
 static int g_nreg;
 static struct {
     int W, H, cw, chh, rows, scroll_max, content_h;
-    RECT title, grid, add, msg, list, bar, sync, seg, state, thumb, ed_box, e_title, e_time, e_until, e_note, day_head, empty, e_msg, e_why, e_g, dot;
+    RECT title, grid, add, msg, list, bar, thumb, ed_box, e_title, e_time, e_until, e_note, day_head, empty, e_msg, e_why;
     BOOL bar_on, empty_on, ed_timed, ed_rep, ed_ro;
 } L;
 static int g_scroll;
@@ -1418,11 +1264,6 @@ static void editor_layout(int *y)
         int h = text_h(f_small, TX(T_CAL_RO_WHY), x1 - x0);
         L.e_why = R(x0, yy, x1, yy + h);
         yy += h + S(8);
-    }
-    L.e_g = R(0, 0, 0, 0);
-    if (g_ed_old.gid && strcmp(g_gmode, "google") == 0) {
-        L.e_g = R(x0, yy, x1, yy + S(20));
-        yy += S(24);
     }
     label_add(lx, yy, fx - lx, fh, T_CAL_F_TITLE);
     L.e_title = R(fx, yy, x1, yy + fh);
@@ -1505,66 +1346,12 @@ static void editor_layout(int *y)
     *y = yy + S(4);
 }
 
-// The status line under the switch: a dot, one sentence, and at most one button (or a tap = sync now).
-typedef struct {
-    const WCHAR *text;
-    int dot;          // 0 grey, 1 green, 2 amber
-    BOOL pulse;       // the dot breathes (connecting, first sync)
-    int btn;          // 0, H_CANCEL, H_KEPT_UNDO or H_RECON
-    BOOL tap;         // the whole line is "sync now"
-} SyncUI;
-
-static void sync_ui(SyncUI *u, WCHAR *buf, int cch)
-{
-    buf[0] = 0;
-    ZeroMemory(u, sizeof(*u));
-    u->text = buf;
-    if (g_consent) { u->text = TX(T_CAL_CONSENT); u->pulse = TRUE; u->btn = H_CANCEL; return; }
-    if (strcmp(g_gmode, "google") != 0) {
-        if (g_kept_at && (long)(GetTickCount() - g_kept_at) < 8000) { u->text = TX(T_CAL_KEPT); u->btn = H_KEPT_UNDO; return; }
-        u->text = TX(T_CAL_ST_OFF);
-        return;
-    }
-    if (strcmp(g_gstate, "lapsed") == 0) { u->text = TX(T_CAL_ST_LAPSED); u->dot = 2; u->btn = H_RECON; return; }
-    if (strcmp(g_gstate, "error") == 0) { u->text = TX(T_CAL_ST_ERROR); u->dot = 2; u->tap = TRUE; return; }
-    if (strcmp(g_gstate, "ok") == 0) {
-        long long now = g_gnow + ((long long)GetTickCount() - g_gnow_tick), m = g_glast > 0 && now > g_glast ? (now - g_glast) / 60000 : 0;
-        u->dot = 1;
-        u->tap = TRUE;
-        if (g_syncn_at && (long)(GetTickCount() - g_syncn_at) < 8000) { u->text = g_syncn; return; }
-        if (m <= 0) lstrcpynW(buf, TX(T_CAL_ST_NOW), cch);
-        else _snwprintf(buf, (size_t)cch, TX(T_CAL_ST_OK), (int)m);
-        buf[cch - 1] = 0;
-        if (g_gpending > 0) {
-            size_t n = wcslen(buf);
-            _snwprintf(buf + n, (size_t)cch - n, L" \x00b7 ");
-            n = wcslen(buf);
-            _snwprintf(buf + n, (size_t)cch - n, TX(T_CAL_ST_PEND), g_gpending);
-            buf[cch - 1] = 0;
-        }
-        return;
-    }
-    u->text = TX(T_CAL_ST_WAIT);   // "wait" and anything not known yet: the first sync
-    u->pulse = TRUE;
-}
-
-static BOOL anim_wanted(void)
-{
-    WCHAR b[96];
-    SyncUI u;
-    double want = strcmp(g_gmode, "google") == 0 ? 1.0 : 0.0;
-    sync_ui(&u, b, 96);
-    return u.pulse || g_sw != want;
-}
-
 static BOOL layout_pass(void)
 {
     int W = L.W, H = L.H, pad = S(14), y, i, n, idx[160], old_scroll = g_scroll, list_h, found = 0;
     int rows = grid_rows(g_ym);
     long long today = g_host.today ? g_host.today() : g_today;
     RECT r;
-    WCHAR sbuf[96];
-    SyncUI su;
     (void)today;
     g_nreg = 0;
     y = S(6);
@@ -1582,38 +1369,9 @@ static BOOL layout_pass(void)
         reg_text(&r, H_TODAY, 0, FALSE, TX(T_CAL_TODAY));
     }
     y += S(40);
-    // the sync row (bottom)
-    L.sync = R(0, H - S(64), W, H);
-    L.seg = R(pad, L.sync.top + S(4), W - pad, L.sync.top + S(32));
-    {
-        int mid = (L.seg.left + L.seg.right) / 2;
-        BOOL gl = strcmp(g_gmode, "google") == 0;
-        Reg *a, *b;
-        r = R(L.seg.left, L.seg.top, mid, L.seg.bottom);
-        a = reg_text(&r, H_SYNC_A, 0, FALSE, TX(T_CAL_SYNC_AIMON));
-        r = R(mid, L.seg.top, L.seg.right, L.seg.bottom);
-        b = reg_text(&r, H_SYNC_G, 0, FALSE, TX(T_CAL_SYNC_GOOGLE));
-        if (a) a->on = !gl && !g_consent;
-        if (b) b->on = gl || g_consent;
-    }
-    sync_ui(&su, sbuf, 96);
-    {
-        int top = L.seg.bottom + S(3), bot = H - S(3), right = W - pad;
-        if (su.btn) {
-            const WCHAR *bt = su.btn == H_CANCEL ? TX(T_NT_CANCEL) : su.btn == H_KEPT_UNDO ? TX(T_CAL_UNDO) : TX(T_CAL_RECONNECT);
-            int bw = (int)text_w(f_chip, bt) + S(20) + (su.btn == H_RECON ? S(18) : 0), room = (W - 2 * pad) / 2;
-            if (bw > room) bw = room;
-            r = R(W - pad - bw, top, W - pad, bot);
-            reg_text(&r, su.btn, 0, FALSE, bt);
-            right = r.left - S(6);
-        }
-        L.dot = R(pad + S(2), (top + bot) / 2 - S(4), pad + S(10), (top + bot) / 2 + S(4));
-        L.state = R(pad + S(16), top, right, bot);
-        if (su.tap && L.state.right > L.state.left) reg_add(&L.state, H_STATE, 0, FALSE);
-    }
     // the grid and the add field (not while a row is edited: its editor wants the room)
     if (!g_edit_on) {
-        int fixed = y + S(24) + S(8) + S(40) + S(22) + S(64) + S(190), ch = (H - fixed) / rows;
+        int fixed = y + S(24) + S(8) + S(40) + S(22) + S(190), ch = (H - fixed) / rows;
         if (ch > S(38)) ch = S(38);
         if (ch < S(26)) ch = S(26);
         L.chh = ch;
@@ -1631,7 +1389,7 @@ static BOOL layout_pass(void)
     }
     // the undo / the repeat's question
     L.bar_on = g_choice_on || hold_active();
-    L.bar = R(pad, L.sync.top - S(50), W - pad, L.sync.top - S(6));
+    L.bar = R(pad, H - S(50), W - pad, H - S(6));
     if (L.bar_on) {
         if (g_choice_on) {
             int bw = S(74);
@@ -1646,7 +1404,7 @@ static BOOL layout_pass(void)
             reg_text(&r, H_UNDO, 0, FALSE, TX(T_NT_UNDO));
         }
     }
-    L.list = R(0, y, W, L.bar_on ? L.bar.top - S(4) : L.sync.top);
+    L.list = R(0, y, W, L.bar_on ? L.bar.top - S(4) : H);
     if (L.list.bottom < L.list.top + S(40)) L.list.bottom = L.list.top + S(40);
     list_h = L.list.bottom - L.list.top;
 
@@ -1783,11 +1541,6 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, const Reg *rg)
         aimon_draw_drawtext(g, br, f_small, sf_line, end_s, &tm, P.ink3);
     }
     t = R(rr.left + S(22) + ST(48), rr.top + S(5), rr.right - S(44), rr.top + S(5) + ST(23));
-    if (v->gid && strcmp(g_gmode, "google") == 0) {   // also on Google Calendar: the G, 12 px
-        RECT ic = R(rr.right - S(44) - S(14), (t.top + t.bottom) / 2 - S(6), rr.right - S(44) - S(2), (t.top + t.bottom) / 2 + S(6));
-        aimon_draw_icon(g, br, AI_G, &ic, 0, 0);
-        t.right = ic.left - S(4);
-    }
     aimon_draw_drawtext(g, br, f_row, sf_line, v->title[0] ? v->title : L" ", &t, fadec(P.ink, fade));
     marks_text(marks, 64, v);
     if (marks[0]) {
@@ -1803,8 +1556,6 @@ static void draw_reg_button(GpGraphics *g, GpSolidFill *br, const Reg *rg)
     GpFont *f = f_chip;
     int rad = (rg->r.bottom - rg->r.top) / 2;
     switch (rg->k) {
-    case H_SYNC_A: case H_SYNC_G:
-        return;   // drawn with the segmented control
     case H_E_SAVE: bg = hov || prs ? P.acc_hover : P.acc; fg = P.acc_ink; f = f_chip_b; break;
     case H_E_DEL: bg = hov || prs ? P.surface2 : 0; fg = P.bad; f = f_chip_b; break;
     case H_UNDO: case H_CH_ONE: case H_CH_ALL: case H_CH_NO: bg = hov || prs ? fadec(P.surface, 0.2) : fadec(P.surface, 0.1); fg = P.surface; f = f_chip_b; break;
@@ -1816,14 +1567,7 @@ static void draw_reg_button(GpGraphics *g, GpSolidFill *br, const Reg *rg)
     }
     if (rg->dis) { bg = fadec(bg, 0.5); fg = fadec(fg, 0.5); }
     if (bg) aimon_draw_fillrr(g, br, &rg->r, rad, bg);
-    if (P.hc && !rg->on && rg->k != H_E_DEL && rg->k != H_UNDO && rg->k < H_CH_ONE + 4) aimon_draw_strokerr(g, &rg->r, rad, 1, P.ink);
-    if (rg->k == H_RECON) {   // [G 다시 연결]
-        RECT ic = R(rg->r.left + S(8), (rg->r.top + rg->r.bottom) / 2 - S(6), rg->r.left + S(20), (rg->r.top + rg->r.bottom) / 2 + S(6)), tr = rg->r;
-        aimon_draw_icon(g, br, AI_G, &ic, 0, 0);
-        tr.left = ic.right + S(2);
-        aimon_draw_drawtext(g, br, f, sf_center, rg->t, &tr, fg);
-        return;
-    }
+    if (P.hc && !rg->on && rg->k != H_E_DEL && rg->k != H_UNDO && rg->k <= H_CH_NO) aimon_draw_strokerr(g, &rg->r, rad, 1, P.ink);
     aimon_draw_drawtext(g, br, f, sf_center, rg->t, &rg->r, fg);
 }
 
@@ -1887,12 +1631,6 @@ static void draw_editor_frame(GpGraphics *g, GpSolidFill *br)
     for (i = 0; i < 4; ++i)
         if (pills[i].right > pills[i].left) aimon_draw_fillrr(g, br, &pills[i], S(AT_R_CTRL), L.ed_ro ? fadec(P.surface2, 0.6) : P.surface2);
     if (L.e_why.right > L.e_why.left) aimon_draw_drawtext(g, br, f_small, sf_wrap, TX(T_CAL_RO_WHY), &L.e_why, P.ink2);
-    if (L.e_g.right > L.e_g.left) {   // the event is on Google too: the G (as Google made it) and the words
-        RECT ic = R(L.e_g.left, (L.e_g.top + L.e_g.bottom) / 2 - S(6), L.e_g.left + S(12), (L.e_g.top + L.e_g.bottom) / 2 + S(6)), tr = L.e_g;
-        aimon_draw_icon(g, br, AI_G, &ic, 0, 0);
-        tr.left += S(18);
-        aimon_draw_drawtext(g, br, f_small, sf_line, TX(T_CAL_ALSO_G), &tr, P.ink3);
-    }
     if (L.e_msg.right > L.e_msg.left) aimon_draw_drawtext(g, br, f_small, sf_line, g_msg, &L.e_msg, P.bad);
 }
 
@@ -1955,7 +1693,7 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
 
 static void draw_pane(GpGraphics *g, GpSolidFill *br)
 {
-    WCHAR t[48], sbuf[96];
+    WCHAR t[48];
     int i;
     // the month
     month_title(t, 48, g_ym);
@@ -1976,7 +1714,7 @@ static void draw_pane(GpGraphics *g, GpSolidFill *br)
             aimon_draw_fillrr(g, br, &rg->r, S(AT_R_FIELD), P.surface2);
             if (P.hc) aimon_draw_strokerr(g, &rg->r, S(AT_R_FIELD), 1, P.ink);
             break;
-        case H_UNDO: case H_CH_ONE: case H_CH_ALL: case H_CH_NO: case H_RECON: case H_CANCEL: case H_KEPT_UNDO: case H_STATE:
+        case H_UNDO: case H_CH_ONE: case H_CH_ALL: case H_CH_NO:
             break;   // after the bars
         default:
             break;
@@ -1995,62 +1733,6 @@ static void draw_pane(GpGraphics *g, GpSolidFill *br)
         aimon_draw_drawtext(g, br, g_choice_on ? f_small : f_chip, sf_line, g_choice_on ? TX(T_CAL_DEL_ASK) : TX(T_NT_DELETED), &tr, P.surface);
         for (i = 0; i < g_nreg; ++i)
             if (g_reg[i].k == H_UNDO || g_reg[i].k == H_CH_ONE || g_reg[i].k == H_CH_ALL || g_reg[i].k == H_CH_NO) draw_reg_button(g, br, &g_reg[i]);
-    }
-    // the sync row: the switch (Aimon <-> Google, the thumb slides), then the status line
-    {
-        BOOL hl = strcmp(g_gmode, "google") == 0, mid = (L.seg.left + L.seg.right) / 2, k, ph;
-        RECT th, half[2];
-        unsigned int ink_on = P.acc_ink;
-        const Reg *rg[2] = {NULL, NULL};
-        SyncUI su;
-        double pulse;
-        (void)hl;
-        aimon_draw_fillrr(g, br, &L.seg, (L.seg.bottom - L.seg.top) / 2, P.surface2);
-        if (P.hc) aimon_draw_strokerr(g, &L.seg, (L.seg.bottom - L.seg.top) / 2, 1, P.ink);
-        for (i = 0; i < g_nreg; ++i) {
-            if (g_reg[i].k == H_SYNC_A) rg[0] = &g_reg[i];
-            else if (g_reg[i].k == H_SYNC_G) rg[1] = &g_reg[i];
-        }
-        half[0] = R(L.seg.left, L.seg.top, mid, L.seg.bottom);
-        half[1] = R(mid, L.seg.top, L.seg.right, L.seg.bottom);
-        th = R(L.seg.left + (int)((mid - L.seg.left) * g_sw + 0.5), L.seg.top, mid + (int)((mid - L.seg.left) * g_sw + 0.5), L.seg.bottom);
-        InflateRect(&th, -S(2), -S(2));
-        {
-            BOOL hov = (g_hov_k == H_SYNC_A && !hl) || (g_hov_k == H_SYNC_G && hl) || (g_prs_k == H_SYNC_A || g_prs_k == H_SYNC_G);
-            aimon_draw_fillrr(g, br, &th, (th.bottom - th.top) / 2, hov ? P.acc_hover : P.acc);
-        }
-        for (k = 0; k < 2; ++k) {   // [icon] label, centred in its half
-            const WCHAR *label = TX(k ? T_CAL_SYNC_GOOGLE : T_CAL_SYNC_AIMON);
-            int ic = S(k ? 20 : 16), room = (half[k].right - half[k].left) - S(16) - ic - S(6), tw = (int)text_w(f_chip_b, label) + S(2), x0, cy = (L.seg.top + L.seg.bottom) / 2;
-            double on = k ? g_sw : 1.0 - g_sw;
-            BOOL lit = on > 0.5;
-            RECT ir, tr;
-            if (tw > room) tw = room < S(10) ? S(10) : room;
-            x0 = (half[k].left + half[k].right) / 2 - (ic + S(6) + tw) / 2;
-            ir = R(x0, cy - ic / 2, x0 + ic, cy + ic / 2);
-            if (k) {   // Google's G on its own white disc, so it reads on any accent
-                RECT in = ir;
-                aimon_draw_fillrr(g, br, &in, ic / 2, 0xffffffffu);
-                InflateRect(&in, -S(2), -S(2));
-                aimon_draw_icon(g, br, AI_G, &in, 0, 0);
-            } else {
-                aimon_draw_icon(g, br, AI_MARK, &ir, lit ? ink_on : P.ink2, lit ? P.acc : P.surface2);
-            }
-            tr = R(ir.right + S(6), L.seg.top, ir.right + S(6) + tw, L.seg.bottom);
-            aimon_draw_drawtext(g, br, lit ? f_chip_b : f_chip, sf_line, label, &tr, lit ? ink_on : P.ink2);
-        }
-        (void)rg;
-        sync_ui(&su, sbuf, 96);
-        ph = (int)(GetTickCount() % 1400);
-        pulse = su.pulse ? 0.45 + 0.55 * (0.5 + 0.5 * sin(ph * 6.2831853 / 1400.0)) : 1.0;
-        {
-            unsigned int dc = su.dot == 1 ? (P.dark ? AT_OK_DARK : AT_OK_LIGHT) : su.dot == 2 ? (P.dark ? AT_WARN_DARK : AT_WARN_LIGHT) : P.ink3;
-            if (P.hc) dc = P.ink;
-            aimon_draw_fillrr(g, br, &L.dot, S(AT_R_CHECK), fadec(dc, pulse));
-            if (su.text[0]) aimon_draw_drawtext(g, br, f_small, sf_line, su.text, &L.state, su.dot == 2 ? dc : su.dot == 1 ? P.ink2 : P.ink3);
-        }
-        for (i = 0; i < g_nreg; ++i)
-            if (g_reg[i].k == H_RECON || g_reg[i].k == H_CANCEL || g_reg[i].k == H_KEPT_UNDO) draw_reg_button(g, br, &g_reg[i]);
     }
 }
 
@@ -2072,8 +1754,6 @@ static void paint(HDC dc)
     }
     if (GdipCreateFromHDC(g_bdc, &g) != Ok) return;
     aimon_draw_surface();
-    if (!g_loaded) g_sw = strcmp(g_gmode, "google") == 0 ? 1.0 : 0.0;   // the first picture has no slide
-    if (!g_anim && anim_wanted()) { SetTimer(g_pane, 4, 33, NULL); g_anim = TRUE; }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
@@ -2352,12 +2032,6 @@ static void activate(int k, int a)
         delete_begin(&g_choice, k == H_CH_ONE ? g_choice.dayn : 0);
         break;
     case H_CH_NO: g_choice_on = FALSE; break;
-    case H_SYNC_A: choose_aimon(); break;
-    case H_SYNC_G: choose_google(); break;
-    case H_RECON: consent_start(TRUE); break;
-    case H_STATE: sync_now(); break;
-    case H_CANCEL: consent_cancel(); break;
-    case H_KEPT_UNDO: kept_undo(); break;
     case H_E_DAYP: if (!g_ed_old.ro) { --g_ed.dayn; if (g_ed.endn) --g_ed.endn; } break;
     case H_E_DAYN: if (!g_ed_old.ro) { ++g_ed.dayn; if (g_ed.endn) ++g_ed.endn; } break;
     case H_E_LEN: ed_len(a); break;
@@ -2469,7 +2143,6 @@ static void pane_key(WPARAM vk)
     if (vk == VK_TAB && ctrl) { if (g_host.tab_step) g_host.tab_step(shift ? -1 : 1); return; }
     if (ctrl && (vk == VK_PRIOR || vk == VK_NEXT)) { if (g_host.tab_step) g_host.tab_step(vk == VK_NEXT ? 1 : -1); return; }
     if (ctrl && vk == 'Z') { delete_undo(); redraw(); return; }
-    if (ctrl && vk == 'G') { if (strcmp(g_gmode, "google") == 0) choose_aimon(); else choose_google(); redraw(); return; }   // the switch, by keyboard
     switch (vk) {
     case VK_LEFT: select_day(g_sel - 1); break;
     case VK_RIGHT: select_day(g_sel + 1); break;
@@ -2619,21 +2292,10 @@ static LRESULT CALLBACK pane_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_TIMER:
         if (wp == 1) {
-            if (g_kept_at && (long)(GetTickCount() - g_kept_at) >= 8000) g_kept_at = 0;
-            redraw();
-        } else if (wp == 4) {   // the thumb slides, the dot breathes
-            double want = strcmp(g_gmode, "google") == 0 ? 1.0 : 0.0;
-            if (g_sw < want) { g_sw += 0.16; if (g_sw > want) g_sw = want; }
-            else if (g_sw > want) { g_sw -= 0.16; if (g_sw < want) g_sw = want; }
-            if (!anim_wanted()) { KillTimer(wnd, 4); g_anim = FALSE; }
             redraw();
         } else if (wp == 2) {   // the 되돌리기 time is over: the delete goes
             hold_flush();
             redraw();
-        } else if (wp == 3) {   // the browser's consent: is the grant there yet?
-            if (g_consent != 2) KillTimer(wnd, 3);
-            else if (++g_consent_tries > 40) { g_consent = 0; KillTimer(wnd, 3); set_msg(TX(T_CAL_CONNECT_FAIL), TRUE); }
-            else queue_call(K_STATE, "", "state", NULL, 0);
         }
         return 0;
     case WM_COMMAND:
@@ -2735,7 +2397,6 @@ HWND cal_pane_create(HWND parent, const CalHost *host)
     g_msg[0] = g_und[0] = 0;
     zone_name(g_tz_pc, sizeof(g_tz_pc));
     g_post = g_pane;
-    g_anim = FALSE;
     SetTimer(g_pane, 1, 30000, NULL);
     return g_pane;
 }
@@ -2780,13 +2441,11 @@ void cal_pane_show(HWND pane, BOOL on)
     }
 }
 
-// For the tools (tools/notes_preview.c): a canned calList answer is read as if the worker had brought it, and the connect / "kept" state is set.
-void cal_pane_feed(HWND pane, const char *answer, int consent, int kept)
+// For the tools (tools/notes_preview.c): a canned calList answer is read as if the worker had brought it.
+void cal_pane_feed(HWND pane, const char *answer)
 {
     Res r;
     if (!pane || pane != g_pane) return;
-    g_consent = consent;
-    g_kept_at = kept ? (GetTickCount() | 1) : 0;
     if (answer) {
         ZeroMemory(&r, sizeof(r));
         r.kind = K_LIST;
@@ -2795,7 +2454,6 @@ void cal_pane_feed(HWND pane, const char *answer, int consent, int kept)
         r.answer = (char *)answer;
         on_list(&r);
     }
-    g_sw = strcmp(g_gmode, "google") == 0 ? 1.0 : 0.0;
     layout();
     InvalidateRect(g_pane, NULL, FALSE);
 }
@@ -2878,7 +2536,6 @@ void cal_pane_destroy(HWND pane)
     free(g_ed_old.note);
     g_ed_old.note = NULL;
     g_edit_on = g_choice_on = g_loaded = g_net_bad = FALSE;
-    g_consent = 0;
     g_msg[0] = g_und[0] = 0;
     g_hov_k = g_prs_k = -1;
     if (g_bdc) { SelectObject(g_bdc, g_bold); DeleteObject(g_bbmp); DeleteDC(g_bdc); g_bdc = NULL; g_bbmp = NULL; }

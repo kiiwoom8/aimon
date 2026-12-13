@@ -1,5 +1,5 @@
 // calrem_test.c - aimon_calrem.c with a made clock, a made server answer and no window: parsing calList's `fires`, the moment a card
-// shows, once per event + start (kept across a restart), one card for the same minute + title with the 일정 알림, off with the modules,
+// shows, once per event + start (kept across a restart), off with the modules,
 // and 열기 going to the event's day.
 //
 //   mingw32-make calrem-test
@@ -87,7 +87,7 @@ static void make_answer(long long srv_now, long long start1, long long at1)
 
 static void reset_state(void)
 {
-    g_nseen = 0; g_loaded = FALSE; g_ncards = 0; memset(g_cards, 0, sizeof(g_cards));
+    g_nseen = 0; g_loaded = FALSE;
     g_card_on = FALSE; g_card_day[0] = 0; g_have = FALSE; g_nfires = 0; g_next = 0;
     t_cards = 0; t_shown = FALSE; t_opens = 0; t_day[0] = 0; t_ring = FALSE;
 }
@@ -188,23 +188,6 @@ int main(void)
     { CalFire a; char key[40]; memset(&a, 0, sizeof(a)); strcpy(a.id, "rep"); a.start = 5000;
       cr_mark(&a); cr_key(&a, key, sizeof(key)); CHECK(cr_has(key));
       a.start = 5000 + 7 * 24 * 60 * MIN; cr_key(&a, key, sizeof(key)); CHECK(!cr_has(key)); }
-
-    // --- one card with the 일정 알림: same start minute + same title, either order
-    reset_state();
-    t_now = BASE;
-    make_answer(BASE, BASE + 10 * MIN, BASE + 5 * MIN);
-    g_next = 0; calrem_poll();
-    calrem_card_mark("pay RENT ", BASE + 2 * MIN + 17000);   // the agenda card came first (a different case, a space, seconds off)
-    CHECK(calrem_card_seen("Pay rent", BASE + 2 * MIN));
-    CHECK(!calrem_card_seen("Pay rent", BASE + 3 * MIN));    // another minute: another card
-    CHECK(!calrem_card_seen("Pay rents", BASE + 2 * MIN));   // another title
-    calrem_on_timer(TRUE);
-    CHECK(t_cards == 0);                                     // e2 is the same card: not shown again
-    reset_state();
-    g_next = 0; calrem_poll();
-    calrem_on_timer(TRUE);
-    CHECK(t_cards == 1);                                     // ours first,
-    CHECK(calrem_card_seen("Pay rent", BASE + 2 * MIN));     // so the 일정 알림 skips it
 
     // --- off with the modules: no card, no ask, her card goes
     reset_state();

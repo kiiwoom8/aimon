@@ -114,7 +114,7 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_BUBBLE_EMPTY_H 60       // the note shown instead of rows while there are none
 #define AT_BUBBLE_SHADOW_PAD 18    // below the card
 #define AT_BUBBLE_QUICK_ROW_H 30
-#define AT_NOTE_H 62               // the 일정 알림 card
+#define AT_NOTE_H 62               // the reminder card (notes, 달력)
 #define AT_NOTE_H_FILE 112         // the received-file and alarm card: text, then a 36 px action row (8 gap) and 8 below
 /* the private command menu (secretary.c CM_*) */
 #define AT_MENU_ITEM_H 34
@@ -163,7 +163,7 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_MS_HOVER 120            // a highlight fades in over this (motion: fast 120, base 200, slow 320)
 #define AT_MS_BUBBLE_OPEN 200      // the bubble pops out of its tail
 #define AT_MS_BUBBLE_CLOSE 120     // and shrinks back into it
-#define AT_MS_CARD_FADE 180        // the 일정 알림 card fades in
+#define AT_MS_CARD_FADE 180        // the reminder card fades in
 #define AT_MS_NOTICE_FADE_OUT 120  // the notice card's fade out
 #define AT_MS_NOTICE_FRAME 15      // its frame step
 

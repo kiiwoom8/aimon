@@ -5,8 +5,8 @@
 //  is never a second note) and is shown at once from the job queue (an added note is a "저장 중" row, a tick or a delete is drawn
 //  before the server hears of it); the answer's view replaces the list, a refusal or a given-up retry takes the change back and
 //  puts the typed text back. A worker reads the notes (while she is on this PC or the panel is open, once a minute and whenever
-//  the long poll hears of a change) and, when a note's time has come, the UI thread shows a card beside her in the 일정 알림
-//  card's place with 완료 and 닫기. The device that shows the card tells the server (noteSet seen), so the phone does not show it
+//  the long poll hears of a change) and, when a note's time has come, the UI thread shows a card beside her
+//  with 완료 and 닫기. The device that shows the card tells the server (noteSet seen), so the phone does not show it
 //  again. The time is the server's clock (every answer carries `now`), not this PC's.
 //
 //  바로가기 추천 (module `shortcut_tips`, default on). Every 3 seconds the foreground app's exe file name is looked up in a small

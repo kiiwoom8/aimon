@@ -58,7 +58,6 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_MIC    1117   // 모듈: the recording's microphone on / off ([modules] record_mic)
 #define IDM_SNIP       1115   // 캡처: the snipping tool (snip.c)
 #define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
-#define IDM_MOD_CAL    1037   // 모듈: 일정 알림 on / off ([modules] calendar; Google Calendar is connected on the web page)
 #define IDM_MOD_WEATHER 1038  // 모듈: 날씨 기분 on / off ([modules] weather; the city is typed on the web page)
 #define IDM_EARLY      1090   // 먼저 받기: [secretary] early_update (a new release installs at once, not an hour after its publish)
 #define IDM_MOD_CLIP   1091   // 모듈: 클립보드 보내기 on / off ([modules] clip; aimon_handoff.c)
@@ -942,7 +941,6 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_LOCK, TX(T_MOD_LOCK), NULL, g_cfg.module_lock != 0);
     append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
     if (g_cfg.module_record) append_item(sub, IDM_MOD_MIC, TX(T_MOD_MIC), NULL, g_cfg.record_mic != 0);   // 녹화에 마이크 넣기
-    append_item(sub, IDM_MOD_CAL, TX(T_MOD_CAL), NULL, g_cfg.module_calendar != 0);        // 일정 알림
     append_item(sub, IDM_MOD_WEATHER, TX(T_MOD_WEATHER), NULL, g_cfg.module_weather != 0);   // 날씨 기분
     append_item(sub, IDM_MOD_CLIP, TX(T_MOD_CLIP), NULL, g_cfg.module_clip != 0);            // 클립보드 보내기
     append_item(sub, IDM_MOD_NOTIF, TX(T_MOD_NOTIF), NULL, g_cfg.module_notif != 0);         // 알림 보기
@@ -1336,9 +1334,6 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_MIC:
         toggle_module(L"record_mic", g_cfg.record_mic);
-        return TRUE;
-    case IDM_MOD_CAL:
-        toggle_module(L"calendar", g_cfg.module_calendar);
         return TRUE;
     case IDM_MOD_WEATHER:
         toggle_module(L"weather", g_cfg.module_weather);

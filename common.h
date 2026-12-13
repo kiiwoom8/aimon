@@ -443,10 +443,8 @@ typedef struct {
                                // works while Vim is paused or off
     int   snip_mode;           // SNIP_MODE_*: what the tool starts in (it switches with 1-4); default rect
     int   snip_save;           // 1 = the picture is also saved in Pictures\Aimon; default 1 (the clipboard always gets it)
-    // 일정 알림 and 날씨 기분 (modules, off by default; the web page's 모듈 tab switches them and sets the
-    // city, every device of the account follows: document `modules`; web/agenda.py serves their data)
-    int   module_calendar;     // 1 = a small card beside her shortly before the next Google Calendar event
-    int   calendar_lead;       // minutes before the event: 5, 10, 15 or 30; default 10
+    // 날씨 기분 (module, off by default; the web page's 모듈 tab switches it and sets the
+    // city, every device of the account follows: document `modules`; web/agenda.py serves its data)
     int   module_weather;      // 1 = the weather of weather_city leans her mood (rain: rests and grooms more, clear
                                // day: plays more) and may show in the bubble's header
     WCHAR weather_city[48];    // the city typed on the web page (no automatic location); empty = none
@@ -775,7 +773,7 @@ int  secretary_presence_state(char *buf, int cap);      // length of a JSON obje
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
 // How long a card stays (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set time
 // limit so after that close automatically"): a plain note (a parcel's "file arrived" line) closes after SECRETARY_NOTE_MS, a card with
-// an action button (a received file, the 일정 알림 schedule card) after SECRETARY_NOTE_ACTION_MS. The countdown
+// an action button (a received file, a note or 달력 reminder card) after SECRETARY_NOTE_ACTION_MS. The countdown
 // pauses while the pointer is over the card; closing by time is closing by 닫기 (the owners see the card gone). The phone's
 // PetBubble.NOTE_MS / NOTE_ACTION_MS are the same two numbers.
 #define SECRETARY_NOTE_MS         8000
@@ -812,8 +810,6 @@ void calrem_poll(void);                         // the notes worker, every pass 
 void calrem_on_timer(BOOL can_show);            // UI thread, every 3 s: can_show = she is here, no other card, no bubble, no panel
 void calrem_card_click(int which);              // secretary.c: the card's 열기
 void calrem_config_changed(void);               // [modules] note / note_cal switched off: the card goes
-BOOL calrem_card_seen(const char *title_utf8, long long start_ms);   // UI thread: a card of this minute and title was shown (the 일정 알림 asks first)
-void calrem_card_mark(const char *title_utf8, long long start_ms);   // UI thread: the 일정 알림 showed one
 void alarm_step(void);                          // UI thread: rings what is due, ends what was ended, sets its own timer again
 void alarm_wake(void);                          // any thread: the account's `alarms` document changed, or the PC slept
 BOOL alarm_ringing(void);                       // UI thread
@@ -889,9 +885,6 @@ void notes_wake(void);                          // any thread: the account's `no
 void cal_wake(void);                            // any thread: the account's `cal` document changed (the long poll's `docs.cal`)
 void cal_stop_begin(void);                      // tailmon_presence_stop: the worker is told to stop (no wait)
 int  cal_stop(DWORD until);                     // tailmon_presence_stop: the worker ends; returns 1 if it did not by `until`
-// tailmon_presence.c: one POST to the agenda service (`path` like "/agenda/state", `extra` = JSON members after the channel, e.g.
-// ",\"write\":true" or ""): the malloc'd answer or NULL (why = the reason). Own connection: only the calendar worker calls it.
-char *tailmon_agenda_call(const char *path, const char *extra, char *why, int cch);
 BOOL notes_can_open(void);                      // signed in with Google: the bubble offers 메모
 void notes_open(void);                          // the bubble's 메모: the notes panel (a second call closes it)
 int  notes_targets(const RECT *monitor, ClickTarget *out, int room);   // UI thread: the open panel's circles, rows, chips and buttons (click hints skip our own process)

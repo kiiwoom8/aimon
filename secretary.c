@@ -2586,8 +2586,8 @@ void secretary_palette(SecretaryPalette *out)
     out->dark = ((t.surface >> 16 & 0xff) * 299 + (t.surface >> 8 & 0xff) * 587 + (t.surface & 0xff) * 114) / 1000 < 128;
 }
 
-// ---- the card beside her (module `calendar`, tailmon_presence.c agenda_ui; received files, aimon_parcel.c): a small card in the
-// bubble's style. The 일정 알림 card is "10분 뒤" in the accent colour and the event's title under it, 닫기 at the right.
+// ---- the card beside her (notes and 달력 reminders, aimon_notes.c, aimon_calrem.c; received files, aimon_parcel.c): a small card in the
+// bubble's style. A reminder card is "10분 뒤" in the accent colour and the title under it, 닫기 at the right.
 // A received file (kind FILE) is taller: its name, who sent it and a button that shows the folder. It has its own window (never
 // the shortcut bubble's: that one is a menu and the card must not take the keyboard), follows her while she walks, is
 // hidden while she is off screen, fades in, and goes away on a click anywhere on it (the button excepted). The minutes
