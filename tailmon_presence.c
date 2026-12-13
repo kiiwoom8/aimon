@@ -89,7 +89,7 @@ enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, T
        TP_CMD_PARCEL,     // TP_CMD_PARCEL: parcelReady (reason = the parcel id), the answer of `send` plus `delivery`
        TP_CMD_DISMISS };  // 소환 해제: she is nobody's and `away` until a 소환 (tailmon_presence_dismiss)
 enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS, TP_RES_SUMMON,
-       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY, TP_RES_PARCEL, TP_RES_DISMISS };
+       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY, TP_RES_PARCEL, TP_RES_DISMISS, TP_RES_NET };
 enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL, TP_RM_UPDATE, TP_RM_APP };   // TP_RM_UPDATE: the relay's release watcher (no sender, no nonce); TP_RM_APP: a type of aimon_handoff.c (clip, notif, find ...), raw in TpResult
 #define TP_APP_MAX 508   // bytes of an app message m (the relay's limit is 512)
 // TP_RES_TICK carries no document; the UI thread answers it with `presence`.
@@ -103,7 +103,7 @@ typedef struct {
     char why[192];
     BOOL has_owner;
     char owner[TP_OWNER_MAX];
-    long long seq, lease, nowms;
+    long long seq, lease, nowms, own_at;
     BOOL has_state;
     char state[TP_STATE_MAX + 1];
     long long exp;          // -1: the answer had none
@@ -143,11 +143,15 @@ static char       g_me[TP_OWNER_MAX];      // this PC's device id on the Aimon s
 static char       g_key[TP_KEY_MAX];       // UI thread's copy, wiped on stop
 static BOOL       g_key_present;
 static BOOL       g_active;                // signed in with Google + secretary on
+static volatile LONG g_net_down;
+static volatile LONG g_net_failures;
+static DWORD      g_net_down_at;
 static BOOL       g_inited;
 static BOOL       g_alarm_only;             // guard process: alarm transport without presence workers
 
 static BOOL       g_owner;                 // this PC holds her (last reply)
 static BOOL       g_clear;                 // ... and the last holder let her go
+static long long  g_own_at;
 static BOOL       g_valid;                 // a reply confirmed the lease ...
 static DWORD      g_valid_until;           // ... until this tick (lease - margin from the request's send time)
 static BOOL       g_lease_hidden;          // this PC hid at its lease deadline while still the last known owner
@@ -191,7 +195,6 @@ static int        g_exp = -1;              // the pet's exp, last answer (-1 = n
 #define TP_PENDING_MS   10000      // shown ahead of a claim's answer: hidden again if none confirms her by then
 #define TP_TOUCH_GAP_MS 3000       // input claims a free Aimon at most this often
 static volatile LONG g_wait_ok;            // tick of the last successful `wait` answer (wait thread)
-static BOOL        g_free_parked;           // the last doc: another device's parked lease (UI thread): she is not drawn ahead of the wake, its answer shows her
 static volatile LONG g_takeable;           // the last doc: she is parked here, parked or lapsed elsewhere, or nobody's
 static DWORD      g_pending_until;         // shown ahead of a claim until this tick
 static long long  g_doc_now = 0;           // server time of the last applied doc: an older answer arriving late is dropped
@@ -234,7 +237,7 @@ static HANDLE     g_cmd_ev;                // auto-reset: a command is queued
 static HANDLE     g_stop_ev;               // manual-reset: shutting down
 static volatile LONG g_stopping;
 
-static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread, g_rwait_thread, g_rsend_thread, g_ag_thread;
+static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread, g_rwait_thread, g_rsend_thread, g_ag_thread, g_link_thread;
 
 // The relay's send queue: ready JSON bodies (they hold the secret: wiped after use).
 static CRITICAL_SECTION g_rq_cs;
@@ -467,6 +470,8 @@ static void parse_doc(const char *v, TpResult *r)
     r->seq = parse_ll(jfind(v, "seq"));
     r->lease = parse_ll(jfind(v, "lease"));
     r->nowms = parse_ll(jfind(v, "now"));
+    p = jfind(v, "ownAt");
+    r->own_at = parse_ll(p ? p : jfind(v, "credAt"));
     p = jfind(v, "exp");
     r->exp = p ? parse_ll(p) : -1;
     p = jfind(v, "state");
@@ -597,12 +602,15 @@ static int take_locked(TpHandles *h, HINTERNET *list, int n)
     return n;
 }
 
+static void post_kind(int kind);
+
 static char *zpost(const char *body, int timeout_ms, TpHandles *h, char *why, int cch)
 {
     HINTERNET net = NULL, con = NULL, req = NULL;
     DWORD timeout = (DWORD)timeout_ms, status = 0, len = sizeof(status);
     Buf out = {0};
     char chunk[8192];
+    LONG net_at_start = InterlockedCompareExchange(&g_net_down, 0, 0);
 
     why[0] = 0;
     net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
@@ -638,7 +646,31 @@ done:
     h_unreg(h, 2, req);
     h_unreg(h, 1, con);
     h_unreg(h, 0, net);
-    if (why[0] || out.failed || !out.p) { free(out.p); return NULL; }
+    if (why[0] || out.failed || !out.p) {
+        if (!strncmp(why, "connect ", 8) || !strncmp(why, "send ", 5) ||
+            !strncmp(why, "read ", 5) || !strncmp(why, "InternetOpen", 12)) {
+            DWORD flags;
+            BOOL notify = FALSE;
+            BOOL no_link = !InternetGetConnectedState(&flags, 0);
+            EnterCriticalSection(&g_h_cs);
+            if (net_at_start == InterlockedCompareExchange(&g_net_down, 0, 0)) {
+                if (g_net_failures < 2) ++g_net_failures;
+                if (g_net_failures >= 2 || no_link) {
+                    InterlockedExchange(&g_net_down, (LONG)(((DWORD)net_at_start + 2U) | 1U));
+                    notify = !(net_at_start & 1);
+                }
+            }
+            LeaveCriticalSection(&g_h_cs);
+            if (notify) post_kind(TP_RES_NET);
+        }
+        free(out.p); return NULL;
+    }
+    EnterCriticalSection(&g_h_cs);
+    if (net_at_start == InterlockedCompareExchange(&g_net_down, 0, 0)) {
+        g_net_failures = 0;
+        if (net_at_start & 1) InterlockedExchange(&g_net_down, net_at_start + 1);
+    }
+    LeaveCriticalSection(&g_h_cs);
     return out.p;
 }
 
@@ -1023,6 +1055,29 @@ static void post_command(int item)
     if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_TAILMON_DONE, 0, (LPARAM)r)) free(r);
 }
 
+// Only the worker probes WinINet. UI work is posted through the existing tick path.
+static DWORD WINAPI link_worker(LPVOID param)
+{
+    BOOL reported = FALSE;
+    (void)param;
+    while (!stopping()) {
+        DWORD flags;
+        if (!InternetGetConnectedState(&flags, 0)) {
+            LONG old;
+            EnterCriticalSection(&g_h_cs);
+            old = InterlockedCompareExchange(&g_net_down, 0, 0);
+            if (!(old & 1)) InterlockedExchange(&g_net_down, (LONG)(((DWORD)old + 2U) | 1U));
+            LeaveCriticalSection(&g_h_cs);
+            if (!reported) { post_kind(TP_RES_NET); reported = TRUE; }
+        } else {
+            reported = FALSE;
+            if (InterlockedCompareExchange(&g_net_down, 0, 0) & 1) post_tick();
+        }
+        if (WaitForSingleObject(g_stop_ev, 2000) != WAIT_TIMEOUT) break;
+    }
+    return 0;
+}
+
 static DWORD WINAPI wait_worker(LPVOID param)
 {
     long long since = 0;
@@ -1045,9 +1100,9 @@ static DWORD WINAPI wait_worker(LPVOID param)
         touched = wait_post(&since, why, sizeof(why));
         if (stopping()) break;
         if (why[0]) {
-            // Offline: soon at first, then every TP_RETRY_MS. A start at sign-in often comes before the network, and
-            // with a fixed 15 s she showed up to 15 s after it came up (the success below reads the presence at once).
-            DWORD retry = fails < 3 ? (DWORD)TP_RETRY_FIRST_MS << fails : TP_RETRY_MS;
+            // Retry a confirmed link loss every 3 s; other failures keep the normal backoff.
+            DWORD retry = (InterlockedCompareExchange(&g_net_down, 0, 0) & 1) ? 3000 :
+                          fails < 3 ? (DWORD)TP_RETRY_FIRST_MS << fails : TP_RETRY_MS;
             ++fails;
             had_error = TRUE;
             WaitForSingleObject(g_stop_ev, retry);
@@ -1801,28 +1856,6 @@ static void release_if_due(void)
     }
 }
 
-// The device in use shows her at once when she is free (parked, lapsed or nobody's): fresh = the doc came just now
-// or the long poll answered lately. Nobody else shows her then, so the claim's answer only confirms it; a refusal
-// sends her back out (apply_doc). Parked here and still drawn: nothing to show.
-static void show_ahead(BOOL fresh)
-{
-    DWORD now = GetTickCount();
-    if (!g_active || !g_got_reply || !InterlockedCompareExchange(&g_takeable, 0, 0)) return;
-    if (g_owner && g_parked && !secretary_presence_hidden()) {   // still drawn here: the claim takes the lease back
-        g_pending_until = now + TP_PENDING_MS;
-        return;
-    }
-    if (!fresh && now - (DWORD)InterlockedCompareExchange(&g_wait_ok, 0, 0) >= TP_FRESH_MS) return;
-    g_pending_until = now + TP_PENDING_MS;
-    // A parked holder may be back on its own screen-on before this wake lands (its unlock claim shows her there from its own
-    // clear answer): no drawing ahead, the wake's answer (granted = clear) shows her. Nobody's and lapsed leases are shown ahead.
-    if (g_free_parked) return;
-    if (!secretary_presence_hidden()) return;
-    app_log(L"tailmon: free, showing her ahead of the claim");
-    secretary_presence_arrive(g_doc_has_state ? g_doc_state : NULL, TRUE);
-    tailmon_presence_menu_changed();
-}
-
 // ---------------------------------------------------------------------------
 // The relay, UI thread (see the top of this file)
 
@@ -1959,22 +1992,6 @@ static BOOL relay_seen_add(const TpResult *r)
     return TRUE;
 }
 
-// She shows here at once on the holder's word (`gone`), continuing from the last known state, ahead of this server's
-// answer. It becomes normal when a presence names this PC and says clear; a stale answer (g_prov_base) is ignored
-// meanwhile and a missing confirmation hides her again after TP_PENDING_MS (the timer: no confirmed lease).
-static void relay_show(const char *from, const char *state)
-{
-    if (!secretary_presence_hidden()) return;
-    g_prov = TRUE;
-    g_prov_base = g_seq;
-    snprintf(g_prov_from, sizeof(g_prov_from), "%s", from);
-    g_pending_until = GetTickCount() + TP_PENDING_MS;
-    g_hold_until = 0;
-    app_log(L"tailmon: %hs says she is gone, showing her ahead of the server", from);
-    secretary_presence_arrive(state ? state : g_doc_has_state ? g_doc_state : NULL, TRUE);
-    tailmon_presence_menu_changed();
-}
-
 // A summon of this PC that failed at the server: its `gone`, if it is still on its way, must not show her.
 static BOOL summon_cancelled(const char *re)
 {
@@ -2057,13 +2074,13 @@ static void relay_on_msg(const TpResult *r)
                 enqueue(TP_CMD_CLAIM, "wake", 0);
             } else {
                 // a parked holder: wake only, no drawing ahead (P7); a summon meanwhile finds her pending (P8)
-                g_free_parked = TRUE;
                 g_pending_until = GetTickCount() + TP_PENDING_MS;
                 enqueue(TP_CMD_CLAIM, "wake", 0);
             }
             if (holding_for) g_pending_until = GetTickCount() + TP_PENDING_MS;
-        } else if (r->rto[0] && strcmp(r->rto, g_me) == 0 && !summon_cancelled(r->rre)) {
-            relay_show(r->rby, r->has_state ? r->state : NULL);
+        } else if (r->rto[0] && strcmp(r->rto, g_me) == 0 && g_sum_k[0] &&
+                   strcmp(r->rre, g_sum_k) == 0 && !summon_cancelled(r->rre)) {
+            enqueue_get();   // the server must confirm the holder's release before arrival
         }
         break;
     case TP_RM_APP:
@@ -2109,7 +2126,6 @@ static void apply_doc(TpResult *r, const char *where)
     if (r->nowms > 0) g_doc_now = r->nowms;
     parcel_bag(r->bag);   // before she may arrive below: the teleport in shows the bag
     InterlockedExchange(&g_takeable, g_active && (owner_me ? r->parked : free_doc));
-    g_free_parked = !owner_me && r->has_owner && r->parked && free_doc;
     if (!owner_me) {
         g_doc_has_state = r->has_state;
         if (r->has_state) memcpy(g_doc_state, r->state, sizeof(g_doc_state));
@@ -2134,6 +2150,7 @@ static void apply_doc(TpResult *r, const char *where)
         snprintf(g_took_from, sizeof(g_took_from), "%s", r->has_from ? r->from : r->seq == g_seq + 1 ? prev_dev : "");
     }
     g_seq = r->seq;
+    g_own_at = owner_me ? r->own_at : 0;
     g_has_owner = r->has_owner;
     if (r->exp >= 0) g_exp = (int)(r->exp > 2000000000 ? 2000000000 : r->exp);
     g_release_due = from_me && !r->released && !owner_me;
@@ -2179,7 +2196,12 @@ static void apply_doc(TpResult *r, const char *where)
             g_valid = TRUE;
             g_valid_until = r->sent + (DWORD)(left > 0x7FFFFFFF ? 0x7FFFFFFF : left);
         }
-        if (g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 && secretary_presence_hidden() && !hold_active()) {
+        if (g_clear && g_valid && r->own_at <= 0 && !g_renew_busy && !g_parked) {
+            g_renew_busy = enqueue(TP_CMD_RENEW, "", g_seq);
+            if (g_renew_busy) g_last_renew = GetTickCount();
+        }
+        if (!(InterlockedCompareExchange(&g_net_down, 0, 0) & 1) && r->own_at > 0 &&
+            g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 && secretary_presence_hidden() && !hold_active()) {
             app_log(g_lease_hidden ? L"tailmon: lease confirmed, resuming in place (%hs)"
                                    : L"tailmon: arrive from %hs", where);
             BOOL teleport = !g_lease_hidden;
@@ -2217,7 +2239,7 @@ static void apply_doc(TpResult *r, const char *where)
         g_other_expire = 0;
         // Nobody holds her: this PC takes her on start, or when it is in use. Sent away (소환 해제): she stays away, on a
         // start too, until the summon icon (or 소환 anywhere) asks for her; the server refuses every claim meanwhile.
-        if (!r->away && (first_claim || in_use)) { show_ahead(TRUE); enqueue(TP_CMD_CLAIM, "wake", 0); }   // `wake`: nobody's now, and only if still so
+        if (!r->away && (first_claim || in_use)) { enqueue(TP_CMD_CLAIM, "wake", 0); }   // `wake`: nobody's now, and only if still so
         return;
     }
     g_other_known = TRUE;
@@ -2229,7 +2251,6 @@ static void apply_doc(TpResult *r, const char *where)
         // An expired lease is taken only by a device in use; else the next claim trigger does it.
         if (in_use) {
             app_log(L"tailmon: %hs %hs, claiming", r->owner, r->parked ? "parked her" : "let the lease run out");
-            show_ahead(TRUE);
             enqueue(TP_CMD_CLAIM, "wake", 0);   // not "lease": last caller wins, and this document may be older than the other device's claim
         }
     }
@@ -2402,7 +2423,8 @@ static void dismiss_failed(BOOL answered)
     }
     g_hold_until = 0;
     tray_balloon(TX(T_SEC_TITLE), TX(T_PR_DISMISS_FAIL));
-    if (g_active && g_owner && !g_parked && g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 &&
+    if (g_active && g_owner && !g_parked && g_clear && g_valid && g_own_at > 0 &&
+        !(InterlockedCompareExchange(&g_net_down, 0, 0) & 1) && (long)(GetTickCount() - g_valid_until) < 0 &&
         secretary_presence_hidden()) {
         app_log(L"tailmon: the dismiss did not reach the server, showing her again");
         secretary_presence_arrive(NULL, TRUE);
@@ -2505,6 +2527,9 @@ void tailmon_presence_on_done(LPARAM lp)
         app_log(L"aimon: web command %d", r->item);
         if (!tray_remote_command(r->item)) app_log(L"aimon: web command %d is not in the menu now", r->item);
         tailmon_presence_menu_changed();
+        break;
+    case TP_RES_NET:
+        tailmon_presence_on_timer();   // start the offline grace on the UI thread
         break;
     case TP_RES_TICK:
         enqueue_get();
@@ -2612,6 +2637,7 @@ void tailmon_presence_start(void)
     if (g_cmd_ev && g_stop_ev) {
         g_cmd_thread = CreateThread(NULL, 0, cmd_worker, NULL, 0, NULL);
         g_wait_thread = CreateThread(NULL, 0, wait_worker, NULL, 0, NULL);
+        g_link_thread = CreateThread(NULL, 0, link_worker, NULL, 0, NULL);
         g_poll_thread = CreateThread(NULL, 0, poll_worker, NULL, 0, NULL);
         if (g_rs_ev) {
             g_rwait_thread = CreateThread(NULL, 0, relay_wait_worker, NULL, 0, NULL);
@@ -2692,15 +2718,16 @@ void tailmon_presence_stop(void)
     until = GetTickCount() + TP_JOIN_MS;
     app_quit_step(L"presence: workers");
     {
-        HANDLE *threads[6];
-        static const WCHAR *const names[6] = { L"command", L"wait", L"poll", L"relay wait", L"relay send", L"agenda" };
+        HANDLE *threads[7];
+        static const WCHAR *const names[7] = { L"command", L"wait", L"poll", L"relay wait", L"relay send", L"agenda", L"link" };
         threads[0] = &g_cmd_thread;
         threads[1] = &g_wait_thread;
         threads[2] = &g_poll_thread;
         threads[3] = &g_rwait_thread;
         threads[4] = &g_rsend_thread;
         threads[5] = &g_ag_thread;
-        stuck = join_threads(threads, names, 6, until, L"tailmon");
+        threads[6] = &g_link_thread;
+        stuck = join_threads(threads, names, 7, until, L"tailmon");
     }
     if (!stuck && g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
     app_quit_step(L"presence: parcel");
@@ -2785,7 +2812,11 @@ static void hide_parked(const wchar_t *why)
 void tailmon_presence_event(int ev)
 {
     if (!g_inited) return;
-    if (ev != TP_EV_AWAY && ev != TP_EV_SUSPEND && parked_unheard()) hide_parked(L"waking without word from the account");
+    if (ev != TP_EV_AWAY && ev != TP_EV_SUSPEND && g_parked &&
+        !secretary_presence_hidden() && !input_session_away() && input_screen_on())
+        hide_parked(L"waking; waiting for a fresh claim");
+    else if (ev != TP_EV_AWAY && ev != TP_EV_SUSPEND && parked_unheard())
+        hide_parked(L"waking without word from the account");
     switch (ev) {
     case TP_EV_ON:
         refresh_active();
@@ -2796,7 +2827,6 @@ void tailmon_presence_event(int ev)
         break;
     case TP_EV_UNLOCK:
         if (g_active && g_got_reply && (!g_owner || g_parked)) {
-            show_ahead(FALSE);
             enqueue(TP_CMD_CLAIM, claim_reason("unlock"), 0);
         }
         break;
@@ -2804,7 +2834,6 @@ void tailmon_presence_event(int ev)
         // input while she is free: `wake` takes her only from nobody (never from a phone in use)
         if (input_session_away()) break;
         if (g_active && g_got_reply && InterlockedCompareExchange(&g_takeable, 0, 0)) {
-            show_ahead(FALSE);
             enqueue(TP_CMD_CLAIM, "wake", 0);
         }
         break;
@@ -2815,7 +2844,6 @@ void tailmon_presence_event(int ev)
     case TP_EV_INPUT:
         if (input_session_away()) break;   // the display came on at the lock screen: unlock claims
         if (g_active && g_got_reply && (!g_owner || g_parked)) {
-            show_ahead(FALSE);
             enqueue(TP_CMD_CLAIM, claim_reason("input"), 0);
         }
         break;
@@ -2862,6 +2890,18 @@ void tailmon_presence_on_timer(void)
             if (g_shown_ms + dt <= TP_SHOWN_KEEP_MS) g_shown_ms += dt;   // at most a day is kept
     }
     if (!g_active) { if (g_ag_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; } return; }
+    if (InterlockedCompareExchange(&g_net_down, 0, 0) & 1) {
+        if (!g_net_down_at) g_net_down_at = now ? now : 1;
+        if (g_sum_at) summon_fail(TX(T_PR_NO_NET));
+        if (!secretary_presence_hidden() && (g_parked || (DWORD)(now - g_net_down_at) >= 3000)) {
+            g_prov = FALSE;
+            g_pending_until = now;
+            g_valid = FALSE;
+            g_lease_hidden = FALSE;
+            secretary_presence_leave(!g_parked);
+            tailmon_presence_menu_changed();
+        }
+    } else g_net_down_at = 0;
     parcel_sync();      // aimon_parcel.c: her bag
     notes_on_timer();   // aimon_notes.c: a note whose time came, a shortcut tip
     if (parked_unheard()) hide_parked(L"no word from the account for 35 s");   // in the dark, before any wake
@@ -2880,7 +2920,7 @@ void tailmon_presence_on_timer(void)
     if (g_owner && !g_parked && !g_renew_busy &&
         ((long)(now - g_last_renew) >= TP_RENEW_MS ||
          (g_valid && (long)(g_valid_until - now) < TP_RENEW_SOON_MS && (long)(now - g_last_renew) >= TP_RENEW_RETRY_MS) ||
-         (secretary_presence_hidden() && !hold_active() && (!g_valid || (long)(now - g_valid_until) >= 0) &&
+         (secretary_presence_hidden() && !hold_active() && (!g_valid || g_own_at <= 0 || (long)(now - g_valid_until) >= 0) &&
           (long)(now - g_last_renew) >= TP_RENEW_RETRY_MS))) {
         g_renew_busy = enqueue(TP_CMD_RENEW, "", g_seq);
         if (g_renew_busy) g_last_renew = now;
@@ -2937,6 +2977,11 @@ void tailmon_presence_menu_changed(void)
 void tailmon_presence_summon(void)
 {
     if (!g_inited || !tailmon_presence_can_summon()) return;
+    if (InterlockedCompareExchange(&g_net_down, 0, 0) & 1) {
+        tray_balloon(TX(T_SEC_TITLE), TX(T_PR_NO_NET_TAP));
+        enqueue_get();
+        return;
+    }
     if (g_sum_at && tailmon_presence_summon_state(NULL, 0) == 1) return;   // on her way: a second tap does nothing
     // Already hers and shown: the server has nothing to change, so a summon used to do nothing while she stood
     // off every monitor (Kim 2026-12-02: "aimon goes off screen and never return even when i click 소환").
@@ -2997,6 +3042,10 @@ void tailmon_presence_dismiss(void)
 int tailmon_presence_summon_state(WCHAR *msg, int cch)
 {
     DWORD now = GetTickCount();
+    if (g_inited && g_active && (InterlockedCompareExchange(&g_net_down, 0, 0) & 1) && secretary_presence_offscreen()) {
+        if (msg && cch > 0) lstrcpynW(msg, TX(T_PR_NO_NET), cch);
+        return 3;
+    }
     if (g_sum_at) {
         if (!g_inited || !secretary_presence_hidden()) g_sum_at = 0;   // she is here (shown ahead of the claim's answer too)
         else if (now - g_sum_at >= TP_SUMMON_MS) summon_fail(TX(T_PR_SUMMON_FAIL));
@@ -3029,7 +3078,8 @@ BOOL tailmon_presence_can_summon(void)
 // this PC's screen. False until the server answered (no flash of the widget at start) and while she is coming here.
 BOOL tailmon_presence_elsewhere(void)
 {
-    return g_inited && g_active && g_got_reply && (!g_owner || g_parked) && secretary_presence_offscreen();
+    return g_inited && g_active && secretary_presence_offscreen() &&
+           ((InterlockedCompareExchange(&g_net_down, 0, 0) & 1) || (g_got_reply && (!g_owner || g_parked)));
 }
 
 void tailmon_presence_send(void)

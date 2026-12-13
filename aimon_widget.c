@@ -389,7 +389,7 @@ static void render(void)
                 GdipDrawArc(g, pen, cx - rr, cy - rr, rr * 2, rr * 2, start, 100);
                 GdipDeletePen(pen);
             }
-        } else if (GdipCreatePen1(argb((int)(230 * k * g_alpha), 255, 120, 140), (REAL)wpx(2), UnitPixel, &pen) == Ok) {
+        } else if (GdipCreatePen1(argb((int)((g_mode_kind == 3 ? 110 : 230) * k * g_alpha), g_mode_kind == 3 ? 160 : 255, g_mode_kind == 3 ? 160 : 120, g_mode_kind == 3 ? 160 : 140), (REAL)wpx(2), UnitPixel, &pen) == Ok) {
             GdipDrawEllipse(g, pen, cx - rr, cy - rr, rr * 2, rr * 2);
             GdipDeletePen(pen);
         }
@@ -450,7 +450,7 @@ static BOOL sync_mode(void)
     int m;
     note[0] = 0;
     m = tailmon_presence_summon_state(note, 40);
-    if (m == 2) lstrcpynW(g_note, note, 40);
+    if (m == 2 || m == 3) lstrcpynW(g_note, note, 40);
     if (m == g_mode) return FALSE;
     g_mode = m;
     if (m) g_mode_kind = m;

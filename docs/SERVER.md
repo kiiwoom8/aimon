@@ -261,7 +261,7 @@ after hiding her on its screen, or `fromLease` passed. The owner shows her only 
 closed: the holder renews every 30 s, early when less than 20 s of confirmed time is left, and again 5 s after a
 failed renew (since 2026-12-01: one lost renew used to walk her off and back), and hides by itself once no reply
 confirmed its lease within lease - 30 s, counted from when that request was sent, so an offline holder is gone before `fromLease`; a device that is not
-signed in or has no answer yet shows nothing. A PC claims on its first input after >= 5 minutes idle, unlock, resume
+signed in or has no answer yet shows nothing. A device shows her only on its own grant (2026-12-13): an answer naming it the owner, `clear`, and `ownAt` > 0; with `ownAt` 0 (handed to it by `summon` from the web page or another device) it renews first, so `handTo_` waits for it on the next hand-over. Nothing is drawn ahead of a claim, and nothing while the device has no network (docs/tailmon-presence.md "Offline and the grant"). A PC claims on its first input after >= 5 minutes idle, unlock, resume
 and its display coming back on (not at the lock screen); the phone on unlock, and `wake` when its screen turns on;
 every device long-polls `wait`. `tools/presence_test.mjs` checks park and wake offline (release.yml, deploy).
 
@@ -392,23 +392,20 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
   summon failed at this server. The relay itself also sends `{t: 'update', os, v}` (no `by`, no `k`; "Instant updates" below).
 - **Rules** (docs/tailmon-presence.md; `tailmon_presence.c`, `TailmonService.java`, `server/web.html`):
   - A target-initiated summon (PC tray / orb, phone widget / bubble / app) sends the relay `summon` and the server's `summon`
-    in parallel; a refused or lost server call sends `cancel` and undoes what was shown ahead. The web page sends its relay
+    in parallel; a refused or lost server call sends `cancel` (the holder's hold ends; nothing was shown ahead). The web page sends its relay
     `summon` only after the server answered yes (it is not the target and must not move her before the server agreed).
   - The device showing her, hearing a `summon` for another device (not older than its presence seq), walks off at once
     (360 ms), hides, says `gone {to, re, state}` and stays hidden for 15 s while its normal flow (long poll, `release`) follows the
-    server. After 15 s, or on a `cancel`, she shows again only through its own renew that confirms its seq. A PC that shows
-    her ahead of its own claim (it took her at once from a parked phone, no owner yet) leaves on a `summon` the same way: the
-    phone turning on (claim `unlock` + relay `summon`, 2026-12-12) must not meet her still shown on a PC in use.
-  - The target, hearing `gone` with `to` = itself from the device it last knew as her holder (or from any device when its
-    last presence said nobody or a parked or lapsed holder), shows her at once from the `gone`'s `state` (the holder's state
-    since its last 30 s renew would be lost otherwise), else from the last known state. A presence naming
-    another owner, no confirmation within 10 s or a failed summon hides her again; a long-poll answer not newer than the
-    presence she was shown on is ignored meanwhile. A `gone` that answers a summon that failed here (`re`) is ignored.
+    server. After 15 s, or on a `cancel`, she shows again only through its own renew that confirms its seq.
+  - The target draws nothing on a `gone` (2026-12-13): it shows her only on the server's answer naming it the owner with
+    `clear` and `ownAt` > 0, about 0.3 s after the tap (the holder's long poll brings the hand-over, it `release`s, the
+    target's long poll brings `clear`). Treating `gone` as `clear` would leave `from` on the old holder in `handTo_`, so a
+    summon back to it could skip waiting for the device still showing her.
   - Parking (sleep, lock, display off, screen off) sends `gone {parked: true}` after the park; a device in use takes her
     (`wake` claim) without waiting for its long poll. This ends a hold too: a PC hidden for a device's summon (15 s) takes
     her back at once when that same device parks (phone on, then off again within the hold), through the same `wake` claim.
   - A parked holder's Aimon is never drawn ahead of the claim (2026-12-12): the PC sends the `wake` and shows her on its
-    answer (a refusal costs nothing on screen; nobody's and lapsed leases are still shown ahead). A `summon` that finds the PC
+    answer (a refusal costs nothing on screen; since 2026-12-13 nobody's and lapsed leases are not shown ahead either, PC and phone). A `summon` that finds the PC
     hidden with its `wake` in flight sets the hold at once and says `gone {to, re}` (she is not on this screen), so the
     granted answer cannot draw her.
   - A claim sent from a document that may be stale is a `wake` (PC: nobody's, parked or lapsed holder, the `lease` and `first`

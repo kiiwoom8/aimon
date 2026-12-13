@@ -104,6 +104,25 @@ public class TailmonService extends Service {
     private boolean kbUp, fullscreen;     // the two reasons
     private Aware awareness;              // full screen, music, the night, hunger (the PC's aimon_aware.c)
     private boolean answered;             // the server answered since this service started (the widget waits for it)
+    /* Offline = no Aimon on this phone (Kim 2026-12-13: "when there is no network connection, aimon appears on phone though
+       sync between device could be broken"): she exists on one device only, and only the server says which. Without a
+       network this phone cannot know, so it draws her nowhere and shows the orb in its offline look instead. She comes
+       back only through a server answer (netUp turns true on the network's return and on any answer). */
+    private volatile boolean netUp = true;
+    /** elapsedRealtime of the last network event (lost or back): an answer to a request sent before it proves nothing about
+     *  the network now (a reply queued before the loss must not cancel the walk-off), so only a later one sets netUp */
+    private volatile long netEventAt;
+    private final Object netLock = new Object();   // netEventAt and netUp change together: the callback thread and main never interleave a compare and a write
+
+    private void netEvent(boolean up) {
+        synchronized (netLock) { netEventAt = android.os.SystemClock.elapsedRealtime(); netUp = up; }
+    }
+
+    private void netAnswered(long sent) {
+        synchronized (netLock) { if (sent > netEventAt) netUp = true; }
+    }
+    private static final long OFFLINE_GRACE_MS = 3000;   // a network that is back within this does not send her off
+    private long renewedSeq = -1;         // the ownership (seq) this phone already renewed to take her (a hand-over it never took)
     /* the orb's feedback after a tap (as aimon_widget.c): 소환 중… until she shows here (15 s at most), else the reason */
     private static final long SUMMON_MS = 15000, SUMMON_FAIL_MS = 2600, SUMMON_POLL_MS = 1000;
     private long summonAt;                // elapsedRealtime of the summon in progress, 0 = none
@@ -327,7 +346,9 @@ public class TailmonService extends Service {
         pf.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         ContextCompat.registerReceiver(this, power, pf, ContextCompat.RECEIVER_NOT_EXPORTED);
         updatePower();
+        netUp = getSystemService(ConnectivityManager.class).getActiveNetwork() != null;
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
+        main.post(this::refreshWidget);
         screenOn = getSystemService(PowerManager.class).isInteractive();
         main.post(count);
         main.postDelayed(updateCheck, 60000);
@@ -467,8 +488,53 @@ public class TailmonService extends Service {
 
     private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
         @Override
-        public void onAvailable(Network n) { main.post(() -> { if (!destroyed && screenOn) { get(); online(); if (wakeTaking) attemptWake(wakeGen); } }); }
+        public void onAvailable(Network n) {
+            netEvent(true);
+            main.post(() -> {
+                if (destroyed) return;
+                main.removeCallbacks(offlineCheck);
+                if (screenOn) { get(); online(); if (wakeTaking) attemptWake(wakeGen); }
+                // she was walked off for the lost network and the doc still says she is this phone's: take her back at
+                // once (the server renews a lapsed lease of the same seq; its answer shows her), not at the next poll
+                if (screenOn && doc != null && me.equals(str(doc, "owner")) && !present && !parkedHere && !holdActive()
+                        && unlocked() && Account.signedIn(TailmonService.this)) renewToTake();
+                refreshWidget();
+            });
+        }
+
+        @Override
+        public void onLost(Network n) {
+            netEvent(false);   // the default callback: no other network took over
+            main.post(() -> {
+                if (destroyed) return;
+                main.removeCallbacks(offlineCheck);
+                main.postDelayed(offlineCheck, OFFLINE_GRACE_MS);
+                refreshWidget();
+            });
+        }
     };
+
+    /** 3 s after the network went: still none, so this phone cannot know who has her and shows nobody (the orb shows) */
+    private final Runnable offlineCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed || netUp) return;
+            if (summonAt != 0) failSummon(Tx.t("W_NO_NET"));
+            if (present && screenOn) {
+                hiddenLeaseSeq = -1;   // the return teleports in
+                leave();               // doc and validUntil stay: the renew on reconnect takes her back
+            } else if (present) expireLease();   // parked and drawn on the dark screen
+            refreshWidget();
+        }
+    };
+
+    /** renew this phone's own ownership now so that its answer shows her (apply -> arrive); at most every 3 s */
+    private void renewToTake() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (doc == null || now - lastRenew < 3000) return;
+        lastRenew = now;
+        call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
+    }
 
     /* ------------------------------------------------------------ presence calls */
 
@@ -485,6 +551,7 @@ public class TailmonService extends Service {
         relayChan = Account.cache(this).getString("relay", "");   // the new account's channel (or "": read from whoami)
         stopWakeTake();
         prov = false;
+        renewedSeq = -1;
         holdUntil = 0;
         knownDev = "";
         knownFree = false;
@@ -518,6 +585,7 @@ public class TailmonService extends Service {
                     if (destroyed || !id.device.equals(Account.device(this))) return;
                     me = id.device;
                     problem = "";
+                    netAnswered(sent);   // an answer to a request sent after the last network event
                     if ("put".equals(fn)) return;
                     if ("dismiss".equals(fn)) dismissing = false;
                     apply(v, sent, !"presence".equals(fn));
@@ -526,6 +594,7 @@ public class TailmonService extends Service {
                 main.post(() -> {
                     if (destroyed || !requestedBy.equals(Account.device(this))) return;
                     problem = Account.message(e);
+                    if ("renew".equals(fn)) renewedSeq = -1;   // a lost renew that took a hand-over: the next answer tries again
                     if ("renew".equals(fn) || "park".equals(fn) || "send".equals(fn) || "dismiss".equals(fn))
                         keepShown(args.optLong(args.length() - 1));   // the last argument is the lit time
                     if ("summon".equals(fn)) { failSummon(summonReason(e)); relayCancel(); }
@@ -545,27 +614,10 @@ public class TailmonService extends Service {
         long now = SystemClock.elapsedRealtime();
         wakeFromParked = present && parkedHere;
         if (present && !wakeFromParked) return;
-        if (wakeFromParked) {
-            boolean fresh = relayReady && poller != null && poller.isAlive() && polling && doc != null
-                    && me.equals(str(doc, "owner")) && doc.optBoolean("parked")
-                    && parkedConfirmedAt >= darkSince + 2000 && now - parkedConfirmedAt < FRESH_MS;
-            if (fresh) {
-                pendingUntil = now + AHEAD_MS;
-                brain.resumeHere();
-                if (darkSince > 0) brain.back(now - darkSince);
-                wakeFromParked = false;
-                prov = true;
-                provBase = docSeq();
-                provFrom = me;
-            } else expireLease();
-        } else if (freeElsewhere && relayReady) {
-            showAhead(false);
-            if (present) {
-                prov = true;
-                provBase = docSeq();
-                provFrom = knownDev;
-            }
-        }
+        // A parked pet never shows before its own claim's answer (Kim's single-device rule; 연우's review): she parked, the
+        // server counts her as gone, and another device may have taken her since. Hidden now, she teleports in on the
+        // answer of this wake's claim (mine, clear, ownAt > 0: apply -> arrive). A free pet is the same: no drawing ahead.
+        if (wakeFromParked) expireLease();
         wakeTaking = true;
         wakeStarted = now;
         wakeConfirmed = false;
@@ -661,12 +713,33 @@ public class TailmonService extends Service {
 
     private void summonHere() {
         if (summonAt != 0) return;   // on her way already: a second tap does nothing
+        if (!netUp && !networkProbe()) {   // offline: no summon, no leaving (the other device may still hold her)
+            Toast.makeText(this, Tx.t("E_NO_NET"), Toast.LENGTH_LONG).show();
+            refreshWidget();
+            return;
+        }
         holdUntil = 0;               // asked for again after hiding for another's summon: this phone wants her now
         if (!present) beginSummon();
         // the relay and the server in parallel: the holder hears the relay in ~0.1 s and walks off at once; the
         // server's answer (and the holder's release through it) only confirms
         summonK = present ? "" : relaySend("summon", me, false, "");
         call("summon", new JSONArray().put(""));
+    }
+
+    /** the flag may have missed the network's return: ask the system once before a tap is refused */
+    private boolean networkProbe() {
+        synchronized (netLock) {   // under the lock: a loss reported before this read stays reported, and a later one follows it
+            try {
+                ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                android.net.NetworkCapabilities c = cm.getNetworkCapabilities(cm.getActiveNetwork());
+                if (c != null && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    netEventAt = android.os.SystemClock.elapsedRealtime();
+                    netUp = true;
+                    return true;
+                }
+            } catch (RuntimeException ignored) { /* no permission or no network */ }
+        }
+        return false;
     }
 
     private void beginSummon() {
@@ -781,17 +854,6 @@ public class TailmonService extends Service {
             lastRenew = android.os.SystemClock.elapsedRealtime();
             call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
         }
-    }
-
-    /** She is free (another device parked her, its lease lapsed, or nobody has her) and this phone is in use: she
-     *  shows now, ahead of the claim's answer, which only confirms her or sends her out (apply). Nobody else shows
-     *  her then. fresh: the doc came just now; else the long poll must have answered lately. */
-    private void showAhead(boolean fresh) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (present || doc == null || !freeElsewhere || !screenOn || !unlocked() || !answered) return;
-        if (!fresh && now - pollOkAt >= FRESH_MS) return;
-        pendingUntil = now + AHEAD_MS;
-        arrive(doc.opt("state"), false);
     }
 
     /** the long poll runs while the screen is on, while she is parked here on the dark screen, and for a while after
@@ -1296,17 +1358,17 @@ public class TailmonService extends Service {
             }
             if (m.optBoolean("parked")) {
                 if (wakeTaking) return;
-                // a holder went dark (sleep, lock, display off, screen off): this phone in use takes her at once, and the
-                // `wake` claim confirms or sends her back
+                // a holder went dark (sleep, lock, display off, screen off): this phone in use claims her at once; the
+                // claim's answer shows her (a second device may be claiming too, and only the server picks one)
                 if (mine) return;
-                freeElsewhere = true;
-                relayShow(by, m.opt("state"));
+                freeElsewhere = true;   // claim only: she shows on the claim's answer, never on the relay's word
                 lastWake = android.os.SystemClock.elapsedRealtime();
                 call("claim", new JSONArray().put("wake").put(""));
-            } else if (to.equals(me) && !cancelled.contains(m.optString("re"))
-                    && (!wakeTaking || wakeNonces.contains(m.optString("re")))) {
-                relayShow(by, m.opt("state"));
             }
+            // a `gone` addressed to this phone (the holder walked off for its summon) draws nothing: she shows only on the
+            // server's own document (owner = this phone, clear, not parked, ownAt > 0, lease valid; apply). The relay only
+            // makes the holder leave early; the holder's release makes the document clear (연우's review: a client that
+            // treated `gone` as clear desynced handTo_'s from / fromLease).
         } else if ("cancel".equals(t)) {
             // the summon failed at the server: shown again through the normal path, a renew that confirms her
             if (holdUntil != 0 && (m.optString("re").isEmpty() ? to.equals(holdTo) : m.optString("re").equals(holdRe))) {
@@ -1328,18 +1390,8 @@ public class TailmonService extends Service {
         }
     };
 
-    /** she shows here at once on the holder's word (`gone`), continuing from the last known state, ahead of the server's
-     *  answer. It becomes normal when a presence names this phone and says clear; a stale answer (provBase) is ignored
-     *  meanwhile, and without a confirmation the fail-closed check hides her after AHEAD_MS. */
-    private void relayShow(String from, Object state) {
-        if (present || !screenOn || !unlocked() || doc == null || !Settings.canDrawOverlays(this)) return;
-        prov = true;
-        provBase = docSeq();
-        provFrom = from;
-        pendingUntil = android.os.SystemClock.elapsedRealtime() + AHEAD_MS;
-        holdUntil = 0;
-        arrive(state != null && state != JSONObject.NULL ? state : doc.opt("state"), false);
-    }
+    /** when the holder itself last took or kept her (server `ownAt`; a build before it: `credAt`); 0 = handed to it, never taken */
+    private static long ownAtOf(JSONObject d) { return d.has("ownAt") ? d.optLong("ownAt") : d.optLong("credAt"); }
 
     /* ------------------------------------------------------------ who holds her */
 
@@ -1351,6 +1403,7 @@ public class TailmonService extends Service {
         // An answer the server wrote before the last applied one (a long poll and a call crossing) is old news. By
         // the server's clock: comparing leases dropped every park (its lease is now, earlier than the renew's), so a
         // PC that parked her stayed live here and the screen-on `wake` never came.
+        netAnswered(sent);   // a server answer to a request sent after the last network event: there is a network
         long dnow = d.optLong("now", 0);
         // ... and one of the same millisecond with a lower seq (a renew answered in the dismiss's millisecond came back after it)
         if (dnow > 0 && (dnow < docNow || (dnow == docNow && doc != null && d.optLong("seq") < doc.optLong("seq")))) return;
@@ -1421,9 +1474,19 @@ public class TailmonService extends Service {
                     return;
                 }
             }
-            if (d.optBoolean("clear") && valid && !present && screenOn && unlocked() && Account.signedIn(this) && !holdActive()) {
-                arrive(d.opt("state"), d.optLong("seq") == hiddenLeaseSeq);
-                hiddenLeaseSeq = -1;
+            if (d.optBoolean("clear") && !d.optBoolean("parked") && valid && !present && screenOn && unlocked() && Account.signedIn(this) && !holdActive()) {
+                // Handed to this phone (web page, another device) and never taken: the server still counts the previous
+                // holder as the one on a screen. Take her first (a renew); the answer carries ownAt, then she shows. Two
+                // summons in a row cannot both be granted a clear show (the server waits for this phone on the next hand-over).
+                long own = ownAtOf(d);
+                if (own > 0) {
+                    arrive(d.opt("state"), d.optLong("seq") == hiddenLeaseSeq);
+                    hiddenLeaseSeq = -1;
+                } else if (sent > 0 && renewedSeq != d.optLong("seq")) {
+                    renewedSeq = d.optLong("seq");
+                    lastRenew = 0;
+                    renewToTake();
+                }
             }
         } else {
             // shown ahead of this phone's claim: a doc that still says she is free is older than the claim
@@ -1437,11 +1500,11 @@ public class TailmonService extends Service {
             if (pending) { /* the claim is on its way */ }
             else if (away) { /* sent away: only the summon icon (or 소환 anywhere) brings her; the server refuses a claim */ }
             else if (wakeTaking) { /* wait for this wake to confirm ownership */ }
-            else if (d.optString("owner").isEmpty() && sent > 0 && screenOn && unlocked()) { showAhead(true); wake(); }
+            else if (d.optString("owner").isEmpty() && sent > 0 && screenOn && unlocked()) { wake(); }
             // the holder parked her (a PC that slept, locked or turned its display off) or let its lease run out
             // while this phone's screen is on: take her now
             else if (sent > 0 && screenOn && unlocked() && Account.signedIn(this)
-                    && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now")) && wake()) showAhead(true);
+                    && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now"))) wake();
         }
         if (wakeTaking && screenOn && unlocked() && sent >= wakeStarted) {
             if (mine && d.optBoolean("clear") && !d.optBoolean("parked")) { prov = false; wakeConfirmed = true; stopWakeTake(); }
@@ -1463,7 +1526,7 @@ public class TailmonService extends Service {
        kept her lease, so the wake claim came back as a resume and she popped in. Only a lease renewed while the
        screen stayed lit restores the same spot without the effect. */
     private void arrive(Object state, boolean resume) {
-        if (!Settings.canDrawOverlays(this)) return;
+        if (!Settings.canDrawOverlays(this) || !netUp) return;   // offline: nobody is drawn (the server's word is missing)
         present = true;
         parkedHere = false;
         endSummon();   // she is here: the orb's summoning state ends (the orb fades out)
@@ -1538,8 +1601,15 @@ public class TailmonService extends Service {
         boolean summoning = summonAt != 0 || summonFailing;
         boolean elsewhere = answered && doc != null && !present && !(attached && brain.visible())
                 && (!me.equals(doc.optString("owner")) || doc.optBoolean("parked") || !screenOn || summoning);
-        boolean want = elsewhere && enabled(this) && Account.signedIn(this) && Settings.canDrawOverlays(this)
-                && (problem.isEmpty() || summoning) && !typing;   // the orb fades out while the keyboard is up
+        boolean ok = enabled(this) && Account.signedIn(this) && Settings.canDrawOverlays(this) && !typing;   // the orb fades out while the keyboard is up
+        // Offline (netUp): the orb stays whatever `problem` says and without a server answer (a cold start with no network
+        // has none), in its offline look: no Aimon is drawn here, and a tap explains instead of summoning.
+        boolean offline = !netUp && ok && !present && !(attached && brain.visible());
+        boolean want = offline || (elsewhere && ok && (problem.isEmpty() || summoning));
+        if (want) {
+            if (offline && !summoning) widget.setMode(3, null);
+            else if (!offline && widget.mode() == 3) widget.setMode(0, null);
+        } else if (widget.mode() == 3) widget.setMode(0, null);
         if (want && widget.needsPicture(brain.form())) widget.picture(brain.still(), brain.form());
         widget.show(want, workArea());
         refreshHomeWidget();
@@ -1565,6 +1635,7 @@ public class TailmonService extends Service {
      *  second line says a tap summons her when she is elsewhere */
     private String homeState() {
         if (present) return brain.sleeping() ? Tx.t("W_SLEEP") : Tx.t("W_HERE");
+        if (!netUp) return Tx.t("W_NO_NET");
         String where = homeWhere;
         return where.isEmpty() ? Tx.t("W_SUMMON") : Tx.t("W_TAP", where);
     }

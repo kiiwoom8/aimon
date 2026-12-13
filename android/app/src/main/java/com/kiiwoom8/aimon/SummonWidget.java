@@ -55,11 +55,14 @@ final class SummonWidget {
     private ValueAnimator fade;
     private Rect work = new Rect();
     /* feedback after a tap (TailmonService drives it): 0 normal, 1 summoning (a rotating arc on the ring, the label
-       "소환 중…"), 2 failed (red ring, the reason in the label). Drawn with the clock, invalidating only while it runs. */
+       "소환 중…"), 2 failed (red ring, the reason in the label), 3 offline (no network: dimmed orb and ring, the label
+       "네트워크 연결 필요" stays; a tap summons nothing). Drawn with the clock, invalidating only while it runs. */
     private int mode, modeKind;
     private String note = "";
     private float modeT;                    // 0..1 fade of the arc and the label
     private ValueAnimator modeFade;
+
+    int mode() { return mode; }
 
     /** the summoning state; text = the reason for mode 2 */
     void setMode(int m, String text) {
@@ -372,6 +375,14 @@ final class SummonWidget {
                     c.drawArc(box, start, 100, false, ring);
                     ring.setStrokeCap(Paint.Cap.BUTT);
                     if (mode == 1) postInvalidateOnAnimation();   // animating only while summoning
+                } else if (modeKind == 3) {   // offline: a grey veil over the orb and a thin grey ring
+                    fill.setShader(null);
+                    fill.setStyle(Paint.Style.FILL);
+                    fill.setColor(argb(120 * k * a, 40, 40, 48));
+                    c.drawCircle(x, y, rr, fill);
+                    ring.setStrokeWidth(dp(2));
+                    ring.setColor(argb(190 * k * a, 150, 150, 160));
+                    c.drawCircle(x, y, rr, ring);
                 } else {
                     ring.setStrokeWidth(dp(2));
                     ring.setColor(argb(230 * k * a, 255, 120, 140));
@@ -380,7 +391,7 @@ final class SummonWidget {
             }
             float lab = Math.max(label, modeT);
             if (lab > 0.01f && !dragging)
-                drawLabel(c, x, y, r, a * lab, modeT <= 0.01f ? Tx.t("W_SUMMON") : modeKind == 1 ? Tx.t("W_SUMMONING") : note);
+                drawLabel(c, x, y, r, a * lab, modeT <= 0.01f ? Tx.t("W_SUMMON") : modeKind == 1 ? Tx.t("W_SUMMONING") : modeKind == 3 ? Tx.t("W_NO_NET") : note);
         }
 
         private void drawLabel(Canvas c, float x, float y, float r, float t, String s) {

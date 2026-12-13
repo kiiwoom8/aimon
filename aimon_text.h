@@ -223,6 +223,8 @@ typedef enum {
     T_PR_SEND_TITLE,
     T_PR_NO_PHONE,
     T_PR_SUMMON_FAIL,
+    T_PR_NO_NET,
+    T_PR_NO_NET_TAP,
     T_Z_SLOTS_TOO_LONG,
     T_SEC_NO_MAX,
     T_SEC_NO_FULL,
