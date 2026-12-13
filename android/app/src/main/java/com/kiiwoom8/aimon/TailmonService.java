@@ -2688,7 +2688,7 @@ public class TailmonService extends Service {
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 slots.remove(Integer.toString(slot));
                 meta.remove(Integer.toString(slot));
-            });
+            }, TailmonService.this::refreshBubbleRows);   // not saved: the row comes back
         }
 
         @Override public void restore(int slot, String raw, boolean pin, int uses) {   // 실행 취소

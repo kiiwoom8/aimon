@@ -90,4 +90,24 @@ public class PetTest {
         assertEquals("https://example.org/a?b=2", ShortcutsActivity.target("https://example.org/a?b=2").toString());
         assertNull(ShortcutsActivity.target("intent://app")); assertNull(ShortcutsActivity.target("https:///missing-host"));
     }
+
+    /** an edit the account never took (the write and the read back both failed) is taken back, a newer edit stays */
+    @Test public void unsavedShortcutEditGoesBackLocally() throws Exception {
+        org.json.JSONObject before = new org.json.JSONObject("{\"1\":\"A | https://a/\",\"2\":\"B | https://b/\"}");
+        org.json.JSONObject after = new org.json.JSONObject("{\"2\":\"B | https://b/\"}");   // 1 deleted
+        org.json.JSONObject now = new org.json.JSONObject("{\"2\":\"B | https://b/\",\"3\":\"C | https://c/\"}");   // 3 added meanwhile
+        Account.revertKeys(now, before, after);
+        assertEquals("A | https://a/", now.getString("1"));
+        assertEquals("C | https://c/", now.getString("3"));
+        org.json.JSONObject edited = new org.json.JSONObject("{\"1\":\"A2 | https://a2/\",\"2\":\"B | https://b/\"}");   // 1 edited again meanwhile
+        Account.revertKeys(edited, before, after);
+        assertEquals("a newer edit stays", "A2 | https://a2/", edited.getString("1"));
+        // two deletes, the first one never saved: only its row comes back, the second delete (still waiting to be written) stays
+        org.json.JSONObject both = new org.json.JSONObject("{\"1\":\"A | https://a/\",\"2\":\"B | https://b/\"}");
+        org.json.JSONObject afterA = new org.json.JSONObject("{\"2\":\"B | https://b/\"}");
+        org.json.JSONObject cache = new org.json.JSONObject("{}");   // A and B both deleted in the cache
+        Account.revertKeys(cache, both, afterA);
+        assertEquals("A | https://a/", cache.getString("1"));
+        assertFalse("B stays deleted", cache.has("2"));
+    }
 }

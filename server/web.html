@@ -1910,11 +1910,45 @@ function scOp(fn, args, done, bad) {
   })();
 }
 /* many ids in several calls of at most `per` */
-function scOpEach(fn, ids, mk, done) {
+function scOpEach(fn, ids, mk, done, bad) {
   var parts = [], per = 500, i;
   for (i = 0; i < ids.length; i += per) parts.push(ids.slice(i, i + per));
   var n = 0;
-  parts.forEach(function (p) { scOp(fn, mk(p), function (r) { if (++n === parts.length && done) done(r); }); });
+  parts.forEach(function (p) { scOp(fn, mk(p), function (r) { if (++n === parts.length && done) done(r); }, bad ? function () { bad(p); } : null); });
+}
+/* shown at once, before the server answers (바로가기 추가·삭제): `scShowNew` puts a row in the list with the id it asks the server to keep
+   (linkAdd takes `l` + 8 hex), `scHide` takes rows out; both come back (`scUnshow`, `scBack`) when the call is refused or never answers */
+var scAdding = {};   // id -> {del}: a row shown before its add was answered; a delete meanwhile waits for the answer (the server ignores an id it does not know yet)
+function scNewId() { var s = scReq().slice(0, 8); return 'l' + s; }
+function scShowNew(it) {
+  it.u = 0; it.last = 0; it.rev = 0; it.del = 0; it.icon = 0; it.at = Date.now(); it.by = '';
+  var top = 0; sc.items.forEach(function (x) { if (x.fold === it.fold && x.ord >= top) top = x.ord + 1; });
+  it.ord = top;
+  sc.items.push(it); sc.byId[it.id] = it; sc.total = sc.items.length;
+  renderSc();
+}
+function scUnshow(id) {
+  var old = sc.byId[id];
+  if (!old) return;
+  sc.items.splice(sc.items.indexOf(old), 1); delete sc.byId[id]; delete sc.sel[id]; sc.total = sc.items.length;
+  renderSc();
+}
+function scHide(ids) {
+  var gone = [];
+  ids.forEach(function (id) {
+    var old = sc.byId[id];
+    if (!old) return;
+    gone.push(old);
+    sc.items.splice(sc.items.indexOf(old), 1); delete sc.byId[id]; delete sc.sel[id];
+  });
+  sc.total = sc.items.length;
+  renderSc();
+  return gone;
+}
+function scBack(gone) {
+  gone.forEach(function (it) { if (!sc.byId[it.id]) { sc.items.push(it); sc.byId[it.id] = it; } });
+  sc.total = sc.items.length;
+  renderSc();
 }
 
 /* ---- drawing */
@@ -2042,6 +2076,7 @@ $('scMoreBtn').addEventListener('click', function () { sc.shown += SC_SHOW; rend
 
 /* ---- the add / edit dialog */
 function scOpen(id) {
+  if (scAdding[id]) return;   // not saved yet
   var it = id ? sc.byId[id] : null;
   if (id && !it) return;
   sc.dlg = { id: it ? it.id : null, orig: it ? { label: it.label, target: it.target, fold: it.fold } : null };
@@ -2089,10 +2124,18 @@ $('scdForm').addEventListener('submit', function (e) {
     var label = scLabel($('scdLabel').value, p.target);
     $('scDlg').close();
     if (!it) {
-      scOp('linkAdd', [[{ label: label, kind: 'web', target: p.target, fold: fold }]], function (r) {
-        if (r.dups) say(t('이미 있는 주소예요.'));
-        else sayUndo(T.scAdded, function () { scOp('linkDel', [r.ids]); });
-      });
+      var dup = false;   // the address is in that folder already: the server would say so; no row is drawn for it
+      sc.items.forEach(function (x) { if (!x.del && x.kind === 'web' && x.target === p.target && x.fold === fold) dup = true; });
+      if (dup) { say(t('이미 있는 주소예요.')); return; }
+      var nid = scNewId();
+      scAdding[nid] = { del: 0 };
+      scShowNew({ id: nid, label: label, kind: 'web', target: p.target, fold: fold, pin: 0 });   // at once; a refusal takes it out again
+      scOp('linkAdd', [[{ id: nid, label: label, kind: 'web', target: p.target, fold: fold }]], function (r) {
+        var late = scAdding[nid].del; delete scAdding[nid];
+        if (r.dups) { if ((r.ids || []).indexOf(nid) < 0) scUnshow(nid); say(t('이미 있는 주소예요.')); }
+        else if (late) { scHide([nid]); scOp('linkDel', [[nid]], null, function () { scLoad(); }); }   // deleted before it was answered: now it can go
+        else sayUndo(T.scAdded, function () { var g = scHide(r.ids || [nid]); scOp('linkDel', [r.ids || [nid]], null, function () { scBack(g); }); });
+      }, function () { delete scAdding[nid]; scUnshow(nid); });
       return;
     }
     scEdit(it, { label: label, target: p.target, fold: fold });
@@ -2122,9 +2165,12 @@ $('scdDel').addEventListener('click', function () {
 /* delete: to the trash (30 days), with 되돌리기 */
 function scDelete(ids) {
   if (!ids.length) return;
-  scOpEach('linkDel', ids, function (p) { return [p]; }, function () {
-    sayUndo(ids.length > 1 ? t('{n}개를 지웠어요.', { n: num(ids.length) }) : T.scDeleted, function () { scOpEach('linkSet', ids, function (p) { return [p, { del: 0 }]; }); });
-  });
+  var gone = scHide(ids), send = [];   // gone from the list at once; a refusal brings the rows back
+  ids.forEach(function (id) { if (scAdding[id]) scAdding[id].del = 1; else send.push(id); });   // an add not answered yet: its delete goes after the answer
+  if (!send.length) return;
+  scOpEach('linkDel', send, function (p) { return [p]; }, function () {
+    sayUndo(send.length > 1 ? t('{n}개를 지웠어요.', { n: num(send.length) }) : T.scDeleted, function () { scOpEach('linkSet', send, function (p) { return [p, { del: 0 }]; }); });
+  }, function (p) { scBack(gone.filter(function (it) { return p.indexOf(it.id) >= 0; })); });
 }
 
 /* ---- clicks */

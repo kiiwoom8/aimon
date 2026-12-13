@@ -194,19 +194,51 @@ final class Account {
 
     private static final java.util.concurrent.ExecutorService SLOT_WRITER = java.util.concurrent.Executors.newSingleThreadExecutor();
 
-    private static synchronized void applyEdit(Context c, SlotsEdit edit) throws Exception {
+    /** {slots before, slots after, meta before, meta after} of one applied edit */
+    private static synchronized JSONObject[] applyEdit(Context c, SlotsEdit edit) throws Exception {
         SharedPreferences cache = cache(c);
         JSONObject slots = new JSONObject(cache.getString("slots", "{}")), meta = slotsMeta(c);
+        JSONObject bs = new JSONObject(slots.toString()), bm = new JSONObject(meta.toString());
         edit.apply(slots, meta);
         cache.edit().putString("slots", slots.toString()).putString("slotsMeta", meta.toString()).apply();
+        return new JSONObject[] {bs, new JSONObject(slots.toString()), bm, new JSONObject(meta.toString())};
+    }
+
+    /** One edit taken back from the cache when the account could not be reached at all: each key it changed goes back to what it
+     *  was, but only where the cache still holds what the edit left there (a newer edit made meanwhile stays). */
+    static synchronized void revertEdit(Context c, JSONObject[] e) {
+        SharedPreferences cache = cache(c);
+        try {
+            JSONObject slots = new JSONObject(cache.getString("slots", "{}")), meta = slotsMeta(c);
+            revertKeys(slots, e[0], e[1]);
+            revertKeys(meta, e[2], e[3]);
+            cache.edit().putString("slots", slots.toString()).putString("slotsMeta", meta.toString()).apply();
+        } catch (Exception ignored) { /* the cache is read again at the next sync */ }
+    }
+
+    static void revertKeys(JSONObject now, JSONObject before, JSONObject after) throws Exception {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (java.util.Iterator<String> i = before.keys(); i.hasNext(); ) keys.add(i.next());
+        for (java.util.Iterator<String> i = after.keys(); i.hasNext(); ) keys.add(i.next());
+        for (String k : keys) {
+            Object was = before.opt(k), left = after.opt(k), cur = now.opt(k);
+            if (String.valueOf(was).equals(String.valueOf(left))) continue;   // this edit did not touch it
+            if (!String.valueOf(cur).equals(String.valueOf(left))) continue;   // a newer edit did: it stays
+            if (was == null) now.remove(k); else now.put(k, was);
+        }
     }
 
     /** Changes the list the way the PC's bubble does (a use, a pin, a deletion and its undo): the cached list at once
      *  (the bubble shows it), then the account's `slots` document in the background, written with the seq the phone
      *  last had; when another device wrote first, its list is taken and the change applied on top (twice at most). */
-    static void editSlots(Context c, SlotsEdit edit) {
+    static void editSlots(Context c, SlotsEdit edit) { editSlots(c, edit, null); }
+
+    /** As above; when the account does not take the change (no answer, or another device wrote first three times) this edit
+     *  is taken back from the cache (revertEdit; a newer edit stays) and `failed` runs on the main thread, so the bubble draws it. */
+    static void editSlots(Context c, SlotsEdit edit, Runnable failed) {
         final Context app = c.getApplicationContext();
-        try { applyEdit(app, edit); } catch (Exception e) { return; }
+        final JSONObject[] done;
+        try { done = applyEdit(app, edit); } catch (Exception e) { return; }
         SLOT_WRITER.execute(() -> {
             try {
                 Id id = ensure(app);
@@ -225,6 +257,10 @@ final class Account {
             } catch (Exception e) {
                 android.util.Log.w("Aimon", "shortcuts not saved: " + e.getMessage());
             }
+            // not saved: this edit alone is taken back from the cache (a read of the account's list would replace the cache whole, and
+            // a second edit still waiting in this queue would then be written without being applied)
+            revertEdit(app, done);
+            if (failed != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(failed);
         });
     }
 }

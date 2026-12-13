@@ -1197,15 +1197,9 @@ static void stop_watch_thread(void)
 // ---------------------------------------------------------------------------
 // Public app helpers
 
-// When we rewrote vim.ini ourselves (text shortcut editor); the watcher's
-// reload that follows stays quiet.
-static DWORD g_self_write_tick;
-static BOOL  g_self_write;
-
+// When we rewrote vim.ini ourselves (text shortcut editor, a shortcut added or deleted); the reload is quiet.
 void app_config_written(void)
 {
-    g_self_write_tick = GetTickCount();
-    g_self_write = TRUE;
     app_reload_config(FALSE);
 }
 
@@ -1283,7 +1277,7 @@ void app_reload_config(BOOL notify)
         const WCHAR *w = config_warnings();
         if (w && w[0])
             tray_balloon(TX(T_SETTINGS_PROBLEM), w);
-        else
+        else if (notify != RELOAD_PROBLEMS_ONLY)   // the tray's 설정 다시 읽기 only: the owner asked for it
             tray_balloon(L"Settings reloaded", L"Changes apply immediately.");
     }
 }
@@ -1495,8 +1489,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
                      TX(T_ALREADY_TEXT));
         return 0;
     case WM_APP_RELOAD_CONFIG:
-        app_reload_config(!(g_self_write &&
-                            GetTickCount() - g_self_write_tick < 3000));
+        // The file changed under us (a sync from another device, a hand edit): no "Settings reloaded" note (Kim
+        // 2026-12-14: no notice of a setting change); only a problem in the file is told (RELOAD_PROBLEMS_ONLY).
+        app_reload_config(RELOAD_PROBLEMS_ONLY);
         return 0;
     case WM_APP_TYPE_TEXT:
         snippet_insert((const WCHAR *)lp);

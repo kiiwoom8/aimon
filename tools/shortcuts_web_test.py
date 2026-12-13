@@ -144,7 +144,7 @@ def run(browser, url):
         # --- a long list is drawn 100 at a time; sorts
         pg.click('.sc-crumb >> nth=0'); until("sc.fold === ''")
         check(ev("document.querySelectorAll('#scList > .sc-row').length") <= 100, 'at most 100 rows are drawn first: %d' % ev("document.querySelectorAll('#scList > .sc-row').length"))
-        pg.click('#scMoreBtn'); until("document.querySelectorAll('#scList > .sc-row').length > 100")
+        ev("document.getElementById('scMoreBtn').click()"); until("document.querySelectorAll('#scList > .sc-row').length > 100")
         check(True, 'more rows come on request')
         pg.select_option('#scSort', 'name'); until("sc.sort === 'name'")
         names = rows()
@@ -229,6 +229,75 @@ def run(browser, url):
         pg.click('#scTrashClose')
         r = ev("scReadBookmarks('<DL><p><DT><H3>Work</H3><DL><p><DT><A HREF=\"https://w.example/\">W</A></DL><p><DT><H3>Other bookmarks</H3><DL><p><DT><H3>Misc</H3><DL><p><DT><A HREF=\"https://m.example/\">M</A></DL></DL></DL>').map(function (x) { return x.path.join('/'); })")
         check(r == ['Work', 'Misc'], 'a top folder of the user stays, a browser root folder goes: %r' % r)
+
+        # --- add and delete show at once, before the server answers (the answers are held here); a refusal takes the change back
+        held, mode = [], ['hold']
+
+        def gate(route):
+            body = route.request.post_data or ''
+            if '"linkAdd"' not in body and '"linkDel"' not in body:
+                route.continue_()
+            elif mode[0] == 'hold':
+                held.append(route)
+            elif mode[0] == 'lose':   # the server commits, the answer never arrives (once): the page asks again under the same request id
+                mode[0] = 'pass'
+                route.fetch()
+                route.abort()
+            elif mode[0] == 'refuse':
+                route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': False, 'error': 'invalid_argument: no'}))
+            else:
+                route.continue_()
+        pg.route(srv['url'] + '**', gate)
+        ev("selectView('community', false); modShow('shortcuts')")
+        pg.wait_for_selector('#scCard', state='visible', timeout=15000); pg.wait_for_function('sc.loaded', timeout=15000)
+        pg.wait_for_timeout(800); idle(); until('sc.known === sc.seq')
+        n0 = count()
+        pg.click('#scAdd'); pg.fill('#scdLabel', 'Instant'); pg.fill('#scdTarget', 'https://instant.example/'); pg.click('#scdOk')
+        until("sc.items.some(function (i) { return i.label === 'Instant'; })", 3000)
+        check(count() == n0 + 1 and ev('sc.pend') == 1, 'an added shortcut is in the list while the server has not answered: %d/%d pend %s' % (count(), n0, ev('sc.pend')))
+        nid = ev("sc.items.filter(function (i) { return i.label === 'Instant'; })[0].id")
+        check(bool(__import__('re').match(r'^l[0-9a-f]{8}$', nid)), 'it carries the id it asks the server to keep: %s' % nid)
+        mode[0] = 'pass'
+        for r in held: r.continue_()
+        held.clear(); idle(); pg.wait_for_timeout(400); idle()
+        check(count() == n0 + 1 and ev("sc.items.filter(function (i) { return i.label === 'Instant'; }).length") == 1
+              and ev("sc.items.filter(function (i) { return i.label === 'Instant'; })[0].id") == nid, 'the answer keeps the same row, once: %d/%d' % (count(), n0))
+        mode[0] = 'hold'
+        ev("scDelete([%s])" % json.dumps(nid))
+        check(count() == n0 and not ev("!!sc.byId[%s]" % json.dumps(nid)) and ev('sc.pend') == 1, 'a deleted shortcut is gone from the list while the server has not answered: %d/%d pend %s' % (count(), n0, ev('sc.pend')))
+        mode[0] = 'pass'
+        for r in held: r.continue_()
+        held.clear(); idle(); pg.wait_for_timeout(400); idle()
+        check(count() == n0, 'and stays gone after the answer')
+        # a delete of a row whose add is not answered yet waits for the answer (the server ignores an id it does not know), the row stays hidden
+        mode[0] = 'hold'
+        pg.click('#scAdd'); pg.fill('#scdLabel', 'Late'); pg.fill('#scdTarget', 'https://late.example/'); pg.click('#scdOk')
+        until("sc.items.some(function (i) { return i.label === 'Late'; })", 3000)
+        lid = ev("sc.items.filter(function (i) { return i.label === 'Late'; })[0].id")
+        ev("scOpen(%s)" % json.dumps(lid))
+        check(ev('sc.dlg') is None, 'a row not saved yet cannot be opened')
+        ev("scDelete([%s])" % json.dumps(lid))
+        check(not ev("!!sc.byId[%s]" % json.dumps(lid)) and len(held) == 1, 'deleted before the add was answered: gone at once, only the add is sent so far (%d held)' % len(held))
+        mode[0] = 'pass'
+        for r in held: r.continue_()
+        held.clear(); idle(); pg.wait_for_timeout(600); idle()
+        check(not ev("!!sc.byId[%s]" % json.dumps(lid)), 'the late answer does not bring it back')
+        ev('scLoad()'); until('sc.loaded && !sc.loading')
+        check(not ev("sc.items.some(function (i) { return i.label === 'Late'; })"), 'and the server has it deleted: %d/%d' % (count(), n0))
+        mode[0] = 'refuse'
+        ev("scDelete([sc.items[0].id])")
+        until("sc.items.length === %d && !sc.pend" % n0, 5000)
+        check(count() == n0, 'a refused delete brings the row back')
+        pg.click('#scAdd'); pg.fill('#scdLabel', 'Refused'); pg.fill('#scdTarget', 'https://refused.example/'); pg.click('#scdOk'); pg.wait_for_timeout(1500); idle()
+        check(count() == n0 and not ev("sc.items.some(function (i) { return i.label === 'Refused'; })"), 'a refused add takes the row out again: %d/%d %s' % (count(), n0, ev("sc.items.filter(function (i) { return i.label === 'Refused'; }).length")))
+        mode[0] = 'lose'
+        pg.click('#scAdd'); pg.fill('#scdLabel', 'Lost'); pg.fill('#scdTarget', 'https://lost.example/'); pg.click('#scdOk')
+        until("sc.items.some(function (i) { return i.label === 'Lost'; })", 3000)
+        idle(); pg.wait_for_timeout(500); idle()
+        lost = ev("sc.items.filter(function (i) { return i.label === 'Lost'; }).length")
+        check(lost == 1 and count() == n0 + 1, 'a lost answer is asked again and the shortcut is added once: %d, %d/%d' % (lost, count(), n0))
+        mode[0] = 'pass'
+        pg.unroute(srv['url'] + '**', gate)
 
         # --- dark and narrow: no page error is the check, a picture is not judged here
         ctx.close()

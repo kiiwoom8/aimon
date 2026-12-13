@@ -1404,6 +1404,7 @@ int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD
 void app_quit_step(const WCHAR *step);
 void app_log(const WCHAR *fmt, ...);          // vim.log if g_cfg.log, OutputDebugString under a
                                               // debugger; otherwise returns at once (free with log = 0)
+#define RELOAD_PROBLEMS_ONLY 2   // app_reload_config: no "Settings reloaded" note, a problem in the file still told
 void app_reload_config(BOOL notify);          // reload g_cfg, notify modules, balloon on warnings
 void app_config_written(void);                // we rewrote vim.ini: reload quietly
 void app_quit(void);
