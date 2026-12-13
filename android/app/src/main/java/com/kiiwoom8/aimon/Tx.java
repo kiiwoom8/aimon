@@ -1701,7 +1701,7 @@ final class Tx {
             "Note (optional)",
             "メモ（任意）"},
         {"CAL_REM_TITLE",
-            "일정 미리알림",
+            "일정 알림",
             "Event reminder",
             "予定の通知"},
         {"CAL_REM_CH",
