@@ -1821,7 +1821,7 @@ var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '',
    button stays second to last), and a build from before it skips the word. 아이몬 종료 never has one. The parsers:
    secretary.c bubble_layout, PetBubble.layoutOrder, web.html bbParse. */
 var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'find', 'note', 'alarm', 'dismiss', 'quick'];
-/* `clip` (클립보드 보내기) left the bubble on 2026-12-12 (the button is in the 메모 panel now): a layout an older client still sends or
+/* `clip` (클립보드 보내기) left the bubble on 2026-12-12 (the item is in 파일 보내기 now): a layout an older client still sends or
    stores may name it; it is accepted and dropped, never kept. */
 var BUBBLE_RETIRED_ = ['clip'];
 function bubbleLayout_(v) {

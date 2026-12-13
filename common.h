@@ -452,7 +452,7 @@ typedef struct {
     WCHAR weather_city[48];    // the city typed on the web page (no automatic location); empty = none
     int   weather_line;        // 1 = the weather line in the bubble's header; default 1
     // PC <-> phone tools (aimon_handoff.c, aimon_snap.c; docs/SERVER.md "Handoff"), off by default, shared by the account
-    int   module_clip;         // 1 = 클립보드 보내기: the 메모 panel's button (no bubble item since 2026-12-12) and clip_hotkey send the PC's clipboard to the phone; a
+    int   module_clip;         // 1 = 클립보드 보내기: 파일 보내기's menu (no bubble item of its own since 2026-12-12; in the 메모 panel 2026-12-12 only) and clip_hotkey send the PC's clipboard to the phone; a
                                // text received from it goes into the clipboard
     Hotkey clip_hotkey;        // default none: send the clipboard (works while Vim is paused or off)
     int   clip_link;           // 1 = 링크는 바로 열기: a received single http(s) address opens in the default browser; default 1
@@ -1007,7 +1007,7 @@ void handoff_config_changed(void);              // settings reloaded: module swi
 BOOL handoff_is_type(const char *t);            // a relay message type of these modules: clip, notif, find, found, finding
 void handoff_relay_msg(const char *json);       // UI thread: one such message (the object text, checked by the caller for `by`)
 void handoff_phones_changed(void);              // any thread: a phone's menu document changed (the long poll saw it)
-void handoff_clip_send(void);                   // the bubble item / clip_hotkey: the clipboard to the phone
+void handoff_clip_send(void);                   // 파일 보내기's menu item / clip_hotkey: the clipboard to the phone
 void handoff_find_toggle(void);                 // the bubble item: ring the phone (or stop it)
 BOOL handoff_clip_ready(void);                  // module on, signed in
 BOOL handoff_find_ready(void);                  // module on and a phone of the account is online (or was seen within a day)

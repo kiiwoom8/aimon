@@ -1526,7 +1526,7 @@ static void build_help_rows(void)
     }
     if (g_cfg.module_clip && g_cfg.clip_hotkey.vk) {
         help_add_header(L"Send clipboard");
-        help_add_hotkey(&g_cfg.clip_hotkey, L"Send the clipboard text (or image) to your phone");
+        help_add_hotkey(&g_cfg.clip_hotkey, L"Send the clipboard text (or image) to your phone (also in the Send file menu)");
     }
     if (g_cfg.module_snap && g_cfg.snap_hotkey.vk) {
         help_add_header(L"Send screen");

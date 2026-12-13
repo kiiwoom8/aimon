@@ -2047,7 +2047,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"weather = %d\r\n", d.module_weather ? 1 : 0);
     appendf(buf, cch, L"weather_city =\r\n");
     appendf(buf, cch, L"weather_line = %d\r\n", d.weather_line ? 1 : 0);
-    appendf(buf, cch, L"; clip = send the clipboard to your phone (the button in the Notes panel's composer, or clip_hotkey; none = no hotkey).\r\n");
+    appendf(buf, cch, L"; clip = send the clipboard to your phone (an item of the Send file menu, or clip_hotkey; none = no hotkey).\r\n");
     appendf(buf, cch, L"; Text from the phone goes into this clipboard. clip_link = 1 opens a received web address\r\n");
     appendf(buf, cch, L"; at once. The text passes through Aimon's relay server unencrypted for up to a minute.\r\n");
     appendf(buf, cch, L"clip = %d\r\n", d.module_clip ? 1 : 0);

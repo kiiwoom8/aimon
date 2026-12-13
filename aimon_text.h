@@ -246,6 +246,7 @@ typedef enum {
     T_PC_FROM,
     T_PC_SHOW,
     T_PC_BAGGED,
+    T_PC_PICK,
     T_PC_MORE,
     T_PC_UNBAG,
     T_PC_UNBAGGED,

@@ -2990,7 +2990,7 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     case BUBBLE_RECORD: return g_cfg.module_record || running;
     // 파일 보내기: a file to another device of the account, carried by her (aimon_parcel.c); only while she is shown here and signed in
     case BUBBLE_FILE: return parcel_can_send();
-    // 폰 찾기 (aimon_handoff.c): the phone rings while a phone of the account is online (클립보드 보내기 moved into the 메모 panel, 2026-12-12)
+    // 폰 찾기 (aimon_handoff.c): the phone rings while a phone of the account is online (클립보드 보내기 moved into 파일 보내기, 2026-12-13)
     case BUBBLE_FIND: return handoff_find_ready() || running;
     // 메모: a short note or to-do (aimon_notes.c; the account's `notes`, a card beside her when its time comes); signed in only
     case BUBBLE_NOTE: return notes_can_open();
