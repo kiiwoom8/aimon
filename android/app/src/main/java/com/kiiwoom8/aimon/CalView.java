@@ -634,7 +634,6 @@ final class CalView extends LinearLayout {
             LocalDate e = Cal.day(it.endDay);
             if (e != null) m.add("~ " + fmt("MMMd", e));
         }
-        if (it.ro) m.add(Tx.t("CAL_RO"));
         return TextUtils.join(" · ", m);
     }
 
@@ -754,13 +753,6 @@ final class CalView extends LinearLayout {
             LayoutParams rp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             rp.setMargins(px(10), px(2), px(10), px(8));
             root.setLayoutParams(rp);
-            final boolean ro = src.ro;
-            if (ro) {
-                TextView why = text(Tx.t("CAL_RO_WHY"), 12.5f, th.bad, false);
-                why.setSingleLine(false);
-                why.setPadding(0, px(6), 0, px(4));
-                root.addView(why);
-            }
             LinearLayout fields = new LinearLayout(c);
             fields.setOrientation(VERTICAL);
 
@@ -837,16 +829,6 @@ final class CalView extends LinearLayout {
             root.addView(buttons, bp);
 
             refresh();
-            if (ro) disable(fields);
-        }
-
-        private void disable(View v) {
-            v.setEnabled(false);
-            if (v instanceof LinearLayout || v instanceof HorizontalScrollView) {
-                android.view.ViewGroup g = (android.view.ViewGroup) v;
-                for (int i = 0; i < g.getChildCount(); i++) disable(g.getChildAt(i));
-            }
-            v.setAlpha(0.55f);
         }
 
         /* every part that depends on the values */
@@ -907,16 +889,14 @@ final class CalView extends LinearLayout {
                 buttons.addView(action(Tx.t("CAL_DEL_ALL"), th.bad, () -> startDelete(src, null)));
                 buttons.addView(action(Tx.t("NT_CANCEL"), th.ink2, () -> { askDel = false; refresh(); }));
             } else {
-                if (!src.ro) {
-                    TextView save = text(Tx.t("CAL_SAVE"), 14, th.accInk, true);
-                    save.setGravity(Gravity.CENTER);
-                    save.setPadding(px(18), px(6), px(18), px(6));
-                    save.setMinHeight(px(36));
-                    save.setSingleLine(false);
-                    save.setBackground(ripple(th.acc, 18));
-                    save.setOnClickListener(v -> save());
-                    buttons.addView(save, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-                }
+                TextView save = text(Tx.t("CAL_SAVE"), 14, th.accInk, true);
+                save.setGravity(Gravity.CENTER);
+                save.setPadding(px(18), px(6), px(18), px(6));
+                save.setMinHeight(px(36));
+                save.setSingleLine(false);
+                save.setBackground(ripple(th.acc, 18));
+                save.setOnClickListener(v -> save());
+                buttons.addView(save, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
                 buttons.addView(action(Tx.t("NT_CANCEL"), th.ink2, () -> { closeEdit(); renderList(); }));
                 View gap = new View(getContext());
                 buttons.addView(gap, new LayoutParams(0, 1, 1));

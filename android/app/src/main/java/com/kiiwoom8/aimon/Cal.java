@@ -26,7 +26,7 @@ final class Cal {
     static final class Item {
         String id = "", title = "", day = "", t = "", endDay = "", rep = "", until = "", note = "", base = "";
         int mins, color, rem = -1;
-        boolean ro, first = true;
+        boolean first = true;
         // never stored: an event added on this phone that the server has not confirmed yet
         String req = "";
         boolean pending, confirmed;
@@ -35,7 +35,7 @@ final class Cal {
         Item copy() {
             Item c = new Item();
             c.id = id; c.title = title; c.day = day; c.t = t; c.endDay = endDay; c.rep = rep; c.until = until; c.note = note; c.base = base;
-            c.mins = mins; c.color = color; c.rem = rem; c.ro = ro; c.first = first;
+            c.mins = mins; c.color = color; c.rem = rem; c.first = first;
             c.req = req; c.pending = pending; c.confirmed = confirmed; c.after = after;
             return c;
         }
@@ -77,7 +77,6 @@ final class Cal {
             it.note = notes == null ? "" : notes.optString(it.id);
             it.color = Math.max(0, Math.min(11, o.optInt("color")));
             it.rem = o.has("rem") ? o.optInt("rem", -1) : -1;
-            it.ro = o.optInt("ro") != 0;
             it.base = o.optString("base", it.day);
             if (it.base.isEmpty()) it.base = it.day;
             it.first = !o.has("first") || o.optBoolean("first", true);

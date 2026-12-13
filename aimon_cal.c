@@ -362,7 +362,7 @@ typedef struct {
     WCHAR *note;                          // malloc'd for a server item and an overlay's; a view copy only points at it
     long long dayn, endn, untiln, basen;  // days since 1970-01-01 (0: none); basen: the first day of a repeat
     int minute, mins, color, rem, rep;    // minute -1: all day; rep 0 none, 1 day, 2 week, 3 month, 4 year
-    BOOL ro, first, pending, todo, nn;   // nn: the list left the note out; an edit sends the note only when it changed
+    BOOL first, pending, todo, nn;   // nn: the list left the note out; an edit sends the note only when it changed
     int seq;
 } CItem;
 
@@ -519,7 +519,6 @@ static BOOL item_read(const char *p, CItem *it, const char *notes)
     it->color = (int)tailmon_jnum(tailmon_jfind(p, "color"));
     if (it->color < 0 || it->color > 11) it->color = 0;
     it->rem = (int)tailmon_jnum(tailmon_jfind(p, "rem"));
-    it->ro = jtrue(p, "ro");
     it->first = jtrue(p, "first");
     it->nn = jtrue(p, "nn");   // the answer left this note out (it was over the list's size): empty here, not "no note"
     note = (WCHAR *)calloc(CAL_NOTE + 8, sizeof(WCHAR));
@@ -1100,13 +1099,6 @@ static double text_w(GpFont *font, const WCHAR *text)
     return box.Width;
 }
 
-static int text_h(GpFont *font, const WCHAR *text, int width)
-{
-    RectF layout = {0, 0, (REAL)width, 10000}, box = {0, 0, 0, 0};
-    GdipMeasureString(g_mg, text, -1, font, &layout, sf_wrap, &box, NULL, NULL);
-    return (int)(box.Height + 0.99);
-}
-
 static GpPen *pen_make(unsigned int col, double w)
 {
     GpPen *pen = NULL;
@@ -1187,8 +1179,8 @@ static Reg g_reg[MAXREG];
 static int g_nreg;
 static struct {
     int W, H, cw, chh, rows, scroll_max, content_h;
-    RECT title, grid, add, msg, list, bar, thumb, ed_box, e_title, e_time, e_until, e_note, day_head, empty, e_msg, e_why;
-    BOOL bar_on, empty_on, ed_timed, ed_rep, ed_ro;
+    RECT title, grid, add, msg, list, bar, thumb, ed_box, e_title, e_time, e_until, e_note, day_head, empty, e_msg;
+    BOOL bar_on, empty_on, ed_timed, ed_rep;
 } L;
 static int g_scroll;
 static BOOL g_scroll_edit;
@@ -1228,7 +1220,7 @@ static RECT day_cell(int i)
     return R(L.grid.left + c * L.cw, L.grid.top + row * L.chh, L.grid.left + (c + 1) * L.cw, L.grid.top + (row + 1) * L.chh);
 }
 
-static int chips_flow(int x0, int x1, int y, int k, int n, WCHAR t[][28], int sel, BOOL dis)
+static int chips_flow(int x0, int x1, int y, int k, int n, WCHAR t[][28], int sel)
 {
     int x = x0, h = S(28), i;
     for (i = 0; i < n; ++i) {
@@ -1238,7 +1230,7 @@ static int chips_flow(int x0, int x1, int y, int k, int n, WCHAR t[][28], int se
         if (x > x0 && x + w > x1) { x = x0; y += h + S(6); }
         r = R(x, y, x + w, y + h);
         g = reg_text(&r, k, i, TRUE, t[i]);
-        if (g) { g->on = i == sel; g->dis = dis; }
+        if (g) g->on = i == sel;
         x += w + S(6);
     }
     return y + h;
@@ -1255,29 +1247,21 @@ static void editor_layout(int *y)
 {
     int pad = S(14), x0 = pad + S(10), lx = x0, fx = x0 + S(64), x1 = L.W - pad - S(10), yy = *y + S(6), i, fh = S(32);
     WCHAR t[8][28];
-    BOOL ro = g_ed_old.ro;
     int sel;
     RECT r;
-    L.ed_ro = ro;
-    L.e_why = R(0, 0, 0, 0);
-    if (ro) {
-        int h = text_h(f_small, TX(T_CAL_RO_WHY), x1 - x0);
-        L.e_why = R(x0, yy, x1, yy + h);
-        yy += h + S(8);
-    }
     label_add(lx, yy, fx - lx, fh, T_CAL_F_TITLE);
     L.e_title = R(fx, yy, x1, yy + fh);
     yy += fh + S(8);
     label_add(lx, yy, fx - lx, fh, T_CAL_F_DAY);
     r = R(fx, yy, fx + S(32), yy + fh);
-    reg_add(&r, H_E_DAYP, 0, TRUE)->dis = ro;
+    reg_add(&r, H_E_DAYP, 0, TRUE);
     r = R(fx + S(34), yy, fx + S(34) + S(130), yy + fh);
     {
         Reg *g = reg_add(&r, H_LABEL, 1, TRUE);
         if (g) day_text(g->t, 28, g_ed.dayn);
     }
     r = R(fx + S(166), yy, fx + S(198), yy + fh);
-    reg_add(&r, H_E_DAYN, 0, TRUE)->dis = ro;
+    reg_add(&r, H_E_DAYN, 0, TRUE);
     yy += fh + S(8);
     L.ed_timed = g_ed.minute >= 0;
     if (L.ed_timed) {
@@ -1292,14 +1276,14 @@ static void editor_layout(int *y)
     lstrcpynW(t[5], TX(T_CAL_ALLDAY), 28);
     sel = g_ed.minute < 0 ? 5 : -1;
     for (i = 0; i < 5 && sel < 0; ++i) if (g_ed.mins == LEN_VAL[i]) sel = i;
-    yy = chips_flow(fx, x1, yy, H_E_LEN, 6, t, sel, ro) + S(8);
+    yy = chips_flow(fx, x1, yy, H_E_LEN, 6, t, sel) + S(8);
     label_add(lx, yy + S(2), fx - lx, S(24), T_CAL_REPEAT);
     lstrcpynW(t[0], TX(T_CAL_REP_NONE), 28);
     lstrcpynW(t[1], TX(T_CAL_REP_DAY), 28);
     lstrcpynW(t[2], TX(T_CAL_REP_WEEK), 28);
     lstrcpynW(t[3], TX(T_CAL_REP_MONTH), 28);
     lstrcpynW(t[4], TX(T_CAL_REP_YEAR), 28);
-    yy = chips_flow(fx, x1, yy, H_E_REP, 5, t, g_ed.rep, ro) + S(8);
+    yy = chips_flow(fx, x1, yy, H_E_REP, 5, t, g_ed.rep) + S(8);
     L.ed_rep = g_ed.rep != 0;
     if (L.ed_rep) {
         label_add(lx, yy, fx - lx, fh, T_CAL_F_UNTIL);
@@ -1315,7 +1299,7 @@ static void editor_layout(int *y)
     lstrcpynW(t[6], TX(T_CAL_REM_DAY), 28);
     sel = -1;
     for (i = 0; i < 7; ++i) if (REM_VAL[i] == g_ed.rem) sel = i;
-    yy = chips_flow(fx, x1, yy, H_E_REM, 7, t, sel, ro) + S(8);
+    yy = chips_flow(fx, x1, yy, H_E_REM, 7, t, sel) + S(8);
     label_add(lx, yy, fx - lx, fh, T_CAL_F_NOTE);
     L.e_note = R(fx, yy, x1, yy + S(64));
     yy += S(72);
@@ -1324,7 +1308,7 @@ static void editor_layout(int *y)
         Reg *g;
         r = R(fx + i * S(34), yy, fx + i * S(34) + S(28), yy + S(28));
         g = reg_add(&r, H_E_COL, i, TRUE);
-        if (g) { g->on = g_ed.color == SWATCH[i]; g->dis = ro; }
+        if (g) { g->on = g_ed.color == SWATCH[i]; }
     }
     yy += S(36);
     L.e_msg = R(0, 0, 0, 0);
@@ -1335,12 +1319,9 @@ static void editor_layout(int *y)
     r = R(x0, yy, x0 + S(76), yy + S(34));
     reg_text(&r, H_E_DEL, 0, TRUE, TX(T_NT_DELETE));
     r = R(x1 - S(76), yy, x1, yy + S(34));
-    if (ro) reg_text(&r, H_E_CANCEL, 0, TRUE, TX(T_NT_CANCEL));
-    else {
-        reg_text(&r, H_E_SAVE, 0, TRUE, TX(T_CAL_SAVE));
-        r = R(x1 - S(76) * 2 - S(8), yy, x1 - S(76) - S(8), yy + S(34));
-        reg_text(&r, H_E_CANCEL, 0, TRUE, TX(T_NT_CANCEL));
-    }
+    reg_text(&r, H_E_SAVE, 0, TRUE, TX(T_CAL_SAVE));
+    r = R(x1 - S(76) * 2 - S(8), yy, x1 - S(76) - S(8), yy + S(34));
+    reg_text(&r, H_E_CANCEL, 0, TRUE, TX(T_NT_CANCEL));
     yy += S(42);
     L.ed_box = R(pad, *y, L.W - pad, yy);
     *y = yy + S(4);
@@ -1505,10 +1486,6 @@ static void marks_text(WCHAR *out, int cch, const CItem *v)
 {
     out[0] = 0;
     if (v->rep) { lstrcpynW(out, TX(T_CAL_REPEAT), cch); }
-    if (v->ro) {
-        if (out[0]) lstrcatW(out, L" \x00b7 ");
-        lstrcatW(out, TX(T_CAL_RO));
-    }
     if (v->todo) {
         if (out[0]) lstrcatW(out, L" \x00b7 ");
         lstrcatW(out, TX(T_CAL_TODO));
@@ -1629,8 +1606,7 @@ static void draw_editor_frame(GpGraphics *g, GpSolidFill *br)
     pills[2] = L.ed_rep ? L.e_until : R(0, 0, 0, 0);
     pills[3] = L.e_note;
     for (i = 0; i < 4; ++i)
-        if (pills[i].right > pills[i].left) aimon_draw_fillrr(g, br, &pills[i], S(AT_R_CTRL), L.ed_ro ? fadec(P.surface2, 0.6) : P.surface2);
-    if (L.e_why.right > L.e_why.left) aimon_draw_drawtext(g, br, f_small, sf_wrap, TX(T_CAL_RO_WHY), &L.e_why, P.ink2);
+        if (pills[i].right > pills[i].left) aimon_draw_fillrr(g, br, &pills[i], S(AT_R_CTRL), P.surface2);
     if (L.e_msg.right > L.e_msg.left) aimon_draw_drawtext(g, br, f_small, sf_line, g_msg, &L.e_msg, P.bad);
 }
 
@@ -1666,7 +1642,7 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
             break;
         }
         case H_LABEL:
-            aimon_draw_drawtext(g, br, rg->a == 1 ? f_chip : f_small, sf_line, rg->t, &rg->r, rg->a == 1 ? (L.ed_ro ? P.ink3 : P.ink) : P.ink3);
+            aimon_draw_drawtext(g, br, rg->a == 1 ? f_chip : f_small, sf_line, rg->t, &rg->r, rg->a == 1 ? P.ink : P.ink3);
             break;
         case H_E_DAYP: case H_E_DAYN: {
             BOOL hov = g_hov_k == rg->k && !rg->dis;
@@ -1826,10 +1802,6 @@ static void editor_open(const CItem *it)
     }
     SetWindowTextW(g_ed_until, u);
     SetWindowTextW(g_ed_note, it->note ? it->note : L"");
-    SendMessageW(g_ed_title, EM_SETREADONLY, g_ed.ro, 0);
-    SendMessageW(g_ed_time, EM_SETREADONLY, g_ed.ro, 0);
-    SendMessageW(g_ed_until, EM_SETREADONLY, g_ed.ro, 0);
-    SendMessageW(g_ed_note, EM_SETREADONLY, g_ed.ro, 0);
     g_edit_on = TRUE;
     g_scroll_edit = TRUE;
     g_msg[0] = 0;
@@ -1885,7 +1857,7 @@ static void editor_save(void)
     AimonBuf a = {0};
     BOOL changed;
     Ov *o;
-    if (!g_edit_on || g_ed_old.ro) return;
+    if (!g_edit_on) return;
     GetWindowTextW(g_ed_title, n.title, CAL_TITLE + 8);
     trim_w(n.title);
     if (!n.title[0]) lstrcpynW(n.title, g_ed_old.title, CAL_TITLE + 8);
@@ -1989,7 +1961,6 @@ static void todo_tick(int vi)
 
 static void ed_len(int i)
 {
-    if (g_ed_old.ro) return;
     if (i >= 5) {   // 종일
         int m;
         WCHAR t[16];
@@ -2032,12 +2003,12 @@ static void activate(int k, int a)
         delete_begin(&g_choice, k == H_CH_ONE ? g_choice.dayn : 0);
         break;
     case H_CH_NO: g_choice_on = FALSE; break;
-    case H_E_DAYP: if (!g_ed_old.ro) { --g_ed.dayn; if (g_ed.endn) --g_ed.endn; } break;
-    case H_E_DAYN: if (!g_ed_old.ro) { ++g_ed.dayn; if (g_ed.endn) ++g_ed.endn; } break;
+    case H_E_DAYP: --g_ed.dayn; if (g_ed.endn) --g_ed.endn; break;
+    case H_E_DAYN: ++g_ed.dayn; if (g_ed.endn) ++g_ed.endn; break;
     case H_E_LEN: ed_len(a); break;
-    case H_E_REP: if (!g_ed_old.ro && a >= 0 && a < 5) g_ed.rep = a; break;
-    case H_E_REM: if (!g_ed_old.ro && a >= 0 && a < 7) g_ed.rem = REM_VAL[a]; break;
-    case H_E_COL: if (!g_ed_old.ro && a >= 0 && a < 6) g_ed.color = SWATCH[a]; break;
+    case H_E_REP: if (a >= 0 && a < 5) g_ed.rep = a; break;
+    case H_E_REM: if (a >= 0 && a < 7) g_ed.rem = REM_VAL[a]; break;
+    case H_E_COL: if (a >= 0 && a < 6) g_ed.color = SWATCH[a]; break;
     case H_E_SAVE: editor_save(); break;
     case H_E_CANCEL: editor_close(); break;
     case H_E_DEL: editor_delete(); break;
@@ -2303,8 +2274,7 @@ static LRESULT CALLBACK pane_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC: {
         HDC dc = (HDC)wp;
-        BOOL ro = g_edit_on && g_ed_old.ro && (HWND)lp != g_ed_add;
-        SetTextColor(dc, RGBA(ro ? P.ink3 : P.ink));
+        SetTextColor(dc, RGBA(P.ink));
         SetBkColor(dc, RGBA(P.surface2));
         if (!g_br_field) g_br_field = CreateSolidBrush(RGBA(P.surface2));
         return (LRESULT)g_br_field;
@@ -2479,7 +2449,6 @@ void cal_pane_todos(HWND pane, const CalTodo *todos, int n)
         t->basen = todos[i].day;
         t->minute = todos[i].minute;
         t->rem = -1;
-        t->ro = FALSE;
         t->todo = TRUE;
     }
     view_rebuild();
