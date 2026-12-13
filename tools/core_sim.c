@@ -203,5 +203,6 @@ int main(int argc, char **argv)
     }
     if (grab_real < grab_ticks) { printf("FAIL: %d grab ticks report another drawing (frame != pose)\n", grab_ticks - grab_real); ++failures; }
     tm_core_destroy(core);
+    free(core); free(pixels); free(pack);   /* everything freed, so the CI leak check (tools/ci_memcheck.sh) reports only real leaks */
     return failures ? 1 : 0;
 }

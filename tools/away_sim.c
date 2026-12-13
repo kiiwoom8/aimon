@@ -149,7 +149,7 @@ int main(void)
         }
         if (!woke || greets != 1) { printf("FAIL seed %d: woke %d, greetings %d (want 1 and exactly 1)\n", seed, woke, greets); ++failures; }
         else ++ok_back;
-        tm_core_destroy(core);
+        tm_core_destroy(core); free(core);
     }
     printf("away: asleep in time %d/%d, woke and greeted once %d/%d\n", ok_away, runs, ok_back, runs);
 
@@ -175,7 +175,7 @@ int main(void)
         }
         printf("back after 5 min dark: asleep at once %d, woke %d, greetings %d\n", slept, woke, greets);
         if (!slept || !woke || greets != 1) { printf("FAIL: user_back\n"); ++failures; }
-        tm_core_destroy(core);
+        tm_core_destroy(core); free(core);
     }
     {   /* across monitors */
         int crossed = 0, bad = 0;
@@ -201,7 +201,7 @@ int main(void)
                 sim_now += 33;
             }
             if (first_at >= 0) ++crossed;
-            tm_core_destroy(core);
+            tm_core_destroy(core); free(core);
         }
         printf("monitors: %d of 6 pets walked to an edge within 2 h, %d wrong\n", crossed, bad);
         if (crossed < 4 || bad) { printf("FAIL: crossing\n"); ++failures; }
@@ -215,8 +215,9 @@ int main(void)
             sim_now += 33;
         }
         if (any) { printf("FAIL: crossed with no neighbors\n"); ++failures; }
-        tm_core_destroy(core);
+        tm_core_destroy(core); free(core);
     }
     printf(failures ? "FAILED\n" : "all checks passed\n");
+    free(pack);   /* everything freed, so the CI leak check (tools/ci_memcheck.sh) reports only real leaks */
     return failures ? 1 : 0;
 }

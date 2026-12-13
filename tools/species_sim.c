@@ -619,5 +619,7 @@ int main(int argc, char **argv)
     if (!check_evolve(core, clips_text, csize)) ++failures;
     if (trace) fclose(trace);
     printf(failures ? "FAILED\n" : "PASSED\n");
+    tm_core_destroy(core);
+    free(core); free(pixels); free(clips_text); free(pack);   /* everything freed, so the CI leak check (tools/ci_memcheck.sh) reports only real leaks */
     return failures ? 1 : 0;
 }
