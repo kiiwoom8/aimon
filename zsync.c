@@ -124,6 +124,7 @@ typedef struct {
     WCHAR bubble[256];       // the account's 말풍선 구성 (`bubble` of the pet document, UTF-16) when it has one, "" included
     BOOL bubble_have;
     BOOL seeded, ok;
+    BOOL retry;              // the server held a newer `slots` than the one this merge read: merge again, never overwrite
     char key[ZSYNC_KEY_MAX];
     char account[48];
     char why[160];
@@ -798,7 +799,8 @@ static DWORD WINAPI zsync_worker(LPVOID param)
     Slots *remote = (Slots *)calloc(1, sizeof(Slots));
     Buf body = {0}, val = {0}, ops = {0};
     char *resp = NULL, name[4], num[32], host[MAX_COMPUTERNAME_LENGTH + 1] = "PC";
-    const char *v, *slots;
+    const char *v, *slots, *sq;
+    char base_seq[24] = "";   // the `seq` of the document this merge read: the put carries it (a put without it deletes nothing, server/Links.js)
     BOOL have_doc = FALSE, differ = FALSE;
     DWORD hn = sizeof(host);
     int i;
@@ -810,6 +812,11 @@ static DWORD WINAPI zsync_worker(LPVOID param)
     buf_str(&body, "}");
     if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
     if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
+    if ((sq = jfind(v, "seq")) != NULL) {
+        int n = 0;
+        while (sq[n] >= '0' && sq[n] <= '9' && n < (int)sizeof(base_seq) - 1) { base_seq[n] = sq[n]; ++n; }
+        base_seq[n] = 0;
+    }
     v = jfind(v, "value");
     if (v && *v == '{') {
         have_doc = TRUE;
@@ -897,6 +904,10 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             body.len = 0;
             buf_str(&body, "{\"fn\":\"put\",\"args\":[\"slots\",");
             buf_str(&body, ops.p);
+            if (base_seq[0]) {   // with the base number the server applies a deletion and refuses to overwrite a newer list
+                buf_str(&body, ",");
+                buf_str(&body, base_seq);
+            }
             buf_str(&body, "],\"t\":");
             buf_json(&body, j->key);
             buf_str(&body, "}");
@@ -904,9 +915,14 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             resp = NULL;
             if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
             // the server said no because of the document itself (too big, bad slot): keep ours, say so once
-            if (!zresult(resp, j->why, sizeof(j->why))) {
+            if (!(v = zresult(resp, j->why, sizeof(j->why)))) {
                 if (!strstr(j->why, "invalid_argument")) goto done;
                 j->refused = 1;
+            } else if ((sq = jfind(v, "stored")) != NULL && strncmp(sq, "false", 5) == 0) {
+                // another device (or the web page) wrote `slots` after the get: nothing of this merge is kept, read again
+                j->retry = TRUE;
+                snprintf(j->why, sizeof(j->why), "the shortcuts changed on the account meanwhile, merging again");
+                goto done;
             }
         }
     }
@@ -1146,7 +1162,8 @@ void zsync_on_done(LPARAM lp)
     g_busy = FALSE;
     if (!j) { free(now); return; }
     if (!j->ok) {
-        app_log(L"zsync: %hs", j->why);
+        if (j->retry) g_again = TRUE;
+        else app_log(L"zsync: %hs", j->why);
     } else if (now) {
         PetSet pet_now;
         ModSet mod_now;
