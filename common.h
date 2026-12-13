@@ -799,6 +799,7 @@ typedef struct {
     WCHAR button[16];                  // the button label ("" = none)
 } SecretaryCard;
 void secretary_card_show(const SecretaryCard *card);   // nothing while an alarm's card rings, but for that card itself
+void secretary_pre_card_hide(void);             // the upcoming-alarm card (SECRETARY_CARD_ALARM_PRE) goes when it is the one on show
 void secretary_alarm_card_hide(void);           // a ring ended: its card goes, another's stays
 // aimon_alarm.c: 알람 (docs/SERVER.md "알람"). The UI thread rings, a worker talks to the server.
 void alarm_start(void);                         // end of tailmon_presence_start

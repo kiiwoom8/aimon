@@ -51,6 +51,7 @@ typedef struct {
     AlarmTone tone;
     double mins;                           // a timer's length (may be a fraction: 1.5 is 90 s)
     long long at, live;
+    long long skip;                        // a repeating alarm: the one ring left out (the server sends it only while it is ahead), 0 = none
 } ClItem;
 enum { PEND_SET = 1, PEND_NEW = 2 };
 enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES };   // CJ_SW: a press of the stopwatch (`mask` = SWA_*, `p.at` = the server's clock when it was pressed)
@@ -58,7 +59,7 @@ enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES };   // CJ_SW: a press of th
 #define CL_LAPS 99
 typedef struct { int on; long long start, acc; long long laps[CL_LAPS]; int nlaps; } ClSw;   // a lap is the elapsed time at its press
 enum { SWA_START = 1, SWA_STOP, SWA_LAP, SWA_RESET };
-enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64, PM_TONE = 128 };   // PM_TONE: `p.has_tone` / `p.tone` is the whole new value (not has_tone = the default sound)
+enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64, PM_TONE = 128, PM_UNSKIP = 256 };   // PM_TONE: `p.has_tone` / `p.tone` is the whole new value (not has_tone = the default sound); PM_UNSKIP: skipNext 0 (the web page's 건너뛰기 취소)
 enum { ED_TS = 1000, ED_TE };               // g_ed_what: the tone's start / end typed over its chip
 // ADD: `text` = words for the server to read; the id of a row not yet answered is its request id's. SET: the fields of `p` named in `mask`.
 #define CL_CITIES 20   // as the server: up to 20 distinct IANA zones, in the user's order
@@ -130,7 +131,7 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 #define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_SKIP, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
        H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY };   // 알람 추가 (저장 while the draft is open) and the draft's controls: i 0 hour, 1 minute, d +1 / -1
 typedef struct { int k, i, d; RECT r; } Hit;
 #define CL_HITS 600
@@ -301,6 +302,8 @@ static BOOL read_item(const char *p, ClItem *a)
     a->at = f ? tailmon_jnum(f) : 0;
     f = tailmon_jfind(p, "live");
     a->live = f ? tailmon_jnum(f) : 0;
+    f = tailmon_jfind(p, "skip");
+    a->skip = f ? tailmon_jnum(f) : 0;
     return a->id[0] != 0;
 }
 
@@ -448,6 +451,7 @@ static BOOL take_view(char *v)
 
 static void apply_patch(ClItem *a, const ClJob *j)
 {
+    if (j->mask & (PM_ON | PM_T | PM_DAYS | PM_UNSKIP)) a->skip = 0;   // the server drops a skip when the alarm is moved, switched or taken back
     if (j->mask & PM_ON) a->on = j->p.on;
     if (j->mask & PM_T) snprintf(a->t, sizeof(a->t), "%s", j->p.t);
     if (j->mask & PM_DAYS) a->days = j->p.days;
@@ -566,6 +570,7 @@ static void put_json_item_patch(AimonBuf *a, const ClJob *j)
     if (j->mask & PM_HARD) NUM("hard", j->p.hard);
     if (j->mask & PM_PRE) NUM("pre", j->p.pre);
     if (j->mask & PM_SNZ) NUM("snz", j->p.snz);
+    if (j->mask & PM_UNSKIP) NUM("skipNext", 0);
     if (j->mask & PM_TONE) {
         SEP();
         if (j->p.has_tone) {
@@ -1520,6 +1525,8 @@ static void layout(void)
         hit_add(H_LABEL, i, 0, R(card.left + S(136), ty, card.right - (a->timer ? ST(76) + S(AT_ROW_PAD) + S(8) : S(78)), ty + ST(26)));
         if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(AT_ROW_PAD) - ST(76), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));   // 취소: 캔슬 in Japanese is the longest
         else hit_add(H_SW, i, 0, R(card.right - S(AT_ROW_PAD) - S(54), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));
+        if (!a->timer && a->days && a->skip && a->pending != PEND_NEW)   // 다음 한 번 꺼짐 and its 되돌리기, on the line under the name
+            hit_add(H_SKIP, i, 0, R(card.right - S(78) - ST(76), ty + ST(26), card.right - S(78), ty + ST(48)));
         if (open) {
             int x = card.left + S(14), yy = y + row_closed_h() + S(4);
             if (!a->timer) {
@@ -1903,6 +1910,12 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             dn.bottom = dn.top + ST(22);
             if (a->pending == PEND_NEW) lstrcpynW(buf, TX(T_CL_SAVING), 96);
             else days_text(a, buf, 96);
+            if (a->skip && a->days && !a->timer && a->pending != PEND_NEW) {   // 매일 · 다음 한 번 꺼짐, with room left for the 되돌리기 chip
+                int n = lstrlenW(buf);
+                _snwprintf(buf + n, (size_t)(96 - n), L" \u00b7 %ls", TX(T_CL_SKIPPED));
+                buf[95] = 0;
+                dn.right -= ST(76) + S(6);
+            }
             ptext(g, br, f_small, sf_line, buf, dn, a->on ? P.ink2 : P.ink3);
             break;
         }
@@ -1989,6 +2002,9 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             }
             break;
         }
+        case H_SKIP:
+            draw_chip(g, br, h->r, TX(T_CL_UNDO), is_hot(h), FALSE, FALSE);
+            break;
         case H_DEL:
             draw_chip(g, br, h->r, TX(a->timer ? T_CL_CANCEL : T_CL_DEL), is_hot(h), FALSE, TRUE);
             break;
@@ -2596,6 +2612,10 @@ static void activate(const Hit *h)
         if (a->pending == PEND_NEW) return;
         p.on = !a->on;
         set_patch(id, PM_ON, &p);
+        break;
+    case H_SKIP:
+        if (a->pending == PEND_NEW) return;
+        set_patch(id, PM_UNSKIP, &p);
         break;
     case H_DAY:
         if (a->pending == PEND_NEW) return;

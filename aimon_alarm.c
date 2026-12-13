@@ -48,7 +48,7 @@ typedef struct {
     WCHAR label[128];
     BOOL timer, rise, has_tone;
     AlarmTone tone;                       // its own music (F4), when has_tone
-    int snz, autos, rev, nf, hard, pre;
+    int snz, autos, rev, nf, hard, pre, days;
     long long live, snooze, fires[AL_FIRES];
 } Alarm;
 typedef struct { char req[48], id[16], act[8]; long long at, w; int mission; } Job;
@@ -56,6 +56,8 @@ typedef struct { char req[48], id[16], act[8]; long long at, w; int mission; } J
 static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
 static volatile LONG g_stop, g_wake, g_inited, g_dirty;
+static volatile LONG g_conf_new;          // the worker finished a 지금 끄기 / 되돌리기: g_conf says which (the UI thread shows its card)
+static struct { char id[16]; long long at; int mode; } g_conf;   // under g_cs; mode 1 = turned off, 2 = turned on again
 static volatile LONG g_skip_stale;        // a 이번만 건너뛰기 the server did not take (the ring had changed)
 static volatile LONG g_tone_check;        // a new list came: the worker looks at its tones
 static volatile LONG g_tries;             // reads of the list finished, whatever came of them
@@ -80,6 +82,8 @@ static char g_pre_id[16];                 // the notice on show: its alarm, its 
 static long long g_pre_at;
 static WCHAR g_pre_label[128];
 static DWORD g_pre_until;                 // another notice waits until this tick
+static int g_pre_mode;                    // 0 the upcoming notice (지금 끄기), 1 the card after it (되돌리기)
+static BOOL g_pre_once;                   // g_pre_mode 1: the alarm rings once, so 되돌리기 turns it on again
 static UINT_PTR g_tick;
 static BOOL g_hear;                       // a late time waits for the server ...
 static LONG g_hear_tries;
@@ -178,6 +182,7 @@ static BOOL read_view(const char *v)
         a->snz = get_int(p, "snz");
         if (a->snz < 1 || a->snz > 60) a->snz = 5;
         a->hard = get_int(p, "hard");
+        a->days = get_int(p, "days");
         f = tailmon_jfind(p, "pre");
         a->pre = f ? (int)tailmon_jnum(f) : 30;
         f = tailmon_jfind(p, "snooze");
@@ -220,6 +225,14 @@ static void apply_done(const Job *j)
     if (strcmp(j->act, "skip") == 0) {   // 이번만 건너뛰기: that one ring only (the server leaves it out of the list the same way)
         for (i = 0; i < a->nf; ++i) if (a->fires[i] != j->at) a->fires[n++] = a->fires[i];
         a->nf = n;
+        return;
+    }
+    if (strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0) {   // 되돌리기: that ring is back in the list
+        for (i = 0; i < a->nf && a->fires[i] < j->at; ++i) {}
+        if ((i < a->nf && a->fires[i] == j->at) || a->nf >= AL_FIRES) return;
+        for (k = a->nf; k > i; --k) a->fires[k] = a->fires[k - 1];
+        a->fires[i] = j->at;
+        ++a->nf;
         return;
     }
     if (a->hard && a->live > j->at) return;
@@ -437,6 +450,12 @@ static char *send_done(const Job *j, char *why, int cch)
         free(b.p);
         return v;
     }
+    if (strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0) {   // 되돌리기: the repeat takes its skip back, a one-time alarm is on again (its time is still ahead)
+        aimon_buf_str(&b, strcmp(j->act, "unskip") == 0 ? ",\"patch\":{\"skipNext\":0}}" : ",\"patch\":{\"on\":1}}");
+        v = b.failed ? NULL : tailmon_call("alarmSet", b.p, AL_SLOT, why, cch);
+        free(b.p);
+        return v;
+    }
     aimon_buf_str(&b, ",\"act\":");
     aimon_buf_json(&b, j->act);
     aimon_buf_str(&b, ",\"at\":");
@@ -631,6 +650,30 @@ static void tones_prepare(void)
     }
 }
 
+// What a finished job means for the person (worker): 1 = a 지금 끄기 the server took, 2 = a 되돌리기 it took, 0 = nothing to say; a
+// 지금 끄기 the server did not take (that ring was no longer the next) raises g_skip_stale.
+static int job_effect(const Job *j, const char *v)
+{
+    if (strcmp(j->act, "skip") == 0) {
+        const char *stored = tailmon_jfind(v, "stored");
+        if (stored && strncmp(stored, "false", 5) == 0) { InterlockedExchange(&g_skip_stale, 1); return 0; }
+        return 1;
+    }
+    return strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0 ? 2 : 0;
+}
+
+// After the list was taken: the UI thread shows what became of it.
+static void conf_post(const Job *j, int mode)
+{
+    EnterCriticalSection(&g_cs);
+    snprintf(g_conf.id, sizeof(g_conf.id), "%s", j->id);
+    g_conf.at = j->at;
+    g_conf.mode = mode;
+    LeaveCriticalSection(&g_cs);
+    InterlockedExchange(&g_conf_new, 1);
+    if (g_main_wnd) PostMessageW(g_main_wnd, WM_APP_ALARM, 0, 0);
+}
+
 static DWORD WINAPI alarm_worker(LPVOID param)
 {
     DWORD poll_at = GetTickCount(), retry_at = poll_at;
@@ -642,6 +685,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
         Job job;
         BOOL have, ok, refused;
         DWORD now;
+        int fx;
 
         ZeroMemory(&job, sizeof(job));
         WaitForSingleObject(g_ev, 5000);
@@ -659,10 +703,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
             InterlockedExchange(&g_wake, 0);
             why[0] = 0;
             v = send_done(&job, why, sizeof(why));
-            if (v && strcmp(job.act, "skip") == 0) {
-                const char *stored = tailmon_jfind(v, "stored");
-                if (stored && strncmp(stored, "false", 5) == 0) InterlockedExchange(&g_skip_stale, 1);   // that ring was no longer the next: it was not skipped
-            }
+            fx = v ? job_effect(&job, v) : 0;
             refused = !v && (strstr(why, "invalid_argument") || strstr(why, "not_found"));
             ok = v || refused || local_utc_ms() - job.w > AL_JOB_KEEP;
             if (ok) {
@@ -674,6 +715,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
                 fails = 0;
                 InterlockedExchange(&g_dirty, 1);
                 if (!take_view(v) && !have) InterlockedExchange(&g_wake, 1);   // refused: the list as the server has it
+                if (fx) conf_post(&job, fx);
                 SetEvent(g_ev);
             } else {
                 retry_at = now + (DWORD)(++fails > 5 ? AL_RETRY_MS : 5000 * fails);
@@ -1096,6 +1138,7 @@ static void pre_show(const Alarm *a, long long at, long long now)
     clock_text(at, hm, 16);
     snprintf(g_pre_id, sizeof(g_pre_id), "%s", a->id);
     g_pre_at = at;
+    g_pre_mode = 0;
     lstrcpynW(g_pre_label, a->label, 128);
     if (life < 5000) life = 5000;
     if (life > 60000) life = 60000;
@@ -1117,13 +1160,138 @@ static void pre_show(const Alarm *a, long long at, long long now)
     app_log(L"alarm: upcoming notice");
 }
 
-// The card's 이번만 건너뛰기 (0) or 열기 (1).
+// FALSE: the ring the upcoming card is for is no longer in the list (skipped or switched off on another device, changed, deleted).
+static BOOL pre_ring_there(void)
+{
+    BOOL there = FALSE;
+    Alarm *a;
+    int k;
+    EnterCriticalSection(&g_cs);
+    a = find(g_pre_id);
+    for (k = 0; a && k < a->nf; ++k) if (a->fires[k] == g_pre_at) there = TRUE;
+    LeaveCriticalSection(&g_cs);
+    return there;
+}
+
+// The weekday words of T_AL_WEEKDAYS ("일요일,월요일,..."; Sunday first) and the word for a day: 오늘, 내일, the weekday, or M/D a week or more on.
+static void day_text(long long at, WCHAR *out, int cch)
+{
+    SYSTEMTIME st, today;
+    FILETIME ft, lft;
+    ULARGE_INTEGER u;
+    long long d0, d1, now = server_now();
+    int k;
+    out[0] = 0;
+    EnterCriticalSection(&g_cs);
+    u.QuadPart = (unsigned long long)(at - g_off) * 10000ULL + 116444736000000000ULL;
+    LeaveCriticalSection(&g_cs);
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    if (!FileTimeToLocalFileTime(&ft, &lft) || !FileTimeToSystemTime(&lft, &st)) return;
+    EnterCriticalSection(&g_cs);
+    u.QuadPart = (unsigned long long)(now - g_off) * 10000ULL + 116444736000000000ULL;
+    LeaveCriticalSection(&g_cs);
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    if (!FileTimeToLocalFileTime(&ft, &lft) || !FileTimeToSystemTime(&lft, &today)) return;
+    {
+        SYSTEMTIME a = st, b = today;
+        a.wHour = a.wMinute = a.wSecond = a.wMilliseconds = 0;
+        b.wHour = b.wMinute = b.wSecond = b.wMilliseconds = 0;
+        SystemTimeToFileTime(&a, &ft);
+        u.LowPart = ft.dwLowDateTime;
+        u.HighPart = ft.dwHighDateTime;
+        d1 = (long long)(u.QuadPart / 864000000000ULL);
+        SystemTimeToFileTime(&b, &ft);
+        u.LowPart = ft.dwLowDateTime;
+        u.HighPart = ft.dwHighDateTime;
+        d0 = (long long)(u.QuadPart / 864000000000ULL);
+    }
+    if (d1 == d0) lstrcpynW(out, TX(T_CL_TODAY), cch);
+    else if (d1 == d0 + 1) lstrcpynW(out, TX(T_CL_TOMORROW), cch);
+    else if (d1 > d0 && d1 < d0 + 7) {
+        const WCHAR *p = TX(T_AL_WEEKDAYS);
+        for (k = 0; k < st.wDayOfWeek && p; ++k) { p = wcschr(p, L','); if (p) ++p; }
+        for (k = 0; p && p[k] && p[k] != L',' && k < cch - 1; ++k) out[k] = p[k];
+        out[k] = 0;
+    } else _snwprintf(out, (size_t)cch, L"%d/%d", (int)st.wMonth, (int)st.wDay);
+    out[cch - 1] = 0;
+}
+
+// After a 지금 끄기 the server took (or a 되돌리기): what happened and what comes next. The 지금 끄기 card has a 되돌리기 while the ring
+// is more than 30 s ahead, and goes when that stops being so (or after a minute), so the button never does nothing.
+static void conf_show(long long now)
+{
+    SecretaryCard c;
+    Alarm a, *p;
+    WCHAR hm[16];
+    char id[16];
+    long long at, next = 0, life;
+    int mode;
+    BOOL have = FALSE;
+
+    EnterCriticalSection(&g_cs);
+    snprintf(id, sizeof(id), "%s", g_conf.id);
+    at = g_conf.at;
+    mode = g_conf.mode;
+    if ((p = find(id)) != NULL) { a = *p; next = next_regular(p, at); have = TRUE; }
+    LeaveCriticalSection(&g_cs);
+    if (!have || g_guard) return;
+    clock_text(at, hm, 16);
+    if (mode == 2) {
+        WCHAR when[24];
+        _snwprintf(when, 24, TX(T_AL_BACK_ON), hm);
+        when[23] = 0;
+        notice_card(when, a.label[0] ? a.label : TX(T_AL_ALARM), 8000);
+        return;
+    }
+    if (at <= now) return;
+    ZeroMemory(&c, sizeof(c));
+    c.kind = SECRETARY_CARD_ALARM_PRE;
+    _snwprintf(c.when, 24, TX(T_AL_OFF_DONE), hm);
+    c.when[23] = 0;
+    lstrcpynW(c.title, a.label[0] ? a.label : TX(T_AL_ALARM), 128);
+    if (a.days == 0) lstrcpynW(c.sub, TX(T_AL_ONCE_OFF), 64);
+    else if (next) {
+        WCHAR day[24], nhm[16];
+        day_text(next, day, 24);
+        clock_text(next, nhm, 16);
+        _snwprintf(c.sub, 64, TX(T_AL_NEXT_IS), day, nhm);
+        c.sub[63] = 0;
+    }
+    if (at - now > 30000 + 3000) {
+        lstrcpynW(c.button, TX(T_CL_UNDO), 16);
+        life = at - now - 30000;
+    } else life = at - now;
+    if (life > 60000) life = 60000;
+    if (life < 3000) life = 3000;
+    c.life_ms = (int)life;
+    if (c.button[0]) {
+        snprintf(g_pre_id, sizeof(g_pre_id), "%s", id);
+        g_pre_at = at;
+        g_pre_mode = 1;
+        g_pre_once = a.days == 0;
+    } else g_pre_id[0] = 0;
+    g_pre_until = GetTickCount() + (DWORD)life;
+    if (!g_pre_until) g_pre_until = 1;
+    secretary_card_show(&c);
+    if (!secretary_note_shown()) { WCHAR text[160]; _snwprintf(text, 160, L"%ls %ls", c.title, c.sub); text[159] = 0; tray_balloon(c.when, text); }
+    app_log(L"alarm: turned off, card");
+}
+
+// The card's 지금 끄기 (0) or 열기 (1); on the card after it, 되돌리기 (0).
 void alarm_pre_click(int which)
 {
+    if (g_pre_mode == 1) {   // 되돌리기: through the same queue, so it survives no network and a restart
+        if (which == 0 && g_pre_id[0] && g_pre_at - server_now() > 5000) answer(g_pre_id, g_pre_at, g_pre_once ? "reon" : "unskip");
+        g_pre_id[0] = 0;
+        g_pre_mode = 0;
+        alarm_step();
+        return;
+    }
     if (which == 1) { if (!clock_shown()) clock_open(); return; }
     if (!g_pre_id[0]) return;
-    answer(g_pre_id, g_pre_at, "skip");
-    notice_card(TX(T_AL_SKIPPED), g_pre_label[0] ? g_pre_label : TX(T_AL_ALARM), 8000);
+    answer(g_pre_id, g_pre_at, "skip");   // its card comes when the server took it (conf_show)
     g_pre_id[0] = 0;
     alarm_step();
 }
@@ -1245,11 +1413,18 @@ void alarm_step(void)
     if (g_ring.on) wait = 1000;
     else if (next && next - now < (long long)wait) wait = next - now < 20 ? 20 : (DWORD)(next - now);
     if (InterlockedExchange(&g_skip_stale, 0) && !g_ring.on) notice_card(TX(T_AL_ALARM), TX(T_AL_SKIP_STALE), 10000);
+    if (on && !g_ring.on && InterlockedExchange(&g_conf_new, 0)) conf_show(now);
     if (on && !g_ring.on) {   // the upcoming notice; one card at a time
         Alarm a;
         long long at = 0, later = 0;
         DWORD hold = g_pre_until ? g_pre_until - GetTickCount() : 0;
-        if (g_pre_until && (long)hold <= 0) g_pre_until = 0;
+        if (g_pre_until && (long)hold <= 0) { g_pre_until = 0; g_pre_mode = 0; }
+        if (g_pre_until && g_pre_mode == 0 && g_pre_id[0] && !pre_ring_there()) {   // turned off on the phone or the web page: its card goes
+            secretary_pre_card_hide();
+            g_pre_until = 0;
+            g_pre_id[0] = 0;
+            hold = 0;
+        }
         if (g_pre_until) { if (hold < wait) wait = hold + 20; }
         else if (notice_due(now, &a, &at, &later)) {
             pre_show(&a, at, now);

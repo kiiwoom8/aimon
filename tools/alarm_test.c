@@ -10,6 +10,7 @@
 #define secretary_dismiss          t_dismiss
 #define secretary_note_shown       t_note_shown
 #define secretary_alarm_card_hide  t_card_hide
+#define secretary_pre_card_hide    t_card_hide
 #define tray_balloon               t_balloon
 #define tray_balloon_alarm         t_balloon_alarm
 #define config_path                t_config_path
@@ -194,6 +195,7 @@ static void ll_str(char *out, long long v)
 }
 
 // One alarm "a1" with `pre` and `snooze` (the msvcrt has no %lld: the numbers go through put_ll).
+static int t_pre_days = 127;   // list_pre's repeat days (0 = rings once)
 static void list_pre(const char *dev, const char *kind, int pre, long long snooze, const char *fires)
 {
     AimonBuf b = {0};
@@ -201,7 +203,9 @@ static void list_pre(const char *dev, const char *kind, int pre, long long snooz
     aimon_buf_str(&b, kind);
     aimon_buf_str(&b, "\",\"label\":\"\\uae30\\uc0c1\",\"on\":1,\"dev\":\"");
     aimon_buf_str(&b, dev);
-    aimon_buf_str(&b, "\",\"snz\":5,\"autos\":0,\"rev\":1,\"pre\":");
+    aimon_buf_str(&b, "\",\"snz\":5,\"autos\":0,\"rev\":1,\"days\":");
+    put_ll(&b, t_pre_days);
+    aimon_buf_str(&b, ",\"pre\":");
     put_ll(&b, pre);
     aimon_buf_str(&b, ",\"snooze\":");
     put_ll(&b, snooze);
@@ -629,7 +633,29 @@ int main(void)
             // skip this once: that ring leaves the list, the answer is a change of the alarm
             t_alarm_pre_click(0);
             CHECK(strcmp(last_act(), "skip") == 0 && g_jobs[g_njobs - 1].at == fire && g_al[0].nf == 0);
-            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM && !t_card.button[0] && wcscmp(t_card.when, text_in(1, T_AL_SKIPPED)) == 0);
+            CHECK(!t_card_up);                                         // her card waits for the server's answer
+            {
+                Job sj = g_jobs[g_njobs - 1];
+                CHECK(job_effect(&sj, "{\"stored\":true}") == 1 && !g_skip_stale);
+                CHECK(job_effect(&sj, "{\"stored\":false}") == 0 && g_skip_stale == 1);
+                InterlockedExchange(&g_skip_stale, 0);
+                conf_post(&sj, job_effect(&sj, "{}"));
+                go(0);
+                CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.button[0] && !t_card.close[0] && wcslen(t_card.when) > 5);
+                CHECK(wcscmp(t_card.title, L"\xae30\xc0c1") == 0 && !t_card.sub[0] && t_card.life_ms == 60000);   // no ring after it in this list
+                // 되돌리기: through the same queue; the ring is back in the list
+                t_alarm_pre_click(0);
+                CHECK(strcmp(last_act(), "unskip") == 0 && g_jobs[g_njobs - 1].at == fire && g_al[0].nf == 1 && g_al[0].fires[0] == fire && g_pre_mode == 0);
+                t_last_set[0] = 0;
+                sj = g_jobs[g_njobs - 1];
+                free(send_done(&sj, why, sizeof(why)));
+                CHECK(strstr(t_last_set, "\"skipNext\":0") && !strstr(t_last_set, "skipAt"));
+                CHECK(job_effect(&sj, "{}") == 2);
+                conf_post(&sj, 2);
+                go(0);
+                CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM && !t_card.button[0] && wcsstr(t_card.when, L"\xb2e4\xc2dc") != NULL);
+            }
+            g_njobs = 1;   // the skip job is the one checked next
             t_last_set[0] = 0;
             free(send_done(&g_jobs[g_njobs - 1], why, sizeof(why)));
             CHECK(strstr(t_last_set, "\"skipNext\":1") && strstr(t_last_set, "\"skipAt\":") && !strstr(t_last_set, "\"act\""));
@@ -648,6 +674,63 @@ int main(void)
             t_card_up = FALSE;
             go(0);
             CHECK(t_card_up && wcscmp(t_card.title, text_in(1, T_AL_SKIP_STALE)) == 0);
+            // a repeating alarm: the card names the next ring (the first after the skipped one, from the list the server answered)
+            fresh();
+            ZeroMemory(g_noticed, sizeof(g_noticed));
+            g_pre_until = 0;
+            g_pre_mode = 0;
+            ll_str(fl, fire);
+            strcat(fl, ",");
+            ll_str(fl + strlen(fl), fire + 24 * 3600000LL);
+            LIST_PRE("pc", "alarm", 30, 0, fl);
+            go(0);
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && g_pre_mode == 0);
+            t_alarm_pre_click(0);
+            {
+                Job sj = g_jobs[g_njobs - 1];
+                LIST_PRE("pc", "alarm", 30, 0, fl + strlen(fl) - 13);   // the server's answer: only the later ring
+                g_njobs = 0;
+                conf_post(&sj, 1);
+                go(0);
+                CHECK(t_card_up && t_card.button[0] && g_pre_mode == 1 && wcsstr(t_card.sub, text_in(1, T_CL_TOMORROW)) != NULL && wcsstr(t_card.sub, L"\xb2e4\xc74c") != NULL);
+            }
+            // a one-time alarm: it stays off, and 되돌리기 turns it on again
+            fresh();
+            ZeroMemory(g_noticed, sizeof(g_noticed));
+            g_pre_until = 0;
+            g_pre_mode = 0;
+            t_pre_days = 0;
+            ll_str(fl, fire);
+            LIST_PRE("pc", "alarm", 30, 0, fl);
+            go(0);
+            CHECK(t_card_up && g_pre_mode == 0);
+            t_alarm_pre_click(0);
+            {
+                Job sj = g_jobs[g_njobs - 1];
+                g_njobs = 0;
+                conf_post(&sj, 1);
+                go(0);
+                CHECK(t_card_up && t_card.button[0] && wcscmp(t_card.sub, text_in(1, T_AL_ONCE_OFF)) == 0);
+                t_alarm_pre_click(0);
+                CHECK(strcmp(last_act(), "reon") == 0);
+                t_last_set[0] = 0;
+                sj = g_jobs[g_njobs - 1];
+                free(send_done(&sj, why, sizeof(why)));
+                CHECK(strstr(t_last_set, "\"patch\":{\"on\":1}") != NULL);
+            }
+            t_pre_days = 127;
+            // the ring was turned off on another device: the notice that was open closes at the next list
+            fresh();
+            ZeroMemory(g_noticed, sizeof(g_noticed));
+            g_pre_until = 0;
+            g_pre_mode = 0;
+            ll_str(fl, fire);
+            LIST_PRE("pc", "alarm", 30, 0, fl);
+            go(0);
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE);
+            LIST_PRE("pc", "alarm", 30, 0, "");
+            go(1000);
+            CHECK(!t_card_up && !g_pre_until);
             // the answer keeps a 다시 알림 time before it
             fresh();
             ZeroMemory(g_noticed, sizeof(g_noticed));
