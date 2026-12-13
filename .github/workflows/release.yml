@@ -38,9 +38,11 @@ jobs:
       artifact: ${{ steps.keep.outputs.artifact-id }}
     timeout-minutes: 60   # a normal build takes 5-15; run 270 hung 30 minutes in apt-get with no limit (2026-12-04)
     steps:
+      # One commit is all the build reads: the Makefile stamps `git log -1` and publish reads `git log -1` (a full
+      # clone took 39 s of the ~210 s build job, 2026-12-13; HISTORY "CI speed").
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       # MSYS2 no longer ships the 32-bit MinGW toolchain, so cross-compile the
       # 32-bit vim.exe on Linux.
@@ -104,30 +106,60 @@ jobs:
 
       # The presence handoff (park / wake, docs/SERVER.md "Presence"), the relay (its client rules against the real server
       # code, never on two screens; the relay program itself) and the module community, offline.
+      # The tests run at the same time, each to its own log (they use temp folders and port 0, so they do not touch each
+      # other); a failed test's whole log is printed and the step fails if any test failed. Every test of the serial list
+      # this replaced is still here (2026-12-13, HISTORY "CI speed"). api_vm_test asserts the event loop's lag (< 150 ms)
+      # and the timing of held waits, so it runs alone after the others: it failed with 20 processes sharing the CPU.
       - name: Server logic tests
         run: |
-          node tools/presence_test.mjs
-          node tools/community_test.mjs
-          node tools/aimon_name_test.mjs
-          node tools/pet_settings_test.mjs
-          node tools/relay_rules_test.mjs 300
-          node tools/monitor_test.mjs
-          node tools/ops_test.mjs
-          node tools/pvp_test.mjs
-          node tools/social_test.mjs
-          node tools/parcel_test.mjs
-          node tools/api_vm_test.mjs
-          node tools/notes_test.mjs
-          node tools/alarms_test.mjs
-          node tools/cal_test.mjs
-          node tools/cal_cycle_test.mjs
-          node tools/plus_test.mjs
-          node tools/i18n_test.mjs
-          python3 -X utf8 tools/relay_test.py
-          python3 -X utf8 tools/ops_vm_test.py
-          python3 -X utf8 tools/social_vm_test.py
-          python3 -X utf8 tools/parcel_vm_test.py
-          gcc -Wall -Wextra -Werror -std=gnu11 -I. -o handoff_test tools/handoff_test.c && ./handoff_test
+          mkdir -p test-logs
+          names=(); pids=()
+          t() {   # name, then the command: started in the background, output to test-logs/<name>.log
+            local name=$1; shift
+            "$@" > "test-logs/$name.log" 2>&1 &
+            names+=("$name"); pids+=($!)
+          }
+          t presence_test node tools/presence_test.mjs
+          t community_test node tools/community_test.mjs
+          t aimon_name_test node tools/aimon_name_test.mjs
+          t pet_settings_test node tools/pet_settings_test.mjs
+          t relay_rules_test node tools/relay_rules_test.mjs 300
+          t monitor_test node tools/monitor_test.mjs
+          t ops_test node tools/ops_test.mjs
+          t pvp_test node tools/pvp_test.mjs
+          t social_test node tools/social_test.mjs
+          t parcel_test node tools/parcel_test.mjs
+          t notes_test node tools/notes_test.mjs
+          t alarms_test node tools/alarms_test.mjs
+          t cal_test node tools/cal_test.mjs
+          t cal_cycle_test node tools/cal_cycle_test.mjs
+          t plus_test node tools/plus_test.mjs
+          t i18n_test node tools/i18n_test.mjs
+          t relay_test python3 -X utf8 tools/relay_test.py
+          t ops_vm_test python3 -X utf8 tools/ops_vm_test.py
+          t social_vm_test python3 -X utf8 tools/social_vm_test.py
+          t parcel_vm_test python3 -X utf8 tools/parcel_vm_test.py
+          t handoff_test bash -c 'gcc -Wall -Wextra -Werror -std=gnu11 -I. -o handoff_test tools/handoff_test.c && ./handoff_test'
+          failed=0; total=0
+          verdict() {   # name, exit code
+            total=$((total + 1))
+            if [ "$2" -eq 0 ]; then
+              echo "ok   $1"
+            else
+              failed=$((failed + 1))
+              echo "::error title=Server logic test failed: $1::its log follows in this step"
+              echo "FAIL $1"
+              cat "test-logs/$1.log"
+            fi
+          }
+          for i in "${!pids[@]}"; do
+            code=0; wait "${pids[$i]}" || code=$?
+            verdict "${names[$i]}" "$code"
+          done
+          code=0; node tools/api_vm_test.mjs > test-logs/api_vm_test.log 2>&1 || code=$?
+          verdict api_vm_test "$code"
+          echo "$failed of $total tests failed"
+          [ "$failed" -eq 0 ]
 
       # The web host's files build (the page, the privacy pages, the landing page /welcome/ in three languages, each under
       # 100 KB: docs/LAUNCH.md 10.1).
@@ -185,7 +217,7 @@ jobs:
 
       - name: Build
         run: |
-          make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres
+          make -j"$(nproc)" CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres
           i686-w64-mingw32-strip --strip-debug Aimon.exe   # keeps the symbol table: the guard names a hung run's functions (stuck.c)
           test -f Aimon.exe
           mkdir -p dist
@@ -196,7 +228,7 @@ jobs:
       - name: Build the Microsoft Store flavour
         run: |
           rm -f *.o Aimon.exe
-          make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres EXTRA_CFLAGS=-DAIMON_STORE
+          make -j"$(nproc)" CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres EXTRA_CFLAGS=-DAIMON_STORE
           i686-w64-mingw32-strip --strip-debug Aimon.exe   # keeps the symbol table: the guard names a hung run's functions (stuck.c)
           cp Aimon.exe dist/Aimon-store.exe
           python3 tools/check_store_build.py dist/Aimon.exe dist/Aimon-store.exe

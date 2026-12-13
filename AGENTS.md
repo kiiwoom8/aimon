@@ -31,3 +31,8 @@ Rules that past bugs keep coming back to:
 Always push finished work to `master` (the default branch; there is no
 `main`). Every push to `master` rebuilds `vim.exe` and republishes the
 rolling `latest` release (`release.yml`), so build-check before pushing.
+
+After a push, wait for its CI with `python C:/Users/kiiwo/me/tools/ci_wait.py` (run it in the background, from this
+folder): it ends when every run of `HEAD` is done and exits 0 (passed or nothing ran), 1 (failed) or 3 (superseded).
+Never write a poll by hand: a loop that waits for a fixed number of runs never ends, because path filters start only
+some of the workflows (a 27-minute wait on a 4-minute CI, 2026-12-13).
