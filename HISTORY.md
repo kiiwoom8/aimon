@@ -5871,6 +5871,37 @@ Kim: "merge 'transfer the copied clipboard' into note from aimon". The module is
 
 Kim: "merge send clipboard into send file". Only where it is pressed moved again, as on 2026-12-12; the `clip` module (`clip_hotkey`, `clip_link`, the relay for short text, the parcel for long text and pictures, the received card, the phone's Share -> 클립보드로 보내기) is unchanged. While the module is on and the account signed in, the bubble's 파일 보내기 opens a card first: empty bag [파일 고르기] [클립보드 보내기], files in the bag [파일 더 담기] [클립보드 보내기] [가방 비우기]; with the module off it is what it was (the file dialog / picker at once, or the two-item bag card). PC: `bag_menu` (`T_PC_PICK`, the clip item `T_MOD_CLIP` calls `handoff_clip_send`); the composer's two-sheets button (`L.clipb`, `H_CLIPB`) is gone. Phone: `ParcelActivity.bagMenu` (`P_PICK`, the clip item `NT_CLIP` starts `ClipActivity`, which takes the focus in its own task, then the card's activity finishes); `NoteSheet`'s clip tool and `NoteActivity.canClip` / `sendClip` are gone. A recreated `ParcelActivity` whose picker was up (`picking`, saved in the instance state) waits for the picker's answer instead of showing the card over it (before, a recreate with files in the bag did). Web page: the module's texts say 파일 보내기. Checked: `-Werror` build (GCC 6.3 here), `handoff-test` 45, `notes-data-test` 74, i18n 5640, `android_javac.sh`, `overflow_web_test.py` 156. Not run: the menus by hand with a phone.
 
+### 2026-12-13: 지금 끄기 on the upcoming-alarm notice, 되돌리기, the next ring named (`aimon_alarm.c`, `aimon_clock.c`, `Alarms.java`, `TailmonService.java`, `ClockAlarms.java`)
+
+Kim: "implement turn off now when aimon alarm is comming (30m left). when i choose to turn it off with the notification, skip
+the day while keeping the schedule. implement it smart". The notice `pre` minutes before a ring (default 30) and its skip
+existed since 2026-12-12 (이번만 건너뛰기, `alarmSet {patch:{skipNext:1, skipAt}}`); what changed is how it reads and what it
+says after. The server is unchanged: `alarmPatch_` already clears the skip on `skipNext:0` and keeps a one-time alarm's
+`at` on `on:1` while it is ahead.
+
+- **The button** is 지금 끄기 (Turn off now / 今すぐオフ) on the PC card, the phone notification and the phone's pet card,
+  which had only 열기 before (a tap on the card itself still opens the alarm page).
+- **What it did** is said once the server took it, never before: a repeating alarm "<time> <name> 알람을 껐어요" with
+  "다음 알람: 내일 21:00" (오늘, 내일, the weekday, M/D a week or more on: the first fire after the skipped one in the answered
+  view); a one-time alarm is switched off (`on:0`) and says so ("한 번만 울리는 알람이라 꺼 두었어요"). `stored:false` (that ring
+  was no longer the next) keeps its old wording.
+- **되돌리기** on that card and notification sends `skipNext:0` (repeating) or `on:1` (one-time). It is offered only while the
+  ring is more than 30 s ahead (the PC card shows it above 33 s and closes 30 s before the ring), so it never does nothing.
+  PC: jobs `unskip` / `reon` in the `.alarms` queue, so it survives no network and a restart; phone:
+  `AlarmReceiver.UNSKIP` on a `goAsync` thread, refused at 30 s or less (`UNSKIP_LATE_MS`).
+- **The lists** show the left-out ring: the PC 알람 window "· 다음 한 번 꺼짐" with a 되돌리기 chip (`H_SKIP`, `PM_UNSKIP`),
+  the phone's `ClockAlarms` the same; the web page had 다음 한 번 건너뜀 / 건너뛰기 취소 already.
+- **Turned off elsewhere**: the PC's card closes when its ring leaves the alarm's `fires` (`alarm_step`,
+  `secretary_pre_card_hide`); the phone already dropped its notification and pet card that way.
+- **Mistake (Makefile)**: `BUBBLE_PREVIEW_OBJS` was defined below the alarm, calrem, snip and zlinks test rules. make expands a
+  rule's prerequisites as it reads it, so those tests had no object prerequisites, and `make -j` linked `alarm_test` with
+  the old `aimon_alarm.o` against the new text table: it crashed in `ring_sub` while the worker's clean build passed.
+  `Aimon.exe` was not affected (its link waits for every object). Moved to the top; rule in section 5.
+- **Checks**: PC `alarm-test` 221/0, `clock-test` 325/0 (with its overlap check), `alarm-sched-test` PASS, i18n 5661,
+  a `-Werror` rebuild of the changed files, `aimon_swap.py`; phone `android_javac.sh` PASS (77 files, 20 tests). Not run: a
+  real ring on either device, the card at the largest text size, the phone build on a device; the server side is reasoned
+  from `alarmPatch_`.
+
 ### 2026-12-12: Keep's parts in 메모, the calendar's Aimon / Google switch, Google's own icons, no text over text (server, web page, PC, phone)
 
 Kim's order (2026-12-12): "make calendar google sync ui more smart. switch between aimon only and google ... always add google icon", "don't let crash happens like screenshot" (texts drawn over each other), "if possible, let me sync to google keep with aimon. also if there are useful elements from google keep, implement that". Built by 아윤's team (히메키 server and web page, 지우 PC, 사나 phone), contract in one memo.
@@ -6371,7 +6402,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 339 | b8e0fdd | 12-13 | Aimon | A shortcut deleted on the PC (or edited while another device wrote) no longer comes back: `zsync.c` puts `slots` with the `seq` of the get it merged (without it the server treats the put as blind and deletes nothing, `linksFromSlotsPut_`) and, on `stored: false`, merges again instead of overwriting (`Job.retry`); `tools/slots_sync_test.mjs`. Phone and web page already sent the base number. |
 | 340 | 61e483e | 12-13 | Aimon | The PC's `pet` and `modules` puts carry the base `seq` too: a switch or module changed on the web page or the phone while a PC sync ran (a swap or an update starts one) is merged again on `stored: false`, never overwritten (`zsync.c` `base_seq_of`, `put_stale`, `put_tail`; what the merge already got stays, the rest goes in the next run). |
 | 341 | 87ad270 | 12-13 | Aimon | She starts as soon as the device is up (Kim: "start aimon on booting up on both PC and mobile. If possible as immediately of turning device up"). PC: 시작 시 자동 실행 is a per-user Task Scheduler task "Aimon" with only a sign-in trigger (`aimon_alarm_sched.c` `startup_task_apply` / `startup_task_target`): Explorer started the Run value 22-32 s after sign-in (4 boots measured, Shell-Core 9707 vs Winlogon 7001); the Run value is only the fallback when the task is refused and never beside it; registration, repair and the toggle run on a worker (`tray.c` `startup_run_job`); notices `NOTICE_STARTUP_ON/OFF/RUN/FAIL`. Phone: `LOCKED_BOOT_COMPLETED` (`AlarmReceiver`) -> `BootWait.onLockedBoot` reads a device-protected copy of pet on / 폰을 켜면 자동 실행 / signed in (`BootWait.mirror`, written at every change and service start) and starts `TailmonService` at the first unlock through `BootWait` (directBootAware specialUse service waiting for `ACTION_USER_UNLOCKED`, gives up after 30 min); `BOOT_COMPLETED` stays the fallback. Not run on a phone; the PC task checked by registering it here. |
-| 342 | This commit | 12-13 | Aimon | 클립보드 보내기 moves into 파일 보내기 (Kim: "merge send clipboard into send file"): with the `clip` module on, the bubble's 파일 보내기 card offers it beside 파일 고르기 / 파일 더 담기 and 가방 비우기 (PC `bag_menu`, phone `ParcelActivity.bagMenu`); the 메모 composer's button and the phone's 메모 tool are gone; the module itself is unchanged |
+| 342 | 317ac53 | 12-13 | Aimon | 클립보드 보내기 moves into 파일 보내기 (Kim: "merge send clipboard into send file"): with the `clip` module on, the bubble's 파일 보내기 card offers it beside 파일 고르기 / 파일 더 담기 and 가방 비우기 (PC `bag_menu`, phone `ParcelActivity.bagMenu`); the 메모 composer's button and the phone's 메모 tool are gone; the module itself is unchanged |
+| 343 | This commit | 12-13 | Aimon | The upcoming-alarm notice's button is 지금 끄기 (Kim: "implement turn off now when aimon alarm is comming (30m left) ... skip the day while keeping the schedule"; PC 3706b6b, phone 9d8b27b): the repeat stays, the card that follows names the next ring (or says a one-time alarm is off) and offers 되돌리기 while the ring is more than 30 s ahead; the phone's pet card has the button too; both 알람 lists show 다음 한 번 꺼짐 with 되돌리기; a notice turned off on another device closes on the PC too. Makefile: `BUBBLE_PREVIEW_OBJS` moved above the test rules that use it (they linked stale objects under `make -j`). No server change. |
 | 338 | dad7a6c | 12-13 | Aimon | Offline means no Aimon on that device (Kim: "When there is no network connection, aimon appears on phone though sync between device ... could be broken"). Phone: `TailmonService.netUp` (default-network callback, an answer to a request sent after the last network event, under one lock); PC: `g_net_down` generation (a transport failure while `InternetGetConnectedState` says no link, two transport failures of one generation in a row since a virtual adapter keeps that call TRUE, a 2 s link watch). 3 s after the loss a holder walks off; the summon orb stays dimmed with 네트워크 연결 필요 and a tap says why and sends nothing; back online the owner renews and teleports in. Arrival only on the device's own grant (owner, `clear`, not parked, `ownAt` > 0, valid lease): `showAhead` / `show_ahead`, the parked fresh resume and every relay-word show are gone; a relay `gone` is never `clear` (연우: it desynced `handTo_`'s `from`). | Offline: no Aimon, orb stays |
 | 337 | This commit | 12-13 | Aimon | Windows capture retries a busy clipboard without blocking and publishes either image format; a newer capture wins. PNG creation requires a free filename, even when every numbered slot is taken. Android keeps the editor open until the selected image is copied. | Default capture copies the image |
 | 336 | This commit | 12-13 | Aimon | The phone's tap-through yield is gone (the owner: "disable transparent aimon while using phone, as it delays using aimon and rather reduce usability of it on mobile"): a tap outside her window no longer makes her window NOT_TOUCHABLE at alpha 0.8 with her body faded to 45% for 1.5 s, so a tap on her is never lost to the fade; `TailmonService.yielding` / `endYield` / `fadeYield` and `RoamPolicy.YIELD_*` / `yielding` / `yieldViewAlpha` are removed, `RoamPolicy.window(gone)` is {0, 1} or {1, 0} (hidden for the keyboard). The 30 s roam hold after an outside tap stays. Tests: `RoamPolicyTest`, `PetYieldTest`. No setting, PC unchanged |
@@ -7663,6 +7695,12 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - **`python` in Git Bash on Kim's PCs is the Microsoft Store alias.** It prints `Python` and does nothing, and the shell goes
   on as if it had run (2026-12-08: an edit "ran" and changed no file). Call the interpreter by its path
   (`C:/Users/kiiwo/AppData/Local/Python/pythoncore-3.14-64/python.exe -X utf8`) and check `git diff --stat` after.
+  The deploy scripts defaulted to a bare `python` too (2026-12-13: `deploy_server.sh` stopped with exit 49 before
+  deploying anything); they now source `tools/py.sh`, which takes the first interpreter that runs Python 3.
+- **A make variable in a rule's prerequisites is defined above the rule.** make expands prerequisites as it reads the
+  rule, so a later definition is empty there and the target never waits for those files: `BUBBLE_PREVIEW_OBJS` sat below
+  four test rules, and `make -j` linked `alarm_test` with a stale object that crashed (2026-12-13). Check a new test rule
+  with `make -n -W <its module>.c <target>`: the module's object must be rebuilt before the link.
 - **Never `cd` into another session's worktree.** In Claude Code a `cd` that ends inside the working directories moves the
   session itself: twice on 2026-12-12 the lead's working directory became a teammate's worktree. Read other worktrees with
   `git -C <dir>` and absolute paths.
