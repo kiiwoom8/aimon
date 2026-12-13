@@ -17,9 +17,9 @@ import java.util.regex.Pattern;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
-/* The roaming pet yields to the user (2026-12-12), read from the real window list: her window is titled "Tailmon". A tap
-   elsewhere makes it NOT_TOUCHABLE at alpha 0.8, taps every 0.5 s keep it so (the outside touch still arrives), and it
-   is touchable again at alpha 1 within 2.5 s of the last tap; her frame stays above the bottom 88 dp strip.
+/* The roaming pet keeps out of the user's way without turning see-through (2026-12-13: the 1.5 s tap-through fade delayed
+   using her and was removed), read from the real window list: her window is titled "Tailmon". A tap elsewhere leaves it
+   touchable at alpha 1; her frame stays above the bottom 88 dp strip.
    Skipped (assume) when no pet is on screen: a bare CI emulator has no sign-in. */
 @RunWith(AndroidJUnit4.class)
 public class PetYieldTest {
@@ -39,7 +39,7 @@ public class PetYieldTest {
 
     private static float alpha(String w) { Matcher m = Pattern.compile("alpha=([0-9.]+)").matcher(w); return m.find() ? Float.parseFloat(m.group(1)) : -1; }
 
-    @Test public void tapsElsewhereMakeHerPassThroughThenEnd() throws Exception {
+    @Test public void tapsElsewhereLeaveHerTouchableAndOpaque() throws Exception {
         Instrumentation test = InstrumentationRegistry.getInstrumentation();
         Context c = test.getTargetContext();
         UiDevice d = UiDevice.getInstance(test);
@@ -49,22 +49,14 @@ public class PetYieldTest {
         assertTrue("watches outside touches", w.contains("WATCH_OUTSIDE_TOUCH"));
         assertFalse("touchable at rest", notTouchable(w));
         int x = 5, y = d.getDisplayHeight() / 2;   // far from her bottom strip; the left edge
-        d.click(x, y);
-        SystemClock.sleep(300);
-        w = pet(d);
-        assertNotNull(w);
-        assertTrue("tap-through within 300 ms", notTouchable(w));
-        assertTrue("alpha at most 0.8", alpha(w) <= 0.8f && alpha(w) > 0);
-        long end = SystemClock.uptimeMillis() + 5000;
-        while (SystemClock.uptimeMillis() < end) {
+        for (int i = 0; i < 6; i++) {
             d.click(x, y);
-            SystemClock.sleep(500);
-            assertTrue("stays pass-through while tapping", notTouchable(pet(d)));
+            SystemClock.sleep(300);
+            w = pet(d);
+            assertNotNull(w);
+            assertFalse("still touchable after a tap elsewhere", notTouchable(w));
+            assertEquals("fully shown", 1f, alpha(w), 0.01f);
         }
-        SystemClock.sleep(2500);
-        w = pet(d);
-        assertFalse("touchable again within 2.5 s", notTouchable(w));
-        assertEquals("fully shown again", 1f, alpha(w), 0.01f);
     }
 
     @Test public void herFrameStaysAboveTheBottomStrip() throws Exception {

@@ -99,8 +99,6 @@ public class TailmonService extends Service {
     private KeyboardWatch keyboard;       // the on-screen keyboard: she (and the orb) step aside while it is up
     private boolean pressed;              // her own window is being touched
     private long lastTouch;               // uptime of the user's last touch outside her window (0 = none)
-    private boolean yielding;             // taps pass through her for a moment
-    private final Runnable endYield = () -> { yielding = false; applyWindow(); fadeYield(false); };
     private final Runnable endHold = () -> { if (brain != null && !destroyed) { brain.flags(roamNow(), playing()); startLoop(); } };
     private boolean typing;               // she is faded out: the keyboard is up (KeyboardWatch) or another app is in immersive full screen (Aware)
     private boolean kbUp, fullscreen;     // the two reasons
@@ -435,7 +433,6 @@ public class TailmonService extends Service {
         public void onReceive(Context c, Intent i) {
             String a = i.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(a)) {
-                yielding = false; main.removeCallbacks(endYield); applyWindow(); fadeYield(false);
                 // Park her: give up the lease now, so the PC (or this phone again) takes her at once instead of
                 // waiting for the lease to run out (Kim 2026-12-02: "switching between pc and mobile should be
                 // fast"), but keep her drawn on the dark screen (park). The screen is dark: no animation, no exp.
@@ -1662,37 +1659,19 @@ public class TailmonService extends Service {
         refreshWidget();
     }
 
-    /** her window: NOT_TOUCHABLE while she is hidden for the keyboard (alpha 0) or yields to the user's own taps
-     *  (alpha 0.8: Android 12+ drops a touch that passes through another app's overlay drawn above 0.8 opacity) */
+    /** her window: NOT_TOUCHABLE only while she is hidden for the keyboard (alpha 0); otherwise touchable at full opacity
+     *  (she no longer turns see-through or lets taps pass after the user's taps elsewhere: Kim 2026-12-13) */
     private void applyWindow() {
         if (lp == null) return;
         boolean gone = typing && (brain.typingGone() || !brain.live());
-        float[] w = RoamPolicy.window(gone, yielding);
+        float[] w = RoamPolicy.window(gone);
         int flags = w[0] != 0 ? lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 : lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         float a = w[1];
         if (flags == lp.flags && a == lp.alpha) return;
         lp.flags = flags;
-        if (view != null && lp.alpha > 0f && a > 0f && a != lp.alpha) {   // 0.8 <-> 1: keep what she shows (no pop)
-            view.animate().cancel();
-            view.setAlpha(Math.min(1f, view.getAlpha() * lp.alpha / a));
-        }
         lp.alpha = a;
         if (attached) wm.updateViewLayout(view, lp);
-    }
-
-    /** she eases to see-through while taps pass through and back when the hold ends: one animation per edge, no repaint per second;
-     *  animations off: at once. The window stays at 0.8 (Android 12 untrusted-touch limit), so the view carries the rest. */
-    private void fadeYield(boolean in) {
-        if (view == null) return;
-        float to = in ? RoamPolicy.yieldViewAlpha() : 1f;
-        view.animate().cancel();
-        if (!attached) { view.setAlpha(1f); return; }   // an animation on a detached view would wait for the next addView
-        boolean still = android.provider.Settings.Global.getFloat(getContentResolver(),
-                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
-        if (still) view.setAlpha(to);
-        else if (view.getAlpha() != to) view.animate().alpha(to).setDuration(in ? RoamPolicy.YIELD_IN_MS : RoamPolicy.YIELD_OUT_MS)
-                .setInterpolator(Ui.easeOut()).withLayer().start();
     }
 
     private boolean touchBusy() { return RoamPolicy.touchBusy(android.os.SystemClock.uptimeMillis(), lastTouch); }
@@ -1700,18 +1679,11 @@ public class TailmonService extends Service {
     /** the core is told "roaming" only while the user is not busy with the phone */
     private boolean roamNow() { return RoamPolicy.roamNow(roaming(), touchBusy()); }
 
-    /** the user touched the screen outside her window (ACTION_OUTSIDE): taps pass through her for a moment and she
-     *  starts no new walk for a while */
+    /** the user touched the screen outside her window (ACTION_OUTSIDE): she starts no new walk for a while */
     private void userTouched() {
         if (!RoamPolicy.countsAsUserTouch(present, typing, bubble.isOpen(), bubble.noteShown(), destroyed, pressed)) return;
         boolean wasBusy = touchBusy();   // O(1) per tap: the core is told only when the hold starts
         lastTouch = android.os.SystemClock.uptimeMillis();
-        boolean wasYielding = yielding;
-        yielding = true;
-        applyWindow();
-        if (!wasYielding) fadeYield(true);   // see-through once (also during the ease-out); more taps only extend the hold
-        main.removeCallbacks(endYield);
-        main.postDelayed(endYield, RoamPolicy.YIELD_TAP_MS);
         main.removeCallbacks(endHold);
         main.postDelayed(endHold, RoamPolicy.ROAM_HOLD_MS + 50);
         if (!wasBusy) brain.flags(roamNow(), playing());

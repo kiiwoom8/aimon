@@ -9,7 +9,7 @@ import org.junit.runner.RunWith;
 
 import static org.junit.Assert.*;
 
-/* RoamPolicy (2026-12-12): the pure rules behind the phone pet's bottom strip, tap-through yield and roam hold. */
+/* RoamPolicy (2026-12-12): the pure rules behind the phone pet's bottom strip, roam hold. */
 @RunWith(AndroidJUnit4.class)
 public class RoamPolicyTest {
     private static final int KEEP = Math.round(RoamPolicy.BOTTOM_KEEP_DP * 3f);
@@ -28,21 +28,6 @@ public class RoamPolicyTest {
         assertEquals("exactly 2.5 pets left: cut", 375, RoamPolicy.petArea(new Rect(0, 0, 1000, KEEP + 375), KEEP, 150).height());
         Rect under = new Rect(0, 0, 1000, KEEP + 374);
         assertEquals("one pixel less: whole area", under, RoamPolicy.petArea(under, KEEP, 150));
-    }
-
-    @Test public void touchYieldsThenEnds() {
-        long t = 10_000;
-        assertTrue(RoamPolicy.yielding(t, t));
-        assertTrue(RoamPolicy.yielding(t + RoamPolicy.YIELD_TAP_MS - 1, t));
-        assertFalse(RoamPolicy.yielding(t + RoamPolicy.YIELD_TAP_MS, t));
-        assertFalse("never touched", RoamPolicy.yielding(t, 0));
-    }
-
-    @Test public void yieldLooksSeeThroughWithoutANumber() {   // she fades once; the window stays at 0.8
-        assertEquals(0.45f, RoamPolicy.YIELD_LOOK, 0f);
-        assertEquals(0.45f, 0.8f * RoamPolicy.yieldViewAlpha(), 1e-6f);
-        assertTrue(RoamPolicy.YIELD_IN_MS < RoamPolicy.YIELD_OUT_MS);
-        assertEquals(0.8f, RoamPolicy.window(false, true)[1], 0f);
     }
 
     @Test public void roamHoldIsThirtySecondsFromTheLastTap() {   // an app switch is a run of taps: the newest one restarts it
@@ -72,10 +57,7 @@ public class RoamPolicyTest {
     }
 
     @Test public void windowFlagsAndAlpha() {
-        assertArrayEquals(new float[]{0, 1}, RoamPolicy.window(false, false), 0f);
-        assertArrayEquals(new float[]{1, 0}, RoamPolicy.window(true, false), 0f);
-        assertArrayEquals(new float[]{1, 0.8f}, RoamPolicy.window(false, true), 0f);
-        assertArrayEquals("hidden wins over yielding", new float[]{1, 0}, RoamPolicy.window(true, true), 0f);
-        assertTrue("Android 12+ drops touches through an overlay above 0.8", RoamPolicy.window(false, true)[1] <= 0.8f);
+        assertArrayEquals("always touchable at full opacity", new float[]{0, 1}, RoamPolicy.window(false), 0f);
+        assertArrayEquals(new float[]{1, 0}, RoamPolicy.window(true), 0f);
     }
 }
