@@ -9,6 +9,8 @@
 BOOL alarm_exe_path(WCHAR *out, int cch);
 int alarm_sched_xml(WCHAR *out, int cch, const SYSTEMTIME *local, int n, BOOL wake, BOOL logon, const WCHAR *exe, const WCHAR *user);
 BOOL alarm_sched_apply_named(const WCHAR *task, const long long *utc_ms, int n, BOOL wake);
+BOOL startup_task_apply_named(const WCHAR *task, const WCHAR *exe, BOOL on);
+BOOL startup_task_target_named(const WCHAR *task, WCHAR *out, int cch);
 void app_log(const WCHAR *fmt, ...) { (void)fmt; }
 static int g_fail;
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL: %s\n", what); ++g_fail; } else printf("ok:   %s\n", what); } while (0)
@@ -76,6 +78,18 @@ int main(void)
     code = run(L"schtasks.exe /Query /TN \"Aimon alarms test\"", out, sizeof(out));
     CHECK(code != 0, "task is gone");
     run(L"schtasks.exe /Delete /TN \"Aimon alarms test\" /F", out, sizeof(out));
+    {   // Start with Windows: the sign-in task under a private name, pointing at a harmless program
+        WCHAR got[MAX_PATH * 2], win[MAX_PATH], prog[MAX_PATH * 2];
+        GetSystemDirectoryW(win, MAX_PATH);
+        _snwprintf(prog, MAX_PATH * 2, L"%ls\\cmd.exe", win);
+        CHECK(startup_task_apply_named(L"AimonStartProbe", prog, TRUE), "start task created without administrator rights");
+        CHECK(startup_task_target_named(L"AimonStartProbe", got, MAX_PATH * 2) && _wcsicmp(got, prog) == 0, "its file names the program");
+        CHECK(startup_task_apply_named(L"AimonStartProbe", prog, TRUE), "registering again replaces it");
+        CHECK(startup_task_apply_named(L"AimonStartProbe", NULL, FALSE), "start task deleted");
+        CHECK(!startup_task_target_named(L"AimonStartProbe", got, MAX_PATH * 2), "no file after the delete");
+        CHECK(startup_task_apply_named(L"AimonStartProbe", NULL, FALSE), "deleting what is not there is fine");
+        run(L"schtasks.exe /Delete /TN \"AimonStartProbe\" /F", out, sizeof(out));
+    }
     printf(g_fail ? "FAILED %d\n" : "PASS\n", g_fail);
     return g_fail != 0;
 }

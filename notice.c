@@ -295,6 +295,26 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
         t = T_NC_VOICE_NONE;
         _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_VOICE_NONE_H));
         break;
+    case NOTICE_STARTUP_ON:
+        *look = LOOK_ON;
+        t = T_NC_STARTUP_ON;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_STARTUP_ON_H));
+        break;
+    case NOTICE_STARTUP_OFF:
+        *look = LOOK_OFF;
+        t = T_NC_STARTUP_OFF;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_STARTUP_OFF_H));
+        break;
+    case NOTICE_STARTUP_RUN:
+        *look = LOOK_ON;
+        t = T_NC_STARTUP_RUN;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_STARTUP_RUN_H));
+        break;
+    case NOTICE_STARTUP_FAIL:
+        *look = LOOK_OFF;
+        t = T_NC_STARTUP_FAIL;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_STARTUP_FAIL_H));
+        break;
     case NOTICE_DISMISSED:
         *look = LOOK_OFF;
         t = T_NC_DISMISSED;

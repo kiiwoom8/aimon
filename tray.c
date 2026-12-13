@@ -127,8 +127,8 @@ static int     g_help_footer_h;
 static int     g_help_hint_y;
 
 static void help_close(void);
-static void startup_repair(void);
-static void startup_default(void);
+#define STARTUP_JOB_BOOT 0
+static void startup_run_job(int job);
 static void pause_label(WCHAR *buf, int cch);
 
 // ---------------------------------------------------------------------------
@@ -354,8 +354,7 @@ void tray_init(HWND main_wnd)
     g_icons[0] = create_icon(TRAY_ICON_NORMAL);
     g_icons[1] = create_icon(TRAY_ICON_MOUSE);     // a blue dot in the corner
     g_icons[2] = create_icon(TRAY_ICON_PAUSED);    // grey and faded
-    startup_repair();
-    startup_default();
+    startup_run_job(STARTUP_JOB_BOOT);
     tray_add();
 }
 
@@ -491,8 +490,11 @@ void tray_balloon(const WCHAR *title, const WCHAR *text)
 }
 
 // ---------------------------------------------------------------------------
-// Start with Windows: on by default (Kim 2026-12-03: "on both pc and phone, implement as start app"). Aimon.exe
-// writes its Run value at start unless the user turned it off: in Aimon (the web page's 이 PC card or its device
+// Start with Windows: on by default (Kim 2026-12-03: "on both pc and phone, implement as start app"; "as immediately of
+// turning device up", 2026-12-13): Aimon.exe registers the per-user Task Scheduler task "Aimon" (a sign-in trigger: she starts at
+// sign-in, where a Run value waits 20-30 s for Explorer) at start; the Run value stays only as the fallback when the task cannot
+// be registered, never together with the task. It all runs on a worker thread (startup_run_job), never on the UI thread. It
+// stays off when the user turned it off: in Aimon (the web page's 이 PC card or its device
 // menu: StartupOff = 1 under HKCU\Software\vim mouse) or in Task Manager / Settings > Apps > Startup (Windows
 // keeps that in StartupApproved\Run; its first byte is odd when disabled). Turning it on here clears both.
 
@@ -615,107 +617,209 @@ static BOOL startup_registered(void)
     return lstrcmpiW(path, exe) == 0;
 }
 
-// Windows will start this exe at login: our Run value, not switched off in Task Manager.
-static BOOL startup_enabled(void)
+// The task "Aimon" (aimon_alarm_sched.c) starts this exe at sign-in.
+static BOOL startup_task_ours(void)
 {
-    return startup_registered() && !startup_disabled_by_windows();
+    WCHAR exe[MAX_PATH * 2], got[MAX_PATH * 2];
+
+    if (!alarm_exe_path(exe, MAX_PATH * 2) || !startup_task_target(got, MAX_PATH * 2))
+        return FALSE;
+    return lstrcmpiW(got, exe) == 0;
 }
 
-// A moved vim.exe leaves the Run value pointing at a file that no longer
-// exists, so Windows tries to start it at every login. Repair only that case:
-// another existing exe may be a second copy that owns the value.
-static void startup_repair(void)
+// Windows will start this exe at login: our sign-in task, or our Run value not switched off in Task Manager.
+// Cheap (a small file read and two registry reads): the menu and the web page's switch ask on the UI thread.
+static BOOL startup_enabled(void)
+{
+    return startup_task_ours() || (startup_registered() && !startup_disabled_by_windows());
+}
+
+// The Run value, where Windows starts her when the task cannot be registered. TRUE when a value exists; `path` is its program.
+static BOOL startup_run_value(WCHAR *path, int cch)
 {
     HKEY  key;
     WCHAR value[RUN_VALUE_MAX];
-    WCHAR path[RUN_VALUE_MAX];
-    WCHAR want[MAX_PATH + 4];
     DWORD type = 0, size = (DWORD)sizeof(value);
     LONG  rc;
 
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0,
-                      KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
-        return;
+    path[0] = L'\0';
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return FALSE;
     rc = RegQueryValueExW(key, APP_NAME, NULL, &type, (BYTE *)value, &size);
-    if (rc != ERROR_SUCCESS || type != REG_SZ) {
-        RegCloseKey(key);
-        return;
-    }
-    value[(sizeof(value) / sizeof(WCHAR)) - 1] = L'\0';
-    if (!run_value_path(value, path, RUN_VALUE_MAX) ||
-        GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
-        RegCloseKey(key);
-        return;
-    }
-    if (!quoted_exe(want, MAX_PATH + 4)) {
-        RegCloseKey(key);
-        return;
-    }
-    rc = RegSetValueExW(key, APP_NAME, 0, REG_SZ, (const BYTE *)want,
-                        (DWORD)((wcslen(want) + 1) * sizeof(WCHAR)));
     RegCloseKey(key);
-    app_log(L"startup: repaired stale Run value pointing at %s (%ld)", path,
-            rc);
+    if (rc != ERROR_SUCCESS || type != REG_SZ)
+        return FALSE;
+    value[RUN_VALUE_MAX - 1] = L'\0';
+    if (!run_value_path(value, path, cch))
+        path[0] = L'\0';
+    return TRUE;
 }
 
-static void startup_set(BOOL on)
+static BOOL startup_run_write(BOOL on)
 {
     HKEY  key;
     WCHAR want[MAX_PATH + 4];
     LONG  rc;
 
     if (!quoted_exe(want, MAX_PATH + 4))
-        return;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, NULL, 0,
-                        KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &key,
-                        NULL) != ERROR_SUCCESS) {
+        return FALSE;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, NULL, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &key, NULL) !=
+        ERROR_SUCCESS) {
         app_log(L"startup: cannot open Run key");
-        return;
+        return FALSE;
     }
-    if (!on) {
+    if (on)
+        rc = RegSetValueExW(key, APP_NAME, 0, REG_SZ, (const BYTE *)want, (DWORD)((wcslen(want) + 1) * sizeof(WCHAR)));
+    else {
         rc = RegDeleteValueW(key, APP_NAME);
-        app_log(L"startup: disabled (%ld)", rc);
-    } else {
-        rc = RegSetValueExW(key, APP_NAME, 0, REG_SZ, (const BYTE *)want,
-                            (DWORD)((wcslen(want) + 1) * sizeof(WCHAR)));
-        app_log(L"startup: enabled (%ld)", rc);
+        if (rc == ERROR_FILE_NOT_FOUND)
+            rc = ERROR_SUCCESS;
     }
     RegCloseKey(key);
-    startup_set_user_off(!on);
-    if (on && RegOpenKeyExW(HKEY_CURRENT_USER, STARTUP_APPROVED_KEY, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-        RegDeleteValueW(key, APP_NAME);   // a Task Manager "disabled" would keep Windows from starting it
-        RegCloseKey(key);
+    app_log(L"startup: Run value %s (%ld)", on ? L"written" : L"removed", rc);
+    return rc == ERROR_SUCCESS;
+}
+
+static BOOL exe_is_aimon(void)
+{
+    WCHAR        exe[MAX_PATH];
+    const WCHAR *base;
+
+    if (!current_exe(exe, MAX_PATH))
+        return FALSE;
+    base = wcsrchr(exe, L'\\');
+    return lstrcmpiW(base ? base + 1 : exe, L"Aimon.exe") == 0;
+}
+
+// Start with Windows on: the sign-in task, and the Run value only where the task cannot be registered. Worker thread.
+// Returns 1 for the task, 2 for the Run value alone, 0 for neither.
+static int startup_register(void)
+{
+    WCHAR path[MAX_PATH * 2];
+
+    if (startup_task_apply(TRUE)) {
+        if (startup_run_value(path, MAX_PATH * 2) && startup_registered())
+            startup_run_write(FALSE);   // never both: a second start would only show "already running"
+        app_log(L"startup: sign-in task registered");
+        return 1;
     }
+    app_log(L"startup: the Task Scheduler refused the task; using the Run value");
+    return startup_run_write(TRUE) ? 2 : 0;
+}
+
+// A moved exe leaves the Run value or the task pointing at a file that no longer exists, so Windows tries to start it at every
+// login. Repair only that case: another existing exe may be a second copy that owns it.
+static void startup_repair(void)
+{
+    WCHAR path[RUN_VALUE_MAX];
+    WCHAR task[MAX_PATH * 2];
+    BOOL  fixed = FALSE;
+
+    if (startup_task_target(task, MAX_PATH * 2) && GetFileAttributesW(task) == INVALID_FILE_ATTRIBUTES) {
+        fixed = startup_task_apply(TRUE);
+        app_log(L"startup: repaired stale task pointing at %s (%d)", task, (int)fixed);
+    }
+    if (startup_run_value(path, RUN_VALUE_MAX) && path[0] && GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
+        if (fixed || startup_task_ours()) {
+            startup_run_write(FALSE);
+        } else {
+            startup_run_write(TRUE);
+            app_log(L"startup: repaired stale Run value pointing at %s", path);
+        }
+    }
+}
+
+// At start: Aimon.exe (not a test build or a vim.exe on its way to the new name) puts itself on the sign-in task unless the user
+// turned it off in Aimon or in Windows, or another copy's task or Run value is there. A Run value of ours moves to the task.
+static void startup_default(void)
+{
+    WCHAR path[RUN_VALUE_MAX];
+    WCHAR task[MAX_PATH * 2];
+    BOOL  has_task, has_run, ours;
+
+    if (!exe_is_aimon())
+        return;
+    ours = startup_task_ours();
+    if (startup_user_off()) {
+        if (ours)
+            startup_task_apply(FALSE);   // off in Aimon: the task goes too
+        return;
+    }
+    has_task = startup_task_target(task, MAX_PATH * 2);
+    has_run = startup_run_value(path, RUN_VALUE_MAX);
+    if (has_task && !ours)
+        return;   // another copy's task
+    if (has_run && !startup_registered() && path[0])
+        return;   // another copy's Run value
+    if (ours) {
+        if (has_run && startup_registered())
+            startup_run_write(FALSE);   // a Run value beside the task would start her twice
+        return;
+    }
+    if (has_run && startup_disabled_by_windows())
+        return;   // switched off in Task Manager: leave it off
+    if (!has_run)
+        app_log(L"startup: on by default");
+    if (startup_register() == 2 && !has_run)
+        notice_post(NOTICE_STARTUP_RUN);
+}
+
+#define STARTUP_JOB_ON   1
+#define STARTUP_JOB_OFF  2
+
+static volatile LONG g_startup_busy;
+
+static DWORD WINAPI startup_worker(LPVOID param)
+{
+    int job = (int)(INT_PTR)param;
+
+    if (job == STARTUP_JOB_BOOT) {
+        startup_repair();
+        startup_default();
+    } else if (job == STARTUP_JOB_ON) {
+        HKEY key;
+        int  how;
+
+        startup_set_user_off(FALSE);
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, STARTUP_APPROVED_KEY, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+            RegDeleteValueW(key, APP_NAME);   // a Task Manager "disabled" would keep Windows from starting it
+            RegCloseKey(key);
+        }
+        how = startup_register();
+        notice_post(how == 1 ? NOTICE_STARTUP_ON : how == 2 ? NOTICE_STARTUP_RUN : NOTICE_STARTUP_FAIL);
+    } else {
+        startup_set_user_off(TRUE);
+        if (startup_task_ours())
+            startup_task_apply(FALSE);   // another copy's task is left to it
+        startup_run_write(FALSE);
+        app_log(L"startup: disabled");
+        notice_post(NOTICE_STARTUP_OFF);
+    }
+    InterlockedExchange(&g_startup_busy, 0);
+    tailmon_presence_menu_changed();   // the web page's switch
+    return 0;
+}
+
+// One job at a time (schtasks takes a second): never on the UI thread. A switch pressed meanwhile is dropped.
+static void startup_run_job(int job)
+{
+    HANDLE h;
+
+    if (InterlockedExchange(&g_startup_busy, 1)) {
+        app_log(L"startup: busy, ignored");
+        return;
+    }
+    h = CreateThread(NULL, 0, startup_worker, (LPVOID)(INT_PTR)job, 0, NULL);
+    if (!h) {
+        InterlockedExchange(&g_startup_busy, 0);
+        return;
+    }
+    CloseHandle(h);
 }
 
 static void toggle_startup(void)
 {
-    startup_set(!startup_enabled());
-}
-
-// At start: Aimon.exe (not a test build or a vim.exe on its way to the new name) registers itself unless the user
-// turned it off in Aimon or in Windows, or another copy's Run value is there (startup_repair handles a moved one).
-static void startup_default(void)
-{
-    HKEY        key;
-    WCHAR       exe[MAX_PATH];
-    const WCHAR *base;
-    DWORD       type = 0;
-    LONG        rc;
-
-    if (!current_exe(exe, MAX_PATH))
-        return;
-    base = wcsrchr(exe, L'\\');
-    if (lstrcmpiW(base ? base + 1 : exe, L"Aimon.exe") != 0 || startup_user_off() || startup_disabled_by_windows())
-        return;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
-        rc = RegQueryValueExW(key, APP_NAME, NULL, &type, NULL, NULL);
-        RegCloseKey(key);
-        if (rc == ERROR_SUCCESS)
-            return;
-    }
-    startup_set(TRUE);
-    app_log(L"startup: on by default");
+    startup_run_job(startup_enabled() ? STARTUP_JOB_OFF : STARTUP_JOB_ON);
 }
 
 static void edit_settings(void)

@@ -178,3 +178,168 @@ BOOL alarm_sched_apply(const long long *utc_ms, int n, BOOL wake)
 {
     return alarm_sched_apply_named(L"Aimon alarms", utc_ms, n, wake);
 }
+
+// ---------------------------------------------------------------------------
+// Start with Windows (tray.c): a per-user task "Aimon" with only a sign-in trigger, so she starts at sign-in, not 20-30 s later
+// like a Run value (Explorer starts those after the shell is up; measured 2026-12-13). Same rules as the alarm task: schtasks.exe,
+// no administrator rights, worker threads only (startup_task_apply_named); reading it (startup_task_target_named) is a file read.
+
+#define STARTUP_TASK  L"Aimon"
+
+static int startup_task_xml(WCHAR *out, int cch, const WCHAR *exe, const WCHAR *user)
+{
+    WCHAR dir[MAX_PATH * 2];
+    WCHAR *slash;
+    int len = 0, r;
+    out[0] = 0;
+    lstrcpynW(dir, exe, MAX_PATH * 2);
+    slash = wcsrchr(dir, L'\\');
+    if (slash) *slash = 0; else dir[0] = 0;
+#define ADD(...) do { r = _snwprintf(out + len, (size_t)(cch - len), __VA_ARGS__); if (r < 0 || r >= cch - len) { out[0] = 0; return 0; } len += r; } while (0)
+    ADD(
+        L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
+        L"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
+        L"<RegistrationInfo><Description>Aimon: starts with Windows, at sign-in.</Description></RegistrationInfo>\r\n"
+        L"<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>");
+    xml_text(out, cch, &len, user);
+    ADD( L"</UserId></LogonTrigger></Triggers>\r\n<Principals><Principal id=\"Author\"><UserId>");
+    xml_text(out, cch, &len, user);
+    ADD(
+        L"</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n"
+        L"<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
+        L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate>"
+        L"<StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>"
+        L"<AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>true</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle>"
+        L"<WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>\r\n"
+        L"<Actions Context=\"Author\"><Exec><Command>");
+    xml_text(out, cch, &len, exe);
+    ADD( L"</Command>");
+    if (dir[0]) {
+        ADD( L"<WorkingDirectory>");
+        xml_text(out, cch, &len, dir);
+        ADD( L"</WorkingDirectory>");
+    }
+    ADD( L"</Exec></Actions>\r\n</Task>\r\n");
+#undef ADD
+    return len;
+}
+
+// Registers (`on`, starting `exe`, NULL = this program) or deletes the task `task`. Returns FALSE when schtasks refused. Worker thread only.
+BOOL startup_task_apply_named(const WCHAR *task, const WCHAR *exe_in, BOOL on)
+{
+    WCHAR exe[MAX_PATH * 2], user[300], xml[4096], tmp[MAX_PATH + 40], cmd[MAX_PATH * 2 + 200];
+    HANDLE f;
+    DWORD wrote = 0, dir;
+    WORD bom = 0xFEFF;
+    int len;
+    BOOL ok;
+
+    if (!on) {
+        WCHAR t[MAX_PATH * 2];
+        _snwprintf(cmd, MAX_PATH * 2 + 199, L"schtasks.exe /Delete /TN \"%ls\" /F", task);
+        cmd[MAX_PATH * 2 + 198] = 0;
+        ok = run_hidden(cmd);
+        return ok || !startup_task_target_named(task, t, MAX_PATH * 2);   // not there is as good as gone
+    }
+    if (exe_in) lstrcpynW(exe, exe_in, MAX_PATH * 2);
+    else if (!alarm_exe_path(exe, MAX_PATH * 2)) return FALSE;
+    current_user(user, 300);
+    if (!user[0]) return FALSE;
+    len = startup_task_xml(xml, 4096, exe, user);
+    if (!len) return FALSE;
+    dir = GetTempPathW(MAX_PATH, tmp);
+    if (dir == 0 || dir >= MAX_PATH - 24) return FALSE;
+    _snwprintf(tmp + dir, 24, L"aimon-start-task.xml");
+    tmp[MAX_PATH + 39] = 0;
+    f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+    ok = WriteFile(f, &bom, 2, &wrote, NULL) && WriteFile(f, xml, (DWORD)len * sizeof(WCHAR), &wrote, NULL);
+    CloseHandle(f);
+    if (ok) {
+        _snwprintf(cmd, MAX_PATH * 2 + 199, L"schtasks.exe /Create /TN \"%ls\" /XML \"%ls\" /F", task, tmp);
+        cmd[MAX_PATH * 2 + 198] = 0;
+        ok = run_hidden(cmd);
+    }
+    DeleteFileW(tmp);
+    return ok;
+}
+
+BOOL startup_task_apply(BOOL on)
+{
+    return startup_task_apply_named(STARTUP_TASK, NULL, on);
+}
+
+static void xml_unescape(WCHAR *s)
+{
+    static const struct { const WCHAR *ent; WCHAR ch; } map[] = {
+        {L"&amp;", L'&'}, {L"&lt;", L'<'}, {L"&gt;", L'>'}, {L"&quot;", L'"'}, {L"&apos;", L'\''}};
+    WCHAR *w = s;
+    while (*s) {
+        int i, hit = 0;
+        if (*s == L'&')
+            for (i = 0; i < 5; ++i) {
+                size_t k = wcslen(map[i].ent);
+                if (wcsncmp(s, map[i].ent, k) == 0) { *w++ = map[i].ch; s += k; hit = 1; break; }
+            }
+        if (!hit) *w++ = *s++;
+    }
+    *w = 0;
+}
+
+// The program the task `task` starts, from its file under System32\Tasks (readable without rights; the registry's TaskCache is not).
+// A 32-bit program on 64-bit Windows reads it through Sysnative. FALSE when there is no such task. A few KB read: fine on the UI thread.
+BOOL startup_task_target_named(const WCHAR *task, WCHAR *out, int cch)
+{
+    WCHAR path[MAX_PATH * 2], win[MAX_PATH], text[16 * 1024];
+    BYTE *raw;
+    HANDLE f;
+    DWORD got = 0, size;
+    WCHAR *a, *b;
+    int n, tcch = (int)(sizeof(text) / sizeof(WCHAR));
+
+    if (cch <= 0) return FALSE;
+    out[0] = 0;
+    if (!GetWindowsDirectoryW(win, MAX_PATH)) return FALSE;
+    _snwprintf(path, MAX_PATH * 2 - 1, L"%ls\\Sysnative\\Tasks\\%ls", win, task);
+    path[MAX_PATH * 2 - 1] = 0;
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
+        _snwprintf(path, MAX_PATH * 2 - 1, L"%ls\\System32\\Tasks\\%ls", win, task);
+        path[MAX_PATH * 2 - 1] = 0;
+    }
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+    size = GetFileSize(f, NULL);
+    if (size == INVALID_FILE_SIZE || size < 4 || size > sizeof(text) - 8) { CloseHandle(f); return FALSE; }
+    raw = (BYTE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size + 4);
+    if (!raw) { CloseHandle(f); return FALSE; }
+    if (!ReadFile(f, raw, size, &got, NULL) || got != size) { CloseHandle(f); HeapFree(GetProcessHeap(), 0, raw); return FALSE; }
+    CloseHandle(f);
+    if (raw[0] == 0xFF && raw[1] == 0xFE)       // UTF-16LE with a BOM, as the scheduler writes it
+        lstrcpynW(text, (const WCHAR *)(raw + 2), (int)(size / 2));
+    else if (raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF)
+        MultiByteToWideChar(CP_UTF8, 0, (const char *)raw + 3, -1, text, tcch - 1);
+    else if (raw[1] == 0)
+        lstrcpynW(text, (const WCHAR *)raw, (int)(size / 2) + 1);
+    else
+        MultiByteToWideChar(CP_UTF8, 0, (const char *)raw, -1, text, tcch - 1);
+    HeapFree(GetProcessHeap(), 0, raw);
+    text[tcch - 1] = 0;
+    a = wcsstr(text, L"<Command>");
+    if (!a) return FALSE;
+    a += 9;
+    b = wcsstr(a, L"</Command>");
+    if (!b) return FALSE;
+    *b = 0;
+    xml_unescape(a);
+    while (*a == L' ' || *a == L'\t' || *a == L'\r' || *a == L'\n') ++a;
+    n = (int)wcslen(a);
+    while (n > 0 && (a[n - 1] == L' ' || a[n - 1] == L'\t' || a[n - 1] == L'\r' || a[n - 1] == L'\n')) a[--n] = 0;
+    if (n >= 2 && a[0] == L'"' && a[n - 1] == L'"') { a[n - 1] = 0; ++a; }
+    lstrcpynW(out, a, cch);
+    return out[0] != 0;
+}
+
+BOOL startup_task_target(WCHAR *out, int cch)
+{
+    return startup_task_target_named(STARTUP_TASK, out, cch);
+}

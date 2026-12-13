@@ -586,6 +586,14 @@ typedef enum {
     T_NC_MIC_OFF_H,
     T_NC_VOICE_NONE,
     T_NC_VOICE_NONE_H,
+    T_NC_STARTUP_ON,
+    T_NC_STARTUP_ON_H,
+    T_NC_STARTUP_OFF,
+    T_NC_STARTUP_OFF_H,
+    T_NC_STARTUP_RUN,
+    T_NC_STARTUP_RUN_H,
+    T_NC_STARTUP_FAIL,
+    T_NC_STARTUP_FAIL_H,
     T__COUNT
 } TextId;
 

@@ -827,6 +827,10 @@ void alarm_guard_set_balloon(void (*fn)(const WCHAR *title, const WCHAR *text));
 BOOL alarm_next_text(WCHAR *out, int cch);      // guard: the next time an alarm rings on this PC ("12:30", with the day when not today)
 BOOL alarm_guard_started(void);                 // guard: the alarms are its own (the ownership came); FALSE: leave
 BOOL alarm_exe_path(WCHAR *out, int cch);       // aimon_alarm_sched.c: this program's own file name (not .old / .new)
+BOOL startup_task_apply(BOOL on);                   // aimon_alarm_sched.c, worker only: registers or deletes the per-user sign-in task "Aimon" (Start with Windows)
+BOOL startup_task_target(WCHAR *out, int cch);      // the program that task starts (a file read, UI thread safe); FALSE when there is no task
+BOOL startup_task_apply_named(const WCHAR *task, const WCHAR *exe, BOOL on);   // tests: another name and program
+BOOL startup_task_target_named(const WCHAR *task, WCHAR *out, int cch);
 // aimon_tone.c: an alarm's own music (F4): the file's cache, the part decoded to a WAV, the preview
 #define TONE_MAX_MS 180000                      // a part is at most 3 minutes
 typedef struct { char k[65]; char n[96]; long long s, e; } AlarmTone;   // the server's `tone`: file hash (SHA-256 hex), name, part start / end in ms
@@ -1293,6 +1297,10 @@ enum {
     NOTICE_MIC_ON,          // the recording's microphone switched (tray, web page) while the record module is on
     NOTICE_MIC_OFF,
     NOTICE_VOICE_NONE,      // 음성만 started with the microphone and the PC's sound both off: it does not start, and says why
+    NOTICE_STARTUP_ON,      // Start with Windows switched on (tray, web page): the sign-in task
+    NOTICE_STARTUP_OFF,
+    NOTICE_STARTUP_RUN,     // on, but the Task Scheduler refused: the Run value (later at sign-in) is used
+    NOTICE_STARTUP_FAIL,    // on failed
     NOTICE__COUNT
 };
 void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)
