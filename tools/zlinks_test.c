@@ -99,6 +99,7 @@ int main(void)
         Result *r;
         char id[12];
         BOOL gone;
+        int n0;
         zlinks_reset();
         t_changed = 0;
         zlinks_add_web(L"Site", L"https://example.com/");
@@ -117,20 +118,69 @@ int main(void)
         r = (Result *)calloc(1, sizeof(Result));
         r->gen = g_gen; r->msg = MSG_ADDED; snprintf(r->id, sizeof(r->id), "%s", id);
         zlinks_on_done((LPARAM)r);
-        CHECK(zlinks_count() == 2 && !zlinks_at(1)->pending);
-        // a refused add: the row goes
-        zlinks_add_web(L"Bad", L"https://bad.example/");
-        CHECK(zlinks_count() == 3 && zlinks_at(2)->pending);
+        CHECK(zlinks_count() == 2 && zlinks_at(1)->pending == 2);   // yes, but no list has shown it: still shown, still not touched
+        CHECK(g_unproven == 1);   // so the next read ignores an unchanged change number (the pull's `force`)
+        CHECK(!zlinks_delete(1, name, sizeof(name)));
+        // the next list that holds it makes it the server's; one that does not (the server took the add for a link it
+        // already had, under that link's id) takes the placeholder out and does not bring it back
+        zlinks_on_done((LPARAM)made(TRUE, g_gen, L"Other"));
+        CHECK(zlinks_count() == 1 && strcmp(zlinks_at(0)->id, "a") == 0 && g_unproven == 0);
+        zlinks_add_web(L"Site", L"https://example.com/");
+        snprintf(id, sizeof(id), "%s", zlinks_at(1)->id);
+        r = (Result *)calloc(1, sizeof(Result));
+        r->gen = g_gen; r->msg = MSG_ADDED; snprintf(r->id, sizeof(r->id), "%s", id);
+        zlinks_on_done((LPARAM)r);
+        r = made(TRUE, g_gen, L"Other");
+        r->list = (ZLink *)realloc(r->list, 2 * sizeof(ZLink));
+        memset(&r->list[1], 0, sizeof(ZLink));
+        snprintf(r->list[1].id, sizeof(r->list[1].id), "%s", id);
+        wcsncpy(r->list[1].label, L"Site", ZLINK_LABEL_MAX - 1);
+        r->list[1].target = _wcsdup(L"https://example.com/");
+        r->n = 2;
+        zlinks_on_done((LPARAM)r);
+        CHECK(zlinks_count() == 2 && zlinks_at(1)->pending == 0);
+        zlinks_add_web(L"Dup", L"https://example.com/");
+        CHECK(zlinks_count() == 3);
         snprintf(id, sizeof(id), "%s", zlinks_at(2)->id);
+        r = (Result *)calloc(1, sizeof(Result));
+        r->gen = g_gen; r->msg = MSG_ADDED; snprintf(r->id, sizeof(r->id), "%s", id);
+        zlinks_on_done((LPARAM)r);
+        zlinks_on_done((LPARAM)made(TRUE, g_gen, L"Other"));   // a list without the placeholder's id
+        CHECK(zlinks_count() == 1);
+        zlinks_on_done((LPARAM)made(TRUE, g_gen, L"Other"));
+        // a refused add: the row goes
+        n0 = zlinks_count();
+        zlinks_add_web(L"Bad", L"https://bad.example/");
+        CHECK(zlinks_count() == n0 + 1 && zlinks_at(n0)->pending);
+        snprintf(id, sizeof(id), "%s", zlinks_at(n0)->id);
         t_changed = 0;
         r = (Result *)calloc(1, sizeof(Result));
         r->gen = g_gen; r->msg = MSG_ADD_FAIL; snprintf(r->id, sizeof(r->id), "%s", id);
         zlinks_on_done((LPARAM)r);
-        gone = zlinks_count() == 2;
+        gone = zlinks_count() == n0;
         CHECK(gone && t_changed >= 1);
+        // a refused delete with no list after it: the row it took out comes back; with a list, the list decides
+        zlinks_on_done((LPARAM)made(TRUE, g_gen, L"Other"));
+        CHECK(zlinks_count() == 1);
+        {
+            ZLink row = *zlinks_at(0);
+            CHECK(zlinks_delete(0, name, sizeof(name)) && zlinks_count() == 0);
+            r = (Result *)calloc(1, sizeof(Result));
+            r->gen = g_gen; r->msg = MSG_DELETE_FAIL; r->has_back = TRUE;
+            r->back = row; r->back.target = _wcsdup(row.target);
+            zlinks_on_done((LPARAM)r);
+            CHECK(zlinks_count() == 1 && strcmp(zlinks_at(0)->id, "a") == 0 && wcscmp(zlinks_at(0)->target, row.target) == 0);
+            zlinks_reset();
+            r = (Result *)calloc(1, sizeof(Result));   // asked under the account before the switch
+            r->gen = g_gen - 1; r->msg = MSG_DELETE_FAIL; r->has_back = TRUE;
+            r->back = row; r->back.target = _wcsdup(row.target);
+            zlinks_on_done((LPARAM)r);
+            CHECK(zlinks_count() == 0);
+            zlinks_on_done((LPARAM)made(TRUE, g_gen, L"Other"));
+        }
         // the server's own list (the add answered, row inside) replaces the placeholder, no twin
         zlinks_add_web(L"Site2", L"https://two.example/");
-        snprintf(id, sizeof(id), "%s", zlinks_at(2)->id);
+        snprintf(id, sizeof(id), "%s", zlinks_at(zlinks_count() - 1)->id);
         r = made(TRUE, g_gen, L"Site2");
         r->msg = MSG_ADDED; r->gen = g_gen; snprintf(r->id, sizeof(r->id), "%s", id);
         snprintf(r->list[0].id, sizeof(r->list[0].id), "%s", id);

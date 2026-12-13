@@ -744,7 +744,7 @@ typedef struct {
     WCHAR label[ZLINK_LABEL_MAX];
     WCHAR *target;               // a program's path (or shell:AppsFolder id), or a web address
     BOOL pin, pc, foreign;       // foreign: a program another PC added (asks once before it runs here)
-    BOOL pending;                // added here, shown before the server answered (zlinks_add_web): not pinned, moved, counted or deleted yet
+    int pending;                 // zlinks_add_web's row: 1 = the server has not answered, 2 = it said yes but no list has shown the row yet; either way not pinned, moved, counted or deleted
     int uses;
     char fold[12];               // the folder it is in ('' = none)
     int frank;                   // the folder's place in the tree's pre-order (0 = none): the second key of the shared order

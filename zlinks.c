@@ -56,12 +56,16 @@ typedef struct {
     char fold[12], after[12];   // a move: the link's folder and the link it goes just after ('' = first)
     WCHAR label[ZLINK_LABEL_MAX];
     WCHAR *target;           // malloc'd: the path or the address
+    ZLink back;              // a delete: the row it took out (its target malloc'd), to put back if neither the delete nor the read after it gets through
+    BOOL has_back;
 } Job;
 
 typedef struct {
     BOOL ok, have_list;
     int n, msg;
     char id[12];             // an add's link id (the row shown before the answer)
+    ZLink back;              // a refused delete's row (target malloc'd), put back unless a list of the server came instead
+    BOOL has_back;
     LONG gen;                // the job's: zlinks_on_done drops a list of another account
     long long seq;
     ZLink *list;
@@ -76,6 +80,7 @@ static volatile LONG g_started;
 static long long g_seq = -1; // under g_net: the change number of the list as last read
 static LONG g_seq_gen;       // under g_net: the generation g_seq belongs to
 static volatile LONG g_gen;  // bumped when the account switches (zlinks_reset)
+static volatile LONG g_unproven;   // an add was answered yes but no list has shown its row: the next read ignores the change number (the server's is unchanged when the add was a duplicate)
 static volatile LONG g_pull_busy;
 
 // ---------------------------------------------------------------------------
@@ -677,7 +682,7 @@ static DWORD WINAPI worker(LPVOID param)
     char key[96 + 4], target8[SECRETARY_TARGET_MAX * 3 + 4], label8[ZLINK_LABEL_MAX * 3 + 4], idj[12], args[160], why[160] = "";
     BOOL changed = FALSE;
 
-    if (!r) { free(j->target); free(j); return 0; }
+    if (!r) { free(j->target); free(j->back.target); free(j); return 0; }
     if (j->op == OP_ADD_WEB) snprintf(r->id, sizeof(r->id), "%s", j->id);
     if (!aimon_identity(&id) || !id.email[0]) {
         snprintf(r->why, sizeof(r->why), "not signed in");
@@ -728,15 +733,24 @@ static DWORD WINAPI worker(LPVOID param)
         break;
     }
     r->gen = j->gen;
-    if (j->op != OP_USED) pull(key, id.device, r, changed, j->gen);
+    if (r->msg == MSG_DELETE_FAIL) changed = TRUE;   // read the list whatever its change number says: the row must not stay out
+    if (j->op != OP_USED) pull(key, id.device, r, changed || g_unproven, j->gen);
     if (why[0] && !r->why[0]) snprintf(r->why, sizeof(r->why), "%s", why);
     LeaveCriticalSection(&g_net);
 done:
     ZeroMemory(key, sizeof(key));
     if (j->op == OP_USED) free(r);   // a click's count: nobody waits for it
-    else post_result(r);
+    else {
+        if (j->has_back && r->msg == MSG_DELETE_FAIL) {   // a refused delete: the answer carries the row
+            r->back = j->back;
+            r->has_back = TRUE;
+            j->back.target = NULL;
+        }
+        post_result(r);
+    }
     if (j->op == OP_SYNC) InterlockedExchange(&g_pull_busy, 0);
     free(j->target);
+    free(j->back.target);
     free(j);
     return 0;
 }
@@ -744,11 +758,16 @@ done:
 // ---------------------------------------------------------------------------
 // UI thread
 
-static BOOL spawn(int op, const char *id, const WCHAR *label, const WCHAR *target, int pin)
+static BOOL spawn_back(int op, const char *id, const WCHAR *label, const WCHAR *target, int pin, const ZLink *back)
 {
     Job *j = (Job *)calloc(1, sizeof(Job));
     HANDLE th;
     if (!j) return FALSE;
+    if (back) {
+        j->back = *back;
+        j->back.target = _wcsdup(back->target ? back->target : L"");
+        j->has_back = j->back.target != NULL;
+    }
     j->op = op;
     j->pin = pin;
     j->gen = g_gen;
@@ -756,9 +775,14 @@ static BOOL spawn(int op, const char *id, const WCHAR *label, const WCHAR *targe
     if (label) wcsncpy(j->label, label, ZLINK_LABEL_MAX - 1);
     if (target) j->target = _wcsdup(target);
     th = CreateThread(NULL, 0, worker, j, 0, NULL);
-    if (!th) { free(j->target); free(j); return FALSE; }
+    if (!th) { free(j->target); free(j->back.target); free(j); return FALSE; }
     CloseHandle(th);
     return TRUE;
+}
+
+static BOOL spawn(int op, const char *id, const WCHAR *label, const WCHAR *target, int pin)
+{
+    return spawn_back(op, id, label, target, pin, NULL);
 }
 
 void zlinks_start(void)
@@ -794,13 +818,13 @@ static void carry_pending(Result *r)
 {
     ZLink *grown;
     int i, k = 0, extra = 0;
-    for (i = 0; i < g_n; ++i) if (g_list[i].pending && find_id(r->list, r->n, g_list[i].id) < 0) ++extra;
+    for (i = 0; i < g_n; ++i) if (g_list[i].pending == 1 && find_id(r->list, r->n, g_list[i].id) < 0) ++extra;
     if (!extra) return;
     grown = (ZLink *)realloc(r->list, (size_t)(r->n + extra) * sizeof(ZLink));
     if (!grown) return;               // the row comes back with the next read
     r->list = grown;
     for (i = 0; i < g_n; ++i) {
-        if (!g_list[i].pending || find_id(r->list, r->n, g_list[i].id) >= 0) continue;
+        if (g_list[i].pending != 1 || find_id(r->list, r->n, g_list[i].id) >= 0) continue;
         r->list[r->n + k] = g_list[i];
         r->list[r->n + k].target = _wcsdup(g_list[i].target ? g_list[i].target : L"");
         ++k;
@@ -809,13 +833,19 @@ static void carry_pending(Result *r)
 }
 
 // An add's answer: the row it showed is the server's now, or goes (the balloon says why).
-static void settle_add(const Result *r)
+// The server may have taken the add for a link it already had (same address: it keeps that link's id), so only a list that
+// shows the id proves the row; with no list yet it stays shown but unproven (2), and a read is asked for.
+static void settle_add(const Result *r, BOOL got_list)
 {
     int i;
     if (!r->id[0] || r->gen != g_gen) return;
     i = find_id(g_list, g_n, r->id);
     if (i < 0) return;
-    if (r->msg == MSG_ADDED) { g_list[i].pending = FALSE; return; }
+    if (r->msg == MSG_ADDED) {
+        g_list[i].pending = got_list ? 0 : 2;   // a list that follows replaces the rows: this one stays only if it is in it
+        if (!got_list) { InterlockedExchange(&g_unproven, 1); zlinks_sync(); }
+        return;
+    }
     free(g_list[i].target);
     memmove(&g_list[i], &g_list[i + 1], (size_t)(g_n - i - 1) * sizeof(ZLink));
     --g_n;
@@ -826,19 +856,32 @@ void zlinks_on_done(LPARAM lp)
 {
     Result *r = (Result *)lp;
     if (!r) return;
-    if (r->msg == MSG_ADDED || r->msg == MSG_ADD_FAIL) settle_add(r);
+    if (r->msg == MSG_ADDED || r->msg == MSG_ADD_FAIL) settle_add(r, r->have_list && r->list && r->gen == g_gen);
     if (r->have_list && r->list && r->gen != g_gen) {
         // asked before an account switch: its rows are the other account's (freed below)
     } else if (r->have_list && r->list) {
         carry_pending(r);
+        InterlockedExchange(&g_unproven, 0);   // every row now stands on the server's list
         free_list(g_list, g_n);
         g_list = r->list;
         g_n = r->n;
         r->list = NULL;
         r->n = 0;                     // the final free_list below must not walk a list it no longer owns
         secretary_config_changed();   // an open bubble lists the new rows
+        r->has_back = FALSE;          // the server's own list says whether the row is there
     } else if (!r->ok && r->why[0]) {
         app_log(L"zlinks: %hs", r->why);
+    }
+    if (r->has_back && r->back.target && r->gen == g_gen && find_id(g_list, g_n, r->back.id) < 0) {
+        // a refused delete and no list after it: the row it took out comes back
+        ZLink *grown = (ZLink *)realloc(g_list, (size_t)(g_n + 1) * sizeof(ZLink));
+        if (grown) {
+            g_list = grown;
+            g_list[g_n] = r->back;
+            r->back.target = NULL;   // the list owns it now
+            ++g_n;
+            secretary_config_changed();
+        }
     }
     if (r->msg == MSG_ADDED) {
         WCHAR text[200];
@@ -853,6 +896,7 @@ void zlinks_on_done(LPARAM lp)
         tray_balloon(TX(T_SEC_TITLE), TX(T_ZL_DEL_FAIL));
     }
     free_list(r->list, r->n);
+    free(r->back.target);
     free(r);
 }
 
@@ -862,6 +906,7 @@ void zlinks_reset(void)
 {
     if (!g_started) return;
     InterlockedIncrement(&g_gen);
+    InterlockedExchange(&g_unproven, 0);
     free_list(g_list, g_n);
     g_list = NULL;
     g_n = 0;
@@ -903,7 +948,7 @@ BOOL zlinks_delete(int i, char *id, int cch)
 {
     if (i < 0 || i >= g_n || g_list[i].pending) return FALSE;   // a row still on its way to the server can't be deleted yet
     snprintf(id, (size_t)cch, "%s", g_list[i].id);
-    if (!spawn(OP_DELETE, g_list[i].id, NULL, NULL, 0)) return FALSE;
+    if (!spawn_back(OP_DELETE, g_list[i].id, NULL, NULL, 0, &g_list[i])) return FALSE;
     free(g_list[i].target);
     memmove(&g_list[i], &g_list[i + 1], (size_t)(g_n - i - 1) * sizeof(ZLink));
     --g_n;
@@ -954,7 +999,7 @@ void zlinks_add_web(const WCHAR *label, const WCHAR *url)
         wcsncpy(z->label, label, ZLINK_LABEL_MAX - 1);
         z->target = _wcsdup(url);
         z->ord = top + 1;
-        z->pending = TRUE;
+        z->pending = 1;
         if (z->target) {
             ++g_n;
             secretary_config_changed();
