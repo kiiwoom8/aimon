@@ -536,10 +536,12 @@ so a small program on the web page's VM does the two outside calls, beside the r
   Google; as a backstop `agenda.py` drops and revokes any token not used for 30 days (`used` times in `tokens.json.used`; checked at
   start and every hour).
 - **Setup (Kim's steps; the program reads the file again on every call, no restart):**
-  1. Open https://console.cloud.google.com/ with the Google account that owns Aimon, create (or pick) a project named Aimon.
+  1. Open https://console.cloud.google.com/ with the Google account that owns Aimon, create (or pick) a project named Aimon (the
+     Google sign-in client of 2026-12-05 lives in project `aimon-516716`, app 아이몬, External, In production: reuse it).
+     As of 2026-12-13 this file was never made, so `/agenda/state` answers `configured: false` and 연결 fails.
   2. *APIs & Services -> Library*: enable **Google Calendar API**.
   3. *APIs & Services -> OAuth consent screen* (Google Auth Platform -> Branding / Audience): user type **External**, publishing status
-     **Testing**, app name Aimon, support and developer e-mail = Kim's; add the scope `.../auth/calendar.readonly` (Data access); under
+     **Testing**, app name Aimon, support and developer e-mail = Kim's; add the scopes `.../auth/calendar.readonly` and `.../auth/calendar.events` (Data access; 메모's 달력 sync connects with `write: true`, which asks for `calendar.events`); under
      *Test users* add Kim's own Google address (and any tester, <= 100).
   4. *APIs & Services -> Credentials -> Create credentials -> OAuth client ID*: type **Web application**, name Aimon agenda,
      *Authorized redirect URIs* `https://aimon-132-145-120-208.sslip.io/agenda/callback` (exactly). Copy the client ID and secret.
