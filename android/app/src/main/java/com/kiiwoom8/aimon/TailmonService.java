@@ -2841,7 +2841,7 @@ public class TailmonService extends Service {
                 case PetBubble.PAGE:     // 이 페이지 추가: the copied address (a transparent activity reads the clipboard in front), AddPageActivity
                     AddPageActivity.start(TailmonService.this);
                     break;
-                case PetBubble.PARCEL:   // 파일 보내기: the system picker (an activity, as a service gets no result), then ParcelActivity sends
+                case PetBubble.PARCEL:   // 파일 보내기: the system picker (an activity, as a service gets no result), then ParcelActivity sends; its card may offer 클립보드 보내기 too
                     ParcelActivity.pick(TailmonService.this);
                     break;
                 case PetBubble.NOTE:     // 메모: the small input (an activity: a service cannot show a keyboard)

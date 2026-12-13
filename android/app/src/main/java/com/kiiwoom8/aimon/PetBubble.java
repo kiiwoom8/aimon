@@ -1518,7 +1518,7 @@ final class PetBubble {
         });
     }
 
-    /** the items in the PC's order (secretary.c open_bubble): 화면 녹화 and 클립보드 보내기 only while their modules are on.
+    /** the items in the PC's order (secretary.c open_bubble): 화면 녹화 only while its module is on (클립보드 보내기 is a button of 파일 보내기's card, ParcelActivity).
      *  The PC's 폰 찾기 item is PC-only: it rings this phone, so the phone has nothing to press (Handoff.startFind). */
     /* 말풍선 구성 (Kim 2026-12-05: "let user edit aimon's bubble chat except aimon menu and quit aimon"): the account's `bubble`,
        set on the web page (설정 → 말풍선 구성; server/Code.js BUBBLE_ITEMS_ has the format; secretary.c bubble_layout is the PC's
