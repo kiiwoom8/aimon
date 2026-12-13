@@ -169,7 +169,7 @@ Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that updat
 ## Icons and art
 
 - Icons: Material Symbols Rounded, `FILL 0`, weight 450, optical size 24 (`FILL 1` for a selected tab).
-  The web page hosts the font. The PC and phone draw the same glyphs from `aimon_google_icons.h` and `GoogleIcon.java`.
+  The web page hosts the font.
 - Art (empty states, the welcome hero) comes only from ChatGPT web or Gemini, never drawn or retouched by an agent.
   It lives in `assets/ui/` (PNG, transparent) and is copied by the builds: the web by `build_web.py` (WebP), the phone into
   `res/drawable-nodpi/`, and the PC as a resource. Its style follows the pets' art.
