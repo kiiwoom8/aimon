@@ -86,7 +86,15 @@ r = pc('put', 'slots', keep(g.value, Object.keys(g.value.slots)[0]), g.seq);
 ok(r.stored === false, 'a stale base number is refused');
 ok(names().includes('Phone new') && names().length === 5, 'the phone shortcut and the rest are untouched');
 
+// pet (HISTORY 340): the web page turns a switch on after the PC's get; the PC's put with that get's seq is refused, the switch stays
+g = pc('get', 'pet');
+ph('put', 'pet', { ...(g.value || {}), roam: 1, by: 'Phone' }, g.seq);
+r = pc('put', 'pet', { ...(g.value || {}), roam: 0, by: 'PC' }, g.seq);
+ok(r.stored === false && readDoc('pet').value.roam === 1, 'a PC pet put with a stale base number keeps the switch another device set');
+
 // the PC's worker sends it (the client half of the fix)
 const c = readFileSync(new URL('../zsync.c', import.meta.url), 'utf8');
-ok(/base_seq/.test(c) && /buf_str\(&body, base_seq\)/.test(c) && /j->retry = TRUE/.test(c), 'zsync.c puts slots with the seq of its get and merges again on stored:false');
+ok(/buf_str\(body, base_seq\)/.test(c) && (c.match(/base_seq_of\(v, base_seq/g) || []).length === 3 && (c.match(/put_tail\(&body, base_seq\)/g) || []).length === 3,
+   'zsync.c puts slots, pet and modules with the seq of their get (HISTORY 339, 340)');
+ok((c.match(/put_stale\(v\)/g) || []).length === 3 && /j->retry = TRUE/.test(c), 'zsync.c merges again on stored:false for all three, never overwrites');
 console.log(`slots_sync_test: ${checks} checks passed`);

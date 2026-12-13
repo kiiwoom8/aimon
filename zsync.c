@@ -124,7 +124,7 @@ typedef struct {
     WCHAR bubble[256];       // the account's 말풍선 구성 (`bubble` of the pet document, UTF-16) when it has one, "" included
     BOOL bubble_have;
     BOOL seeded, ok;
-    BOOL retry;              // the server held a newer `slots` than the one this merge read: merge again, never overwrite
+    BOOL retry;              // the server held a newer `slots`, `pet` or `modules` than the one this merge read: merge again, never overwrite
     char key[ZSYNC_KEY_MAX];
     char account[48];
     char why[160];
@@ -793,14 +793,41 @@ static const char *zresult(const char *resp, char *why, int cch)
     return jfind(resp, "v");
 }
 
+// The `seq` of a get's answer v, the base number the put of the merged document carries: with it the server applies a
+// deletion and refuses to overwrite what another device wrote after the get (`stored: false`, read and merge again).
+static void base_seq_of(const char *v, char *out, int cap)
+{
+    const char *sq = v ? jfind(v, "seq") : NULL;
+    int n = 0;
+    while (sq && sq[n] >= '0' && sq[n] <= '9' && n < cap - 1) { out[n] = sq[n]; ++n; }
+    out[n] = 0;
+}
+
+// A put's answer v: TRUE when the server kept the document it had (another writer came between the get and the put).
+static BOOL put_stale(const char *v)
+{
+    const char *s = v ? jfind(v, "stored") : NULL;
+    return s && strncmp(s, "false", 5) == 0;
+}
+
+// `"],"t":` closing a put's args, after its base number when the get gave one
+static void put_tail(Buf *body, const char *base_seq)
+{
+    if (base_seq[0]) {
+        buf_str(body, ",");
+        buf_str(body, base_seq);
+    }
+    buf_str(body, "],\"t\":");
+}
+
 static DWORD WINAPI zsync_worker(LPVOID param)
 {
     Job *j = (Job *)param;
     Slots *remote = (Slots *)calloc(1, sizeof(Slots));
     Buf body = {0}, val = {0}, ops = {0};
     char *resp = NULL, name[4], num[32], host[MAX_COMPUTERNAME_LENGTH + 1] = "PC";
-    const char *v, *slots, *sq;
-    char base_seq[24] = "";   // the `seq` of the document this merge read: the put carries it (a put without it deletes nothing, server/Links.js)
+    const char *v, *slots;
+    char base_seq[24] = "";   // the `seq` of the document a merge read: its put carries it (a slots put without it deletes nothing, server/Links.js)
     BOOL have_doc = FALSE, differ = FALSE;
     DWORD hn = sizeof(host);
     int i;
@@ -812,11 +839,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
     buf_str(&body, "}");
     if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
     if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
-    if ((sq = jfind(v, "seq")) != NULL) {
-        int n = 0;
-        while (sq[n] >= '0' && sq[n] <= '9' && n < (int)sizeof(base_seq) - 1) { base_seq[n] = sq[n]; ++n; }
-        base_seq[n] = 0;
-    }
+    base_seq_of(v, base_seq, sizeof(base_seq));
     v = jfind(v, "value");
     if (v && *v == '{') {
         have_doc = TRUE;
@@ -904,11 +927,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             body.len = 0;
             buf_str(&body, "{\"fn\":\"put\",\"args\":[\"slots\",");
             buf_str(&body, ops.p);
-            if (base_seq[0]) {   // with the base number the server applies a deletion and refuses to overwrite a newer list
-                buf_str(&body, ",");
-                buf_str(&body, base_seq);
-            }
-            buf_str(&body, "],\"t\":");
+            put_tail(&body, base_seq);
             buf_json(&body, j->key);
             buf_str(&body, "}");
             free(resp);
@@ -918,7 +937,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             if (!(v = zresult(resp, j->why, sizeof(j->why)))) {
                 if (!strstr(j->why, "invalid_argument")) goto done;
                 j->refused = 1;
-            } else if ((sq = jfind(v, "stored")) != NULL && strncmp(sq, "false", 5) == 0) {
+            } else if (put_stale(v)) {
                 // another device (or the web page) wrote `slots` after the get: nothing of this merge is kept, read again
                 j->retry = TRUE;
                 snprintf(j->why, sizeof(j->why), "the shortcuts changed on the account meanwhile, merging again");
@@ -940,6 +959,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         resp = NULL;
         if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
         if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
+        base_seq_of(v, base_seq, sizeof(base_seq));
         v = jfind(v, "value");
         {   // 말풍선 구성: a text only the web page sets, mirrored into [secretary] bubble and never pushed (the server keeps
             // it when this PC's put leaves it out); "" (the default again) is mirrored too
@@ -992,13 +1012,14 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             body.len = 0;
             buf_str(&body, "{\"fn\":\"put\",\"args\":[\"pet\",");
             if (!ops.failed) buf_str(&body, ops.p);
-            buf_str(&body, "],\"t\":");
+            put_tail(&body, base_seq);
             buf_json(&body, j->key);
             buf_str(&body, "}");
             free(resp);
             resp = NULL;
             if (ops.failed || body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
-            if (!zresult(resp, j->why, sizeof(j->why))) goto done;
+            if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
+            if (put_stale(v)) { j->retry = TRUE; goto done; }   // a switch changed elsewhere after the get: merge again, never overwrite it
         }
         j->pet_ok = TRUE;
     }
@@ -1015,6 +1036,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         resp = NULL;
         if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
         if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
+        base_seq_of(v, base_seq, sizeof(base_seq));
         v = jfind(v, "value");
         {   // the city the web page set (a text: mirrored into the settings file, never pushed)
             const char *f = v && *v == '{' ? jfind(v, "weather_city") : NULL;
@@ -1055,13 +1077,14 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             body.len = 0;
             buf_str(&body, "{\"fn\":\"put\",\"args\":[\"modules\",");
             if (!ops.failed) buf_str(&body, ops.p);
-            buf_str(&body, "],\"t\":");
+            put_tail(&body, base_seq);
             buf_json(&body, j->key);
             buf_str(&body, "}");
             free(resp);
             resp = NULL;
             if (ops.failed || body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
-            if (!zresult(resp, j->why, sizeof(j->why))) goto done;
+            if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
+            if (put_stale(v)) { j->retry = TRUE; goto done; }
         }
         j->mod_ok = TRUE;
     }
@@ -1201,6 +1224,7 @@ void zsync_on_done(LPARAM lp)
                 write_base(&j->merged, j->account);
                 if (saved) app_log(L"zsync: %d shortcut slot(s) from the Aimon account", saved);
             }
+            if (j->retry) g_again = TRUE;   // pet or modules changed on the account meanwhile: what this merge got stays, the rest next time
             if (j->pet_ok) {
                 int changed = 0;
                 write_pet_base(&j->pet_merged);
@@ -1216,7 +1240,7 @@ void zsync_on_done(LPARAM lp)
                     app_config_written();   // reloads; zsync_config_changed sees g_applying
                 }
                 g_applying = FALSE;
-            } else {
+            } else if (!j->retry) {
                 app_log(L"zsync: pet settings: %hs", j->why);
             }
             if (j->mod_ok) {
@@ -1234,7 +1258,7 @@ void zsync_on_done(LPARAM lp)
                     app_config_written();
                 }
                 g_applying = FALSE;
-            } else if (j->pet_ok) {
+            } else if (j->pet_ok && !j->retry) {
                 app_log(L"zsync: module settings: %hs", j->why);
             }
         }
