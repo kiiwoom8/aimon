@@ -61,6 +61,7 @@ typedef struct {
 typedef struct {
     BOOL ok, have_list;
     int n, msg;
+    char id[12];             // an add's link id (the row shown before the answer)
     LONG gen;                // the job's: zlinks_on_done drops a list of another account
     long long seq;
     ZLink *list;
@@ -677,6 +678,7 @@ static DWORD WINAPI worker(LPVOID param)
     BOOL changed = FALSE;
 
     if (!r) { free(j->target); free(j); return 0; }
+    if (j->op == OP_ADD_WEB) snprintf(r->id, sizeof(r->id), "%s", j->id);
     if (!aimon_identity(&id) || !id.email[0]) {
         snprintf(r->why, sizeof(r->why), "not signed in");
         if (j->op == OP_ADD_PROGRAM || j->op == OP_ADD_WEB) r->msg = MSG_ADD_FAIL;
@@ -689,7 +691,8 @@ static DWORD WINAPI worker(LPVOID param)
     case OP_ADD_WEB:
         utf8(j->target ? j->target : L"", target8, (int)sizeof(target8));
         utf8(j->label, label8, (int)sizeof(label8));
-        new_id(idj);
+        if (j->id[0]) snprintf(idj, sizeof(idj), "%s", j->id); else new_id(idj);   // the row shown at once has its id already
+        snprintf(r->id, sizeof(r->id), "%s", idj);
         if (!target8[0] || !add_one(key, idj, label8, j->op == OP_ADD_PROGRAM ? "pc" : "web", target8,
                                     j->op == OP_ADD_PROGRAM ? j->target : NULL, why, sizeof(why))) {
             r->msg = MSG_ADD_FAIL;
@@ -778,13 +781,56 @@ static void free_list(ZLink *list, int n)
     free(list);
 }
 
+static int find_id(const ZLink *list, int n, const char *id)
+{
+    int i;
+    for (i = 0; i < n; ++i) if (!strcmp(list[i].id, id)) return i;
+    return -1;
+}
+
+// A list read while an add was still on its way lacks that row: the rows shown before their answer stay on the new list
+// (an add's own answer settles its row first, so only the adds still in flight are carried).
+static void carry_pending(Result *r)
+{
+    ZLink *grown;
+    int i, k = 0, extra = 0;
+    for (i = 0; i < g_n; ++i) if (g_list[i].pending && find_id(r->list, r->n, g_list[i].id) < 0) ++extra;
+    if (!extra) return;
+    grown = (ZLink *)realloc(r->list, (size_t)(r->n + extra) * sizeof(ZLink));
+    if (!grown) return;               // the row comes back with the next read
+    r->list = grown;
+    for (i = 0; i < g_n; ++i) {
+        if (!g_list[i].pending || find_id(r->list, r->n, g_list[i].id) >= 0) continue;
+        r->list[r->n + k] = g_list[i];
+        r->list[r->n + k].target = _wcsdup(g_list[i].target ? g_list[i].target : L"");
+        ++k;
+    }
+    r->n += k;
+}
+
+// An add's answer: the row it showed is the server's now, or goes (the balloon says why).
+static void settle_add(const Result *r)
+{
+    int i;
+    if (!r->id[0] || r->gen != g_gen) return;
+    i = find_id(g_list, g_n, r->id);
+    if (i < 0) return;
+    if (r->msg == MSG_ADDED) { g_list[i].pending = FALSE; return; }
+    free(g_list[i].target);
+    memmove(&g_list[i], &g_list[i + 1], (size_t)(g_n - i - 1) * sizeof(ZLink));
+    --g_n;
+    secretary_config_changed();
+}
+
 void zlinks_on_done(LPARAM lp)
 {
     Result *r = (Result *)lp;
     if (!r) return;
+    if (r->msg == MSG_ADDED || r->msg == MSG_ADD_FAIL) settle_add(r);
     if (r->have_list && r->list && r->gen != g_gen) {
         // asked before an account switch: its rows are the other account's (freed below)
     } else if (r->have_list && r->list) {
+        carry_pending(r);
         free_list(g_list, g_n);
         g_list = r->list;
         g_n = r->n;
@@ -841,21 +887,21 @@ const ZLink *zlinks_at(int i) { return i >= 0 && i < g_n ? &g_list[i] : NULL; }
 
 void zlinks_used(int i)
 {
-    if (i < 0 || i >= g_n) return;
+    if (i < 0 || i >= g_n || g_list[i].pending) return;
     ++g_list[i].uses;
     spawn(OP_USED, g_list[i].id, NULL, NULL, 0);
 }
 
 void zlinks_pin(int i, BOOL pin)
 {
-    if (i < 0 || i >= g_n) return;
+    if (i < 0 || i >= g_n || g_list[i].pending) return;
     g_list[i].pin = pin ? 1 : 0;   // the row moves now; the server's order is read back
     spawn(OP_PIN, g_list[i].id, NULL, NULL, pin);
 }
 
 BOOL zlinks_delete(int i, char *id, int cch)
 {
-    if (i < 0 || i >= g_n) return FALSE;
+    if (i < 0 || i >= g_n || g_list[i].pending) return FALSE;   // a row still on its way to the server can't be deleted yet
     snprintf(id, (size_t)cch, "%s", g_list[i].id);
     if (!spawn(OP_DELETE, g_list[i].id, NULL, NULL, 0)) return FALSE;
     free(g_list[i].target);
@@ -870,7 +916,7 @@ BOOL zlinks_move(int i, const char *after_id, double ord)
 {
     Job *j;
     HANDLE th;
-    if (i < 0 || i >= g_n || !after_id) return FALSE;
+    if (i < 0 || i >= g_n || !after_id || g_list[i].pending) return FALSE;
     if (!g_started) { g_list[i].ord = ord; return TRUE; }   // tools/bubble_preview.c: no account to tell
     j = (Job *)calloc(1, sizeof(Job));
     if (!j) return FALSE;
@@ -888,7 +934,44 @@ BOOL zlinks_move(int i, const char *after_id, double ord)
 
 void zlinks_restore(const char *id) { spawn(OP_RESTORE, id, NULL, NULL, 0); }
 
-void zlinks_add_web(const WCHAR *label, const WCHAR *url) { spawn(OP_ADD_WEB, NULL, label, url, 0); }
+// The row shows at once, under the id the server will keep (a lost answer retried under it can't add it twice); the
+// answer settles it (settle_add) or takes it back. Until then it can't be pinned, dragged, counted or deleted.
+void zlinks_add_web(const WCHAR *label, const WCHAR *url)
+{
+    char id[12];
+    ZLink *grown;
+    ZLink *z;
+    double top = 0;
+    int i;
+    if (!label || !url || !url[0]) { spawn(OP_ADD_WEB, NULL, label, url, 0); return; }
+    new_id(id);
+    if (g_started && (grown = (ZLink *)realloc(g_list, (size_t)(g_n + 1) * sizeof(ZLink))) != NULL) {
+        g_list = grown;
+        for (i = 0; i < g_n; ++i) if (g_list[i].ord > top) top = g_list[i].ord;
+        z = &g_list[g_n];
+        ZeroMemory(z, sizeof(*z));
+        snprintf(z->id, sizeof(z->id), "%s", id);
+        wcsncpy(z->label, label, ZLINK_LABEL_MAX - 1);
+        z->target = _wcsdup(url);
+        z->ord = top + 1;
+        z->pending = TRUE;
+        if (z->target) {
+            ++g_n;
+            secretary_config_changed();
+        } else {
+            memset(z, 0, sizeof(*z));
+        }
+    }
+    if (!spawn(OP_ADD_WEB, id, label, url, 0)) {
+        i = find_id(g_list, g_n, id);
+        if (i >= 0) {
+            free(g_list[i].target);
+            memmove(&g_list[i], &g_list[i + 1], (size_t)(g_n - i - 1) * sizeof(ZLink));
+            --g_n;
+            secretary_config_changed();
+        }
+    }
+}
 
 // ---- running a program
 

@@ -95,6 +95,56 @@ int main(void)
         CHECK(n == 0);
         free(f);
     }
+    {   // an add shows its row before the server answers (zlinks_add_web), then keeps it, or takes it back
+        Result *r;
+        char id[12];
+        BOOL gone;
+        zlinks_reset();
+        t_changed = 0;
+        zlinks_add_web(L"Site", L"https://example.com/");
+        CHECK(zlinks_count() == 1 && zlinks_at(0)->pending && wcscmp(zlinks_at(0)->label, L"Site") == 0 && t_changed == 1);
+        snprintf(id, sizeof(id), "%s", zlinks_at(0)->id);
+        CHECK(id[0] == 'l' && strlen(id) == 9);
+        zlinks_used(0); zlinks_pin(0, TRUE);
+        CHECK(zlinks_at(0)->uses == 0 && zlinks_at(0)->pin == 0);          // not counted or pinned before its answer
+        CHECK(!zlinks_delete(0, name, sizeof(name)) && zlinks_count() == 1);   // nor deleted
+        CHECK(!zlinks_move(0, "", 1.0));
+        // a list read before the add (it lacks the row) must not drop it
+        zlinks_on_done((LPARAM)made(TRUE, g_gen, L"Other"));
+        CHECK(zlinks_count() == 2 && strcmp(zlinks_at(0)->id, "a") == 0 && strcmp(zlinks_at(1)->id, id) == 0 && zlinks_at(1)->pending);
+        CHECK(wcscmp(zlinks_at(1)->target, L"https://example.com/") == 0);
+        // the answer: the row is the server's now
+        r = (Result *)calloc(1, sizeof(Result));
+        r->gen = g_gen; r->msg = MSG_ADDED; snprintf(r->id, sizeof(r->id), "%s", id);
+        zlinks_on_done((LPARAM)r);
+        CHECK(zlinks_count() == 2 && !zlinks_at(1)->pending);
+        // a refused add: the row goes
+        zlinks_add_web(L"Bad", L"https://bad.example/");
+        CHECK(zlinks_count() == 3 && zlinks_at(2)->pending);
+        snprintf(id, sizeof(id), "%s", zlinks_at(2)->id);
+        t_changed = 0;
+        r = (Result *)calloc(1, sizeof(Result));
+        r->gen = g_gen; r->msg = MSG_ADD_FAIL; snprintf(r->id, sizeof(r->id), "%s", id);
+        zlinks_on_done((LPARAM)r);
+        gone = zlinks_count() == 2;
+        CHECK(gone && t_changed >= 1);
+        // the server's own list (the add answered, row inside) replaces the placeholder, no twin
+        zlinks_add_web(L"Site2", L"https://two.example/");
+        snprintf(id, sizeof(id), "%s", zlinks_at(2)->id);
+        r = made(TRUE, g_gen, L"Site2");
+        r->msg = MSG_ADDED; r->gen = g_gen; snprintf(r->id, sizeof(r->id), "%s", id);
+        snprintf(r->list[0].id, sizeof(r->list[0].id), "%s", id);
+        zlinks_on_done((LPARAM)r);
+        CHECK(zlinks_count() == 1 && strcmp(zlinks_at(0)->id, id) == 0 && !zlinks_at(0)->pending);
+        // an account switch drops the placeholder with the list; its late answer touches nothing
+        zlinks_add_web(L"Site3", L"https://three.example/");
+        snprintf(id, sizeof(id), "%s", zlinks_at(1)->id);
+        zlinks_reset();
+        r = (Result *)calloc(1, sizeof(Result));
+        r->gen = g_gen - 1; r->msg = MSG_ADD_FAIL; snprintf(r->id, sizeof(r->id), "%s", id);
+        zlinks_on_done((LPARAM)r);
+        CHECK(zlinks_count() == 0);
+    }
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
