@@ -140,6 +140,9 @@
             android:taskAffinity="com.kiiwoom8.aimon.alarm" android:theme="@android:style/Theme.Material.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize"/>
         <service android:name=".AlarmRing" android:exported="false" android:directBootAware="true" android:foregroundServiceType="mediaPlayback"/>
+        <service android:name=".BootWait" android:exported="false" android:directBootAware="true" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Waits for the first unlock after a reboot to start the user-enabled pet"/>
+        </service>
         <receiver android:name=".AlarmReceiver" android:exported="false" android:directBootAware="true">
             <intent-filter><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/></intent-filter>
         </receiver>

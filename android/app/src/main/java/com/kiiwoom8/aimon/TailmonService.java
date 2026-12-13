@@ -197,7 +197,7 @@ public class TailmonService extends Service {
      *  and phone, implement as start app"). Each phone's own, like her size. */
     static boolean bootStart(Context c) { return prefs(c).getBoolean("boot", true); }
 
-    static void setBootStart(Context c, boolean on) { prefs(c).edit().putBoolean("boot", on).apply(); }
+    static void setBootStart(Context c, boolean on) { prefs(c).edit().putBoolean("boot", on).apply(); BootWait.mirror(c); }
 
     /** Battery mode (Kim 2026-12-04, pet ideas): on battery saver, or under 20 % and not charging, she draws at about
      *  30 frames a second instead of every refresh; plugged in, she is back to normal. On unless the user turned it
@@ -216,17 +216,20 @@ public class TailmonService extends Service {
 
     static void turnOn(Context c) {
         prefs(c).edit().putBoolean("on", true).apply();
+        BootWait.mirror(c);
         start(c, ON);
     }
 
     /** 소환: the pet comes to this phone (she disappears from the PC first) */
     static void summon(Context c) {
         prefs(c).edit().putBoolean("on", true).apply();
+        BootWait.mirror(c);
         start(c, SUMMON);
     }
 
     static void turnOff(Context c) {
         prefs(c).edit().putBoolean("on", false).apply();
+        BootWait.mirror(c);
         c.stopService(new Intent(c, TailmonService.class));
     }
 
@@ -244,6 +247,7 @@ public class TailmonService extends Service {
         Tx.init(this);
         shownLang = Tx.lang();
         instance = this;
+        BootWait.mirror(this);   // an install from before the copy fills it at its first run (BootWait)
         me = Account.device(this);
         loadShown();
         if (moduleOn("note")) NoteOutbox.kick(this);   // 메모 changes made with no connection are sent (a module switched off sends nothing, deletes nothing)
@@ -366,6 +370,7 @@ public class TailmonService extends Service {
         String action = intent == null ? START : String.valueOf(intent.getAction());
         if (OFF.equals(action) || !enabled(this)) {
             prefs(this).edit().putBoolean("on", false).apply();
+            BootWait.mirror(this);
             stopSelf();
             return START_NOT_STICKY;
         }

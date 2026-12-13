@@ -80,6 +80,7 @@ final class Account {
             synchronized (Account.class) {
                 if (!v.optBoolean("already")) save(c, v);
                 prefs(c).edit().putString("email", v.optString("email")).commit();
+                BootWait.mirror(c);
             }
             return v.optString("email");
         }
@@ -124,7 +125,7 @@ final class Account {
     }
 
     private static synchronized void forgetKey(Context c, Id id) {
-        if (id.key.equals(prefs(c).getString("key", ""))) prefs(c).edit().remove("key").remove("email").commit();
+        if (id.key.equals(prefs(c).getString("key", ""))) { prefs(c).edit().remove("key").remove("email").commit(); BootWait.mirror(c); }
     }
 
     static String message(Exception e) {

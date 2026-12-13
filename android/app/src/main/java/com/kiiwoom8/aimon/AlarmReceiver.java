@@ -50,6 +50,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             case Intent.ACTION_LOCKED_BOOT_COMPLETED: {   // the first broadcast after a reboot, before the first unlock: AlarmManager is empty. Only the alarm is set
                 // (from the copy of AlarmBoot): Android 15 refuses a mediaPlayback service from a boot broadcast, the ring starts from that alarm's FIRE
                 Alarms.schedule(app);
+                BootWait.onLockedBoot(app);   // and the pet, at the first unlock (BootWait)
                 break;
             }
             case REFRESH:
