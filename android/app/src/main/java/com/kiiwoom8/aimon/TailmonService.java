@@ -2696,8 +2696,7 @@ public class TailmonService extends Service {
                 String text = Alarms.describe(current.item, current.at);
                 if (!text.equals(alarmCardText)) {
                     alarmCardText = text;
-                    bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), text, Tx.t("AL_OPEN"),
-                            () -> startActivity(new Intent(this, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+                    showAlarmCard(current, text);
                 }
                 return;
             }
@@ -2709,10 +2708,32 @@ public class TailmonService extends Service {
             if (!alarmCarded.add(key)) continue;
             alarmCard = key;
             alarmCardText = Alarms.describe(f.item, f.at);
-            bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), alarmCardText, Tx.t("AL_OPEN"),
-                    () -> startActivity(new Intent(this, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+            showAlarmCard(f, alarmCardText);
             break;
         }
+    }
+
+    /** the upcoming-alarm card: 지금 끄기 (the notice's own skip, off the main thread; the card then says what happened) and a tap on the card opens the alarm page */
+    private void showAlarmCard(Alarms.Fire f, String text) {
+        final String id = f.item.id;
+        final long at = f.at;
+        final String device = Account.device(this);
+        final Runnable openClock = () -> startActivity(new Intent(this, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), text, f.item.skip == 0 ? Tx.t("AL_SKIP") : Tx.t("AL_OPEN"),
+                f.item.skip == 0 ? () -> new Thread(() -> {
+                    final Alarms.SkipResult r;
+                    try { r = Alarms.skipNotice(this, id, at, device); } catch (RuntimeException e) { return; }
+                    main.post(() -> {
+                        if (destroyed) return;
+                        alarmCard = ""; alarmCardText = "";   // the notice is gone: this card is the answer, nobody takes it down
+                        boolean say = !r.text.isEmpty();
+                        bubble.showFile(petRect(), workArea(), say ? r.title : Tx.t("AL_UPCOMING"), say ? r.text : r.title,
+                                r.ok ? Tx.t("AL_UNDO") : "",
+                                r.ok ? () -> new Thread(() -> Alarms.unskip(this, id, at, r.once, device), "aimon-alarm-unskip").start() : null,
+                                openClock);
+                    });
+                }, "aimon-alarm-skip").start() : openClock,
+                openClock);
     }
 
     private Rect petRect() { return new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()); }

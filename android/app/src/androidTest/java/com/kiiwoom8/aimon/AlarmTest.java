@@ -374,6 +374,15 @@ public class AlarmTest {
         assertFalse(arg.getString("tz").isEmpty());
     }
 
+    /* the answer after 지금 끄기 names the first ring after the skipped one */
+    @Test public void theNextRingFollowsTheSkippedOne() {
+        long day = 86400000L, at = 1800000000000L;
+        assertEquals(at + day, Alarms.nextAfter(new long[]{at + day, at + 2 * day}, at, 0));
+        assertEquals("the skipped ring itself is never the next", at + day, Alarms.nextAfter(new long[]{at, at + day}, at, at));
+        assertEquals("a ring marked skipped is passed over", at + 2 * day, Alarms.nextAfter(new long[]{at + day, at + 2 * day}, at, at + day));
+        assertEquals("no later ring listed", 0, Alarms.nextAfter(new long[]{at}, at, 0));
+    }
+
     @Test public void anAlarmRingsAndStopIsKept() throws Exception {
         long fire = System.currentTimeMillis() + 15000;
         JSONObject item = new JSONObject().put("id", "atest0001").put("kind", "alarm").put("label", "test").put("on", 1).put("t", "00:00")

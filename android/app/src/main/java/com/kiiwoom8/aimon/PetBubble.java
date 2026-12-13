@@ -610,6 +610,12 @@ final class PetBubble {
      *  and closes the card; `open` runs on that tap; no button for an empty `button`). The same content only stays; a changed
      *  title is a new card. A tap anywhere else dismisses it. */
     void showFile(Rect pet, Rect work, String when, String title, String button, Runnable open) {
+        showFile(pet, work, when, title, button, open, null);
+    }
+
+    /** The same with `body`: a tap on the card itself (not the button) runs it and closes the card, instead of only closing it
+     *  (the alarm notice: the button is 지금 끄기, the card opens the alarm page). */
+    void showFile(Rect pet, Rect work, String when, String title, String button, Runnable open, Runnable body) {
         if (this.open) return;   // the bubble is on screen
         if (noteAttached && noteKind == 3 && noteTitle.getText().toString().equals(title)) {   // the same card: only the text changes, in place
             if (!noteWhen.getText().toString().equals(when)) noteWhen.setText(when);
@@ -690,6 +696,7 @@ final class PetBubble {
         note.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
             hideNote();
+            if (body != null) body.run();
         });
         try {
             wm.addView(note, noteLp);

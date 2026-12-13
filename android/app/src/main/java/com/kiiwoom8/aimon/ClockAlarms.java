@@ -360,6 +360,19 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         TextView sub = ui.text(sub(it, off, now), 12.5f, it.on ? t.acc : t.ink3, false);
         sub.setPadding(0, ui.px(3), 0, 0);
         body.addView(sub);
+        if (it.on && it.days != 0 && it.skip > now + off) {   // the next ring is left out (the PC, the web page or 지금 끄기): the repeat stays, 되돌리기 puts it back
+            LinearLayout line = new LinearLayout(c);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.addView(ui.text(Tx.t("AL_NEXT_OFF"), 12.5f, t.ink2, false));
+            TextView undo = ui.chip(Tx.t("AL_UNDO"), false, v -> patch(it, kv("skipNext", 0)));
+            undo.setMinHeight(ui.px(44));
+            undo.setPadding(ui.px(14), ui.px(6), ui.px(14), ui.px(6));
+            LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            up.leftMargin = ui.px(10);
+            line.addView(undo, up);
+            body.addView(line);
+        }
         if (it.forgotten(now + off)) {   // a hard alarm that rang over a day ago and was never turned off: this phone no longer rings it
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             bp.topMargin = ui.px(8);

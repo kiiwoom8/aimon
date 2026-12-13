@@ -7,12 +7,12 @@ import android.content.Intent;
 /* Where the alarm module is woken (docs/ANDROID.md "알람"): AlarmManager's setAlarmClock (FIRE: it is time), the hourly read of the
    view (REFRESH), the phone's own clock changing (the server's time offset is kept with the view), and the buttons of the
    ringing notification (STOP, SNOOZE), LOCKED_BOOT_COMPLETED (before the first unlock after a reboot, AlarmBoot; this receiver, AlarmRing and
-   AlarmActivity are directBootAware), the wake for the upcoming notice (UPCOMING) and its 이번만 건너뛰기 (SKIP). Registered in the manifest, so it works with the pet switched off and after a reboot
+   AlarmActivity are directBootAware), the wake for the upcoming notice (UPCOMING) and its 지금 끄기 (SKIP) and the 되돌리기 of that (UNSKIP). Registered in the manifest, so it works with the pet switched off and after a reboot
    (TailmonBoot also sets AlarmManager again at boot). Nothing slow runs here: a network read goes to a worker thread under
    goAsync, kept short because a receiver may run about ten seconds. */
 public class AlarmReceiver extends BroadcastReceiver {
     static final String FIRE = "com.kiiwoom8.aimon.ALARM_FIRE", REFRESH = "com.kiiwoom8.aimon.ALARM_REFRESH";
-    static final String UPCOMING = "com.kiiwoom8.aimon.ALARM_UPCOMING", SKIP = "com.kiiwoom8.aimon.ALARM_SKIP";
+    static final String UPCOMING = "com.kiiwoom8.aimon.ALARM_UPCOMING", SKIP = "com.kiiwoom8.aimon.ALARM_SKIP", UNSKIP = "com.kiiwoom8.aimon.ALARM_UNSKIP";
     static final String STOP = "com.kiiwoom8.aimon.ALARM_STOP", SNOOZE = "com.kiiwoom8.aimon.ALARM_SNOOZE";
 
     @Override
@@ -41,6 +41,22 @@ public class AlarmReceiver extends BroadcastReceiver {
                         pending.finish();
                     }
                 }, "aimon-alarm-skip").start();
+                break;
+            }
+            case UNSKIP: {   // 되돌리기 on the answer of 지금 끄기
+                final String id = i.getStringExtra("id");
+                final long at = i.getLongExtra("at", 0);
+                final boolean once = i.getBooleanExtra("once", false);
+                final String device = i.getStringExtra("device");
+                final PendingResult pending = goAsync();
+                new Thread(() -> {
+                    try {
+                        Tx.init(app);
+                        Alarms.unskip(app, id, at, once, device);
+                    } finally {
+                        pending.finish();
+                    }
+                }, "aimon-alarm-unskip").start();
                 break;
             }
             case STOP:

@@ -46,8 +46,9 @@ final class Alarms {
 
     static final String CHANNEL_MISSED = "alarm_missed", CHANNEL_UPCOMING = "alarm_upcoming2";
     private static final int MISSED_NOTE = 7410;
+    private static final long UNSKIP_LATE_MS = 30000L;   // 되돌리기 only while the ring is further ahead than this
     private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451;   // clear of the missed cards (7410-7449)
-    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426;
+    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426, RC_UNSKIP = 7428;
     static final long NOTICE_EARLY_MS = 60000L;         // a wake this much before the notice time still shows it
     static final long NOTICE_LATE_MS = 30000L;          // a notice is not shown later than this before its ring
 
@@ -594,34 +595,112 @@ final class Alarms {
                 .put("patch", new JSONObject().put("skipNext", 1).put("skipAt", at));
     }
 
-    /** 이번만 건너뛰기 on the notice (a receiver's worker thread): one `alarmSet`, which also turns a one-time alarm off. The notice answers in words. */
-    static void skipNotice(Context c, String id, long at, String device) {
+    /** what 지금 끄기 came to: `ok` (the ring is off and 되돌리기 takes it back), the words for the notification and the pet card
+     *  (`title`, and under it `text`, empty on a failure), whether the alarm was one-time. */
+    static final class SkipResult {
+        boolean ok, once;
+        String title = "", text = "";
+    }
+
+    /** the first ring after `at` in the view the server answered (the skipped ring is left out of `fires` already); 0 when it lists none */
+    static long nextAfter(long[] fires, long at, long skip) {
+        long best = 0;
+        for (long f : fires)
+            if (f > at + SAME_MS && f != skip && (best == 0 || f < best)) best = f;
+        return best;
+    }
+
+    /** "7:30 기상": the time and the label only (no "알람" word for an alarm with no label, the sentence has it) */
+    private static String clockName(Item it, long at) {
+        return it.label.isEmpty() ? clock(at) : clock(at) + " " + it.label;
+    }
+
+    /** 지금 끄기 on the notice or the pet card (a worker thread): one `alarmSet`, which leaves this ring out and keeps a repeat, or turns a
+     *  one-time alarm off. The notification answers in words, with 되돌리기 on success; the result is for the card. */
+    static SkipResult skipNotice(Context c, String id, long at, String device) {
         final Context app = c.getApplicationContext();
-        String say;
+        SkipResult r = new SkipResult();
         try {
-            if (id == null || id.isEmpty()) return;
+            if (id == null || id.isEmpty()) return r;
             Account.Id owner = Account.ensure(app);
             if (device != null && !device.isEmpty() && !device.equals(owner.device)) {   // another account is signed in since the notice came: its alarms are not ours to skip
                 shownDrop(app, id);
                 throw new IllegalStateException("stale");
             }
+            View before = cached(app);
+            Item was = before == null ? null : before.find(id);
             JSONObject v = call(app, owner, "alarmSet", skipArg(id, at), 8000);
             store(app, owner, v);
-            Item it = cached(app) == null ? null : cached(app).find(id);
-            if (v.has("stored") && !v.optBoolean("stored", true)) say = Tx.t("AL_SKIP_STALE");
-            else say = Tx.t("AL_SKIPPED", it == null ? "" : describe(it, at));
+            if (v.has("stored") && !v.optBoolean("stored", true)) throw new IllegalStateException("stale");
+            View now = cached(app);
+            Item it = now == null ? null : now.find(id);
             shownDrop(app, id);
+            r.ok = true;
+            Item named = it != null ? it : was;
+            r.once = named != null && named.days == 0;
+            r.title = Tx.t("AL_SKIPPED", named == null ? clock(at) : clockName(named, at));
+            if (r.once) r.text = Tx.t("AL_SKIPPED_ONCE");
+            else if (it != null) {
+                long next = nextAfter(it.fires, at, it.skip);
+                if (next == 0) next = nextRegular(it, now.offset, System.currentTimeMillis());
+                if (next > 0) r.text = Tx.t("AL_NEXT_RING", ClockAlarms.dayText(next, now.offset, System.currentTimeMillis()), clock(next));
+            }
         } catch (IllegalStateException e) {
-            say = Tx.t("AL_SKIP_STALE");
+            r.title = Tx.t("AL_SKIP_STALE");
         } catch (Exception e) {
-            say = Tx.t("AL_SKIP_FAILED");   // the notice stays, its button can be tried again
+            r.title = Tx.t("AL_SKIP_FAILED");   // the notice stays, its button can be tried again
         }
+        long server = System.currentTimeMillis() + offsetOf(app);
+        postSkipped(app, r.title, r.text, r.ok ? id : null, at, r.once, r.ok ? Math.max(8000L, at - server) : 8000L);
+        schedule(app);
+        return r;
+    }
+
+    /** the answer notification of 지금 끄기 (one at a time); with an id it carries 되돌리기 */
+    private static void postSkipped(Context app, String title, String text, String undoId, long at, boolean once, long lifeMs) {
         try {
             NotificationManager nm = app.getSystemService(NotificationManager.class);
             upcomingChannel(nm);
-            nm.notify(NOTE_SKIPPED, new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
-                    .setContentTitle(say).setAutoCancel(true).setTimeoutAfter(8000L).build());
+            Notification.Builder b = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
+                    .setContentTitle(title).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(lifeMs);
+            if (text != null && !text.isEmpty()) b.setContentText(text);
+            if (undoId != null) {
+                Intent un = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.UNSKIP).putExtra("id", undoId).putExtra("at", at)
+                        .putExtra("once", once).putExtra("device", Account.device(app)).setData(noticeData(undoId, at));
+                b.addAction(action(app, Tx.t("AL_UNDO"), PendingIntent.getBroadcast(app, RC_UNSKIP, un, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+            }
+            nm.notify(NOTE_SKIPPED, b.build());
         } catch (RuntimeException ignored) { /* notifications are off */ }
+    }
+
+    /** 되돌리기 of 지금 끄기 (a receiver's worker thread): `skipNext` 0 for a repeat, `on` 1 for a one-time alarm; only while the ring is more
+     *  than 30 s ahead. The ring and its notice come back with the next schedule. */
+    static void unskip(Context c, String id, long at, boolean once, String device) {
+        final Context app = c.getApplicationContext();
+        String title;
+        boolean retry = false;
+        try {
+            if (id == null || id.isEmpty()) return;
+            Account.Id owner = Account.ensure(app);
+            if (device != null && !device.isEmpty() && !device.equals(owner.device)) throw new IllegalStateException("stale");
+            if (at - (System.currentTimeMillis() + offsetOf(app)) <= UNSKIP_LATE_MS) throw new IllegalStateException("late");
+            JSONObject arg = new JSONObject().put("req", Notes.newRequest()).put("id", id).put("tz", java.util.TimeZone.getDefault().getID())
+                    .put("patch", once ? new JSONObject().put("on", 1) : new JSONObject().put("skipNext", 0));
+            JSONObject v = call(app, owner, "alarmSet", arg, 8000);
+            store(app, owner, v);
+            View now = cached(app);
+            Item it = now == null ? null : now.find(id);
+            if (it == null || (once ? !it.on : it.skip != 0)) throw new IllegalStateException("stale");
+            forgetNoticed(app, id, at);   // its notice comes back when the time is here
+            title = Tx.t("AL_UNSKIPPED", clock(at));
+        } catch (IllegalStateException e) {
+            title = "late".equals(e.getMessage()) ? Tx.t("AL_UNSKIP_LATE") : Tx.t("AL_SKIP_STALE");
+        } catch (Exception e) {
+            title = Tx.t("AL_UNSKIP_FAILED");
+            retry = true;
+        }
+        long server = System.currentTimeMillis() + offsetOf(app);
+        postSkipped(app, title, "", retry ? id : null, at, once, retry ? Math.max(8000L, at - server) : 8000L);
         schedule(app);
     }
 
