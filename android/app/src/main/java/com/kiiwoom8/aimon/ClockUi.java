@@ -190,7 +190,16 @@ final class ClockUi {
                 }
                 ((Capped) flex).cap(Math.max(minFlex, avail - others));
             }
-            super.onMeasure(ws, mode == MeasureSpec.UNSPECIFIED ? MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST) : hs);
+            boolean exact = mode == MeasureSpec.EXACTLY;
+            if (flex instanceof Capped && flex.getLayoutParams() instanceof LayoutParams) {
+                // a fixed height: the flex child takes what the others leave (weight 1); otherwise it wraps as before
+                LayoutParams flp = (LayoutParams) flex.getLayoutParams();
+                int h = exact ? 0 : LayoutParams.WRAP_CONTENT;
+                float w = exact ? 1f : 0f;
+                if (flp.height != h || flp.weight != w) { flp.height = h; flp.weight = w; }
+            }
+            super.onMeasure(ws, exact ? MeasureSpec.makeMeasureSpec(avail, MeasureSpec.EXACTLY)
+                    : mode == MeasureSpec.UNSPECIFIED ? MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST) : hs);
         }
     }
 
@@ -204,7 +213,7 @@ final class ClockUi {
         @Override protected void onMeasure(int ws, int hs) {
             int mode = MeasureSpec.getMode(hs), size = MeasureSpec.getSize(hs);
             int cap = mode == MeasureSpec.UNSPECIFIED ? max : Math.min(max, size);
-            super.onMeasure(ws, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+            super.onMeasure(ws, MeasureSpec.makeMeasureSpec(cap, mode == MeasureSpec.EXACTLY ? MeasureSpec.EXACTLY : MeasureSpec.AT_MOST));
         }
     }
 
@@ -219,7 +228,7 @@ final class ClockUi {
         @Override protected void onMeasure(int ws, int hs) {
             int mode = MeasureSpec.getMode(hs), size = MeasureSpec.getSize(hs);
             int cap = mode == MeasureSpec.UNSPECIFIED ? max : Math.min(max, size);
-            super.onMeasure(ws, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+            super.onMeasure(ws, MeasureSpec.makeMeasureSpec(cap, mode == MeasureSpec.EXACTLY ? MeasureSpec.EXACTLY : MeasureSpec.AT_MOST));
         }
     }
 

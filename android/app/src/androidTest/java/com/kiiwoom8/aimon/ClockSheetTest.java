@@ -337,4 +337,61 @@ public class ClockSheetTest {
         }
         return null;
     }
+
+    /* every tab of the sheet has the one height, and its bottom control sits on the page's bottom edge */
+    @Test public void tabsShareOneHeight() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            ClockSheet.Listener listener = new ClockSheet.Listener() {
+                @Override public void addAlarm(String hhmm) { }
+                @Override public void add(String text) { }
+                @Override public void patch(Alarms.Item item, JSONObject patch) { }
+                @Override public void delete(Alarms.Item item) { }
+                @Override public void pickTime(int m) { }
+                @Override public void addTimer(double minutes) { }
+                @Override public void stopwatch(String press) { }
+                @Override public void cities(List<String> cities) { }
+                @Override public void openWeb() { }
+                @Override public void closed() { }
+            };
+            ClockSheet s = new ClockSheet(c, listener);
+            ClockAlarms alarms = new ClockAlarms(c, s, listener);
+            ClockTimers timers = new ClockTimers(c, s, listener);
+            ClockStopwatch stopwatch = new ClockStopwatch(c, s, listener);
+            ClockWorld world = new ClockWorld(c, s, listener);
+            s.addTab("alarm", "alarm", alarms);
+            s.addTab("timer", "timer", timers);
+            s.addTab("stopwatch", "stopwatch", stopwatch);
+            s.addTab("world", "world", world);
+            List<Alarms.Item> l = new ArrayList<>();
+            for (int i = 0; i < 15; i++) l.add(item("a" + i, String.format(java.util.Locale.US, "%02d:00", 6 + i), 31, i % 2 == 0));
+            alarms.setItems(l, new ArrayList<>(), 0);
+            View[] pages = {alarms, timers, stopwatch, world};
+            int[][] sizes = {{1080, 2200}, {2200, 1080}, {1080, 1100}};
+            for (int[] wh : sizes) {
+                int sheetH = -1;
+                for (int k = 0; k < 4; k++) {
+                    s.showTab(k);
+                    layout(s, wh[0], wh[1]);
+                    int h = s.getChildAt(0).getHeight();
+                    if (sheetH < 0) sheetH = h;
+                    assertEquals("one height on tab " + k + " at " + wh[0] + "x" + wh[1], sheetH, h);
+                    assertTrue("the sheet fits the screen", h <= wh[1]);
+                    ViewGroup page = (ViewGroup) pages[k];
+                    View last = null;
+                    for (int i = 0; i < page.getChildCount(); i++) if (page.getChildAt(i).getVisibility() != View.GONE) last = page.getChildAt(i);
+                    assertNotNull(last);
+                    assertEquals("bottom control pinned on tab " + k, page.getHeight() - page.getPaddingBottom(), last.getBottom(), 1);
+                }
+                if (wh[1] == 2200) {
+                    View scroll = ((ViewGroup) alarms).getChildAt(0);
+                    for (int i = 0; i < ((ViewGroup) alarms).getChildCount(); i++) if (((ViewGroup) alarms).getChildAt(i) instanceof ClockUi.MaxScroll) scroll = ((ViewGroup) alarms).getChildAt(i);
+                    s.showTab(0);
+                    layout(s, wh[0], wh[1]);
+                    assertTrue("a long alarm list scrolls inside the sheet", scroll.canScrollVertically(1));
+                }
+            }
+        });
+    }
 }

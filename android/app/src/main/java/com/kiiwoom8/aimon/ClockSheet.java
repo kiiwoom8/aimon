@@ -191,10 +191,11 @@ final class ClockSheet extends FrameLayout {
         if (tab >= 0) ((Page) pages.get(tab)).flush();
         tab = k;
         holder.removeAllViews();
-        holder.addView(pages.get(k), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        holder.addView(pages.get(k), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         for (int i = 0; i < tabViews.size(); i++) {
             boolean on = i == k;
             TextView tv = tabViews.get(i);
+            tv.setSelected(on);
             tv.setTextColor(on ? ui.t.acc : ui.t.ink2);   // surface-3 thumb, raised in light (docs/DESIGN.md "Segmented")
             tv.setTypeface(Typeface.create("sans-serif-medium", on ? Typeface.BOLD : Typeface.NORMAL));
             tv.setBackground(on ? ui.round(ui.t.surface3, 15) : null);
@@ -282,6 +283,14 @@ final class ClockSheet extends FrameLayout {
         int want = MeasureSpec.getSize(ws) > ui.px(600) ? ui.px(560) : LayoutParams.MATCH_PARENT;
         ViewGroup.LayoutParams lp = sheet.getLayoutParams();
         if (lp.width != want) lp.width = want;
+        // one height for all four tabs: three quarters of the screen (at least 420 dp), or the room above the keyboard
+        int wantH = LayoutParams.WRAP_CONTENT;
+        if (MeasureSpec.getMode(hs) != MeasureSpec.UNSPECIFIED) {
+            LayoutParams slp = (LayoutParams) sheet.getLayoutParams();
+            int room = Math.max(0, MeasureSpec.getSize(hs) - getPaddingTop() - getPaddingBottom() - slp.topMargin - slp.bottomMargin);
+            wantH = Math.min(room, Math.max(Math.round(0.75f * getResources().getDisplayMetrics().heightPixels), ui.px(420)));
+        }
+        if (lp.height != wantH) lp.height = wantH;
         super.onMeasure(ws, hs);
     }
 

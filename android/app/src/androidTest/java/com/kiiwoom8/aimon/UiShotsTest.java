@@ -33,12 +33,14 @@ import static org.junit.Assert.*;
 public class UiShotsTest {
     private String savedPet;
     private int savedTab;
+    private String savedClockTab;
 
     /* the pictures set the account's text size and some notes: put the caches back for the test classes that run after */
     @Before public void save() {
         Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
         savedPet = Account.cache(c).getString("pet", null);
         savedTab = Account.cache(c).getInt("noteTab", 0);
+        savedClockTab = Account.cache(c).getString("clockTab", null);
     }
 
     @After public void restore() {
@@ -46,6 +48,7 @@ public class UiShotsTest {
         android.content.SharedPreferences.Editor e = Account.cache(c).edit();
         if (savedPet == null) e.remove("pet"); else e.putString("pet", savedPet);
         e.putInt("noteTab", savedTab);
+        if (savedClockTab == null) e.remove("clockTab"); else e.putString("clockTab", savedClockTab);
         e.apply();
         Tx.init(c);
         try { Notes.remember(c, new JSONObject()); } catch (RuntimeException ignored) { /* the next real answer sets it */ }
@@ -183,6 +186,52 @@ public class UiShotsTest {
                     int w = Math.round(320 * d), h = Math.round(360 * d);
                     v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST));
                     save(v, w, v.getMeasuredHeight(), new File(dir, "petcard-" + (night ? "dark" : "light") + "-ts" + tsize + ".png"));
+                }
+            } catch (Throwable t) { failed[0] = t; }
+        });
+        if (failed[0] != null) throw new AssertionError(failed[0]);
+    }
+
+    /* the four tabs of the 알람 sheet, one height each (docs/ANDROID.md "알람") */
+    @Test public void clockTabsLightAndDark() throws Exception {
+        final Context base = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final File dir = folder(base);
+        final Throwable[] failed = new Throwable[1];
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            try {
+                for (boolean night : new boolean[]{false, true}) for (int tsize : new int[]{0, 2}) {
+                    Context c = themed(base, night, tsize);
+                    ClockSheet.Listener listener = new ClockSheet.Listener() {
+                        @Override public void addAlarm(String hhmm) { }
+                        @Override public void add(String text) { }
+                        @Override public void patch(Alarms.Item item, JSONObject patch) { }
+                        @Override public void delete(Alarms.Item item) { }
+                        @Override public void pickTime(int m) { }
+                        @Override public void addTimer(double minutes) { }
+                        @Override public void stopwatch(String press) { }
+                        @Override public void cities(List<String> cities) { }
+                        @Override public void openWeb() { }
+                        @Override public void closed() { }
+                    };
+                    ClockSheet s = new ClockSheet(c, listener);
+                    ClockAlarms alarms = new ClockAlarms(c, s, listener);
+                    s.addTab("alarm", Tx.t("CK_TAB_ALARM"), alarms);
+                    s.addTab("timer", Tx.t("CK_TAB_TIMER"), new ClockTimers(c, s, listener));
+                    s.addTab("stopwatch", Tx.t("CK_TAB_STOPWATCH"), new ClockStopwatch(c, s, listener));
+                    s.addTab("world", Tx.t("CK_TAB_WORLD"), new ClockWorld(c, s, listener));
+                    List<Alarms.Item> l = new ArrayList<>();
+                    for (int i = 0; i < 3; i++) {
+                        Alarms.Item it = new Alarms.Item();
+                        it.id = "a" + i; it.t = String.format(java.util.Locale.US, "%02d:30", 7 + i); it.days = 31; it.on = i != 1;
+                        l.add(it);
+                    }
+                    alarms.setItems(l, new ArrayList<String>(), 0);
+                    float d = c.getResources().getDisplayMetrics().density;
+                    String[] ids = {"alarm", "timer", "stopwatch", "world"};
+                    for (int k = 0; k < 4; k++) {
+                        s.showTab(k);
+                        shot(s, Math.round(360 * d), Math.round(720 * d), new File(dir, "clock-" + ids[k] + "-" + (night ? "dark" : "light") + "-ts" + tsize + ".png"));
+                    }
                 }
             } catch (Throwable t) { failed[0] = t; }
         });
