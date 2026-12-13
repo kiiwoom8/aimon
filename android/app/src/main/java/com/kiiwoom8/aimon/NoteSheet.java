@@ -83,8 +83,6 @@ final class NoteSheet extends FrameLayout {
         boolean canListen();
         /** 500 ms after the last keystroke: the draft and an edit in progress can be written down now */
         default void typing() {}
-        /** 달력 tab: Google's consent page opens in the browser (the activity stays while it is in front) */
-        default void browse(String url) {}
         /** a note with a pin and a colour (a server with feat >= 2); the five-argument send is the older form */
         default void send(Notes.Item item, String text, long due, String choice, int kind, int pin, int colour) {
             send(item, text, due, choice, kind);
@@ -540,7 +538,6 @@ final class NoteSheet extends FrameLayout {
             }
             @Override public void hideUndo() { if (calUndo != null) { calUndo = null; undoBar.setVisibility(GONE); undoMsg.setText(Tx.t("NT_DELETED")); } }
             @Override public void typing() { applyTitle(); listener.typing(); }
-            @Override public void browse(String url) { listener.browse(url); }
         });
         calScroll.addView(calView, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         sheet.addView(calScroll, sheet.indexOfChild(scroll) + 1,

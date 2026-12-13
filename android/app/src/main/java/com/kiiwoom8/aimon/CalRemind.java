@@ -16,7 +16,6 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,9 +32,7 @@ import java.util.concurrent.Executors;
        (TailmonService.calCards, the same card as a to-do that is due) with the same words;
      - it is read and set again when the `cal` document changes (the long poll), at the service start, at boot and an update, after a
        change of the clock or time zone, and when the app opens.
-   One reminder per event: 일정 알림 (module `calendar`, the Google Calendar's own events) shows a card for the same Google event, so
-   the two keep each other's list of what they delivered (`calKeys`, `agKeys`: the start minute and the title) and the second one does
-   not repeat the first. Off when the module 메모 or 달력 is off. Nothing here runs on the main thread except the card. */
+   Off when the module 메모 or 달력 is off. Nothing here runs on the main thread except the card. */
 final class CalRemind {
     private CalRemind() {}
 
@@ -106,7 +103,7 @@ final class CalRemind {
         return null;
     }
 
-    /* ------------------------------------------------------------ what was delivered, and the one-reminder rule with 일정 알림 */
+    /* ------------------------------------------------------------ what was delivered */
 
     private static List<String> list(Context c, String key) {
         List<String> out = new ArrayList<>();
@@ -130,24 +127,6 @@ final class CalRemind {
         return list(c, "calSeen").contains(f.key());
     }
 
-    /** the start minute and the title: what makes two reminders one (Google's event and Aimon's copy of it) */
-    static String same(long start, String title) {
-        return (start / 60000L) + "|" + (title == null ? "" : title.trim().toLowerCase(Locale.ROOT));
-    }
-
-    /** 일정 알림 already showed this event: no second reminder */
-    private static boolean agendaDone(Context c, Fire f) {
-        return list(c, "agKeys").contains(same(f.start, f.title));
-    }
-
-    /** 일정 알림 (the pet's card for a Google Calendar event) asks first, and tells it showed this one */
-    static boolean delivered(Context c, long start, String title) {
-        return list(c, "calKeys").contains(same(start, title));
-    }
-
-    static void agendaShown(Context c, long start, String title) {
-        add(c, "agKeys", same(start, title));
-    }
 
     /* ------------------------------------------------------------ the words */
 
@@ -168,7 +147,7 @@ final class CalRemind {
     static Fire dueCard(Context c, long localNow, Set<String> carded) {
         long server = localNow + offset(c);
         for (Fire f : cached(c)) {
-            if (f.at > server || server - f.at > LATE_MS || f.start + BEGUN_MS <= server || carded.contains(f.key()) || agendaDone(c, f)) continue;
+            if (f.at > server || server - f.at > LATE_MS || f.start + BEGUN_MS <= server || carded.contains(f.key())) continue;
             return f;
         }
         return null;
@@ -262,7 +241,7 @@ final class CalRemind {
 
     /* ------------------------------------------------------------ the reminder */
 
-    /** AlarmManager woke us for (id, at): the notification, once, unless 일정 알림 showed this event or the list has changed meanwhile */
+    /** AlarmManager woke us for (id, at): the notification, once, unless the list has changed meanwhile */
     static void show(Context c, String id, long at) {
         final Context app = c.getApplicationContext();
         try {
@@ -274,8 +253,6 @@ final class CalRemind {
             if (server < f.at - EARLY_MS) return;   // not due yet (the list moved: schedule() sets the right time)
             if (f.start + BEGUN_MS <= server || server - f.at > LATE_MS) { add(app, "calSeen", f.key()); return; }   // it began a while ago or the time is long past: no reminder any more
             add(app, "calSeen", f.key());
-            if (agendaDone(app, f)) return;   // the Google event's own card was shown
-            add(app, "calKeys", same(f.start, f.title));
             post(app, f);
         } finally {
             schedule(app);   // the next one

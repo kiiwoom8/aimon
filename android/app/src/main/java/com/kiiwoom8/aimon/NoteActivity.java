@@ -26,7 +26,6 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     private static final String EDIT = "noteEdit";
     private static final int VOICE = 7;
     private boolean listening;   // the speech recognizer is in front: leaving for it does not end the sheet
-    private boolean browsing;    // the browser shows Google's consent page for the 달력 tab: the same
     private boolean sending;     // Google Keep's share sheet is in front: the same
     private String held = "";    // a change left unsent that a share found waiting: it is not restored now and goes back when this sheet ends
     static final String KEEP_PKG = "com.google.android.keep";
@@ -119,22 +118,9 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
 
     @Override protected void onResume() {
         super.onResume();
-        if (browsing) { browsing = false; Cal.returned(); }   // back from the consent page: 달력 checks the grant once
         sending = false;
     }
 
-    /** 달력 tab: Google's consent page in the browser (no in-app browser on the phone; Cal.watchConnect hears the grant) */
-    @Override public void browse(String url) {
-        if (ended || url == null || url.isEmpty()) return;
-        try {
-            browsing = true;
-            Cal.browsed();
-            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
-        } catch (Exception e) {
-            browsing = false;
-            Toast.makeText(this, Tx.t("CAL_NO_BROWSER"), Toast.LENGTH_LONG).show();
-        }
-    }
 
     /* leaving it (home, another app, the screen off) ends it: the deletion waiting for its undo goes, the text is kept */
     @Override protected void onStop() {
@@ -143,7 +129,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         // kept on every stop, the recognizer's too: Android may end the process while it is in front (미나미 #27)
         keepNow();
         pushDraft();
-        if (listening || browsing || sending) return;   // the recognizer, the browser or Keep covers it; the answer comes back here
+        if (listening || sending) return;   // the recognizer or Keep covers it; the answer comes back here
         sheet.flushDelete();
         ended = true;
         finish();

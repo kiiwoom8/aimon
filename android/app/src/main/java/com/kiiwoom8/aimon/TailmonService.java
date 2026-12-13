@@ -2037,33 +2037,17 @@ public class TailmonService extends Service {
         return !pc.isEmpty() && !pc.equals(me);
     }
 
-    /* ------------------------------------------------------------ 일정 알림 and 날씨 기분 (docs/SERVER.md "Modules")
-       The agenda service (web/agenda.py, Relay.agenda) answers with the account's next events and the weather of the
-       city typed on the web page. Only the device that shows her asks (as the PC: tailmon_presence.c agenda_ui). The
-       card shows once per event: an ack goes to the service (so the PC does not show it again) and a local ring remembers
-       it. Everything here is the main thread except the fetches, which run on `net`. */
+    /* ------------------------------------------------------------ 날씨 기분 (docs/SERVER.md "Modules")
+       The agenda service (web/agenda.py, Relay.agenda) answers with the weather of the city typed on the web page. Only
+       the device that shows her asks (as the PC: tailmon_presence.c agenda_ui). Everything here is the main thread except
+       the fetch, which runs on `net`. */
 
-    private static final long AG_EVENTS_MS = 180000, AG_WEATHER_MS = 3600000, AG_RETRY_MS = 60000, AG_LATE_MS = 60000;
-    private static final int AG_SHOWN = 24;
+    private static final long AG_WEATHER_MS = 3600000, AG_RETRY_MS = 60000;
 
-    private static final class AgEvent {
-        String id, title;
-        long start;
-        boolean seen;
-        String key() { return id + "@" + start; }
-    }
-
-    private java.util.List<AgEvent> agEvents = new java.util.ArrayList<>();
-    private long agSrvOffset;                       // server now minus elapsedRealtime at the last read; 0: nothing read
-    private long agEventsDue, agWeatherDue;         // elapsedRealtime
-    private boolean agEventsBusy, agWeatherBusy;
-    private String agAck = "";                      // an event key to tell the service on the next read
-    private String agCard = "";                     // the event whose card is up ("" none)
-    private long agCardStart;
-    private final String[] agShown = new String[AG_SHOWN];
-    private int agShownN;
+    private long agWeatherDue;                      // elapsedRealtime
+    private boolean agWeatherBusy;
     private String agWeatherLine = "", agCity = "";
-    private boolean agWeatherOn, agCalWas, agWeatherWas;
+    private boolean agWeatherOn, agWeatherWas;
 
     private final Runnable agendaTick = new Runnable() {
         @Override
@@ -2078,20 +2062,8 @@ public class TailmonService extends Service {
         }
     };
 
-    private boolean agendaShown(String key) {
-        for (String k : agShown) if (key.equals(k)) return true;
-        return false;
-    }
-
-    private static String agendaWhen(long leftMs, int lead) {
-        if (leftMs <= 0) return Tx.t("AG_NOW");
-        long m = Math.min(lead, (leftMs + 59999) / 60000);
-        return Tx.t("AG_IN_MIN", m);
-    }
-
     private void agenda() {
         JSONObject mod = Account.modules(this);
-        boolean wantCal = mod.optInt("calendar", 0) != 0 && Account.signedIn(this);
         String city = mod.optString("weather_city", "").trim();
         boolean wantWeather = mod.optInt("weather", 0) != 0 && !city.isEmpty() && Account.signedIn(this);
         boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing;
@@ -2135,84 +2107,6 @@ public class TailmonService extends Service {
             });
         }
         if (!wantWeather || !holder) { if (!wantWeather) agWeatherWas = false; }
-
-        if (!wantCal) {
-            if (!agCard.isEmpty()) { bubble.hideNote(); agCard = ""; }
-            agCalWas = false;
-            return;
-        }
-        if (!holder) { agCalWas = false; return; }
-        if (!agCalWas) { agCalWas = true; agEventsDue = 0; }
-        if (!chan.isEmpty() && !agEventsBusy && (!agAck.isEmpty() || now >= agEventsDue)) {
-            agEventsBusy = true;
-            final String ch = chan, ack = agAck;
-            net.post(() -> {
-                java.util.List<AgEvent> list = null;
-                long srv = 0;
-                try {
-                    JSONObject body = new JSONObject().put("ch", ch);
-                    if (!ack.isEmpty()) body.put("ack", ack);
-                    JSONObject v = Relay.agenda(this, "events", body, 15000);
-                    org.json.JSONArray a = v.optJSONArray("events");
-                    if (v.optBoolean("ok") && a != null) {
-                        list = new java.util.ArrayList<>();
-                        srv = v.optLong("now");
-                        for (int i = 0; i < a.length() && i < 5; i++) {
-                            JSONObject o = a.getJSONObject(i);
-                            AgEvent e = new AgEvent();
-                            e.id = o.optString("id");
-                            e.title = o.optString("title");
-                            e.start = o.optLong("start");
-                            e.seen = o.optBoolean("seen");
-                            if (e.start > 0) list.add(e);
-                        }
-                    }
-                } catch (Exception ignored) { /* the next try is in a minute */ }
-                final java.util.List<AgEvent> got = list;
-                final long srvNow = srv;
-                main.post(() -> {
-                    agEventsBusy = false;
-                    if (destroyed) return;
-                    long t = SystemClock.elapsedRealtime();
-                    if (got == null || srvNow == 0) { agEventsDue = t + AG_RETRY_MS; return; }
-                    agEventsDue = t + AG_EVENTS_MS;
-                    agEvents = got;
-                    agSrvOffset = srvNow - t;
-                    if (ack.equals(agAck)) agAck = "";
-                });
-            });
-        }
-        if (agSrvOffset == 0) return;   // nothing read yet
-        long srvNow = SystemClock.elapsedRealtime() + agSrvOffset;
-        int lead = mod.optInt("calendar_lead", 10);
-        if (lead != 5 && lead != 10 && lead != 15 && lead != 30) lead = 10;
-        if (!agCard.isEmpty()) {   // the card on screen: its minutes count down; it goes when dismissed or long past
-            long left = agCardStart - srvNow;
-            if (!bubble.noteShown() && !bubble.isOpen()) { agCard = ""; return; }   // dismissed
-            if (left < -5 * 60000L) { bubble.hideNote(); agCard = ""; return; }
-            for (AgEvent e : agEvents) {
-                if (e.key().equals(agCard)) {
-                    bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title, PetBubble.NOTE_ACTION_MS);   // same text: no redraw
-                    break;
-                }
-            }
-            return;
-        }
-        if (typing || bubble.isOpen()) return;
-        for (AgEvent e : agEvents) {
-            long left = e.start - srvNow;
-            if (e.seen || agendaShown(e.key()) || left > lead * 60000L || left < -AG_LATE_MS) continue;
-            if (CalRemind.delivered(this, e.start, e.title)) { agShown[agShownN] = e.key(); agShownN = (agShownN + 1) % AG_SHOWN; continue; }   // 달력's reminder said it already
-            CalRemind.agendaShown(this, e.start, e.title);   // ... and the other way round
-            agShown[agShownN] = e.key();
-            agShownN = (agShownN + 1) % AG_SHOWN;
-            agCard = e.key();
-            agCardStart = e.start;
-            agAck = e.key();
-            agEventsDue = 0;   // tell the service now
-            bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title, PetBubble.NOTE_ACTION_MS);
-            break;
-        }
     }
 
     /* ------------------------------------------------------------ parcels (docs/SERVER.md "Parcels"; Kim 2026-12-04:
@@ -2573,7 +2467,7 @@ public class TailmonService extends Service {
         }
         // the file came in her bag: the bag comes off first (not for ever: another file may be slow)
         if ((pcWear || pcPhase == 2) && SystemClock.elapsedRealtime() - pcCardAt < PC_CARD_MS) return;
-        if (pcQueue.isEmpty() || !agCard.isEmpty() || typing || bubble.isOpen() || bubble.noteShown()) return;
+        if (pcQueue.isEmpty() || typing || bubble.isOpen() || bubble.noteShown()) return;
         final Parcels.Arrival a = pcQueue.remove(0);
         pcCard = a;
         bubble.showFile(petRect(), workArea(), a.when, a.title, a.openable ? Tx.t("P_OPEN") : "",
@@ -2640,7 +2534,7 @@ public class TailmonService extends Service {
                 main.post(() -> { ntBusy = false; if (read) ntDue = SystemClock.elapsedRealtime() + NT_POLL_MS; });
             });
         }
-        if (!ntLoaded || !agCard.isEmpty() || pcCard != null || typing || bubble.isOpen() || bubble.noteShown()) return;
+        if (!ntLoaded || pcCard != null || typing || bubble.isOpen() || bubble.noteShown()) return;
         long srvNow = System.currentTimeMillis() + ntOffset;
         for (Notes.Item it : ntItems) {
             if (it.k != 0 || it.due <= 0 || it.due > srvNow || srvNow - it.due > NT_LATE_MS || it.done != 0 || it.seen != 0 || ntWas(it.id)) continue;
@@ -2655,8 +2549,7 @@ public class TailmonService extends Service {
     }
 
     /* 달력's reminders, her card (CalRemind: the notification is AlarmManager's and works without her; the card is for when she is up, in the
-       same place as a to-do that is due: `PetBubble.showFile`, 열기 opens the 달력 tab on that day). One reminder per event: an event
-       that 일정 알림 showed already (same start minute and title) gets no card. */
+       same place as a to-do that is due: `PetBubble.showFile`, 열기 opens the 달력 tab on that day). */
     private String calCard = "";
     private final java.util.Set<String> calCarded = new java.util.HashSet<>();
 
@@ -2666,7 +2559,7 @@ public class TailmonService extends Service {
             return;
         }
         boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
-        if (!holder || !agCard.isEmpty() || !ntCard.isEmpty() || pcCard != null || bubble.isOpen() || bubble.noteShown() || !CalRemind.moduleOn(this)) return;
+        if (!holder || !ntCard.isEmpty() || pcCard != null || bubble.isOpen() || bubble.noteShown() || !CalRemind.moduleOn(this)) return;
         final CalRemind.Fire f = CalRemind.dueCard(this, System.currentTimeMillis(), calCarded);
         if (f == null) return;
         if (calCarded.size() > 64) calCarded.clear();   // a fire past its start is never due again
@@ -2702,7 +2595,7 @@ public class TailmonService extends Service {
             }
         }
         boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
-        if (!holder || !agCard.isEmpty() || !ntCard.isEmpty() || !calCard.isEmpty() || pcCard != null || bubble.isOpen() || bubble.noteShown()) return;
+        if (!holder || !ntCard.isEmpty() || !calCard.isEmpty() || pcCard != null || bubble.isOpen() || bubble.noteShown()) return;
         for (Alarms.Fire f : shown) {
             String key = f.item.id + "@" + f.at;
             if (!alarmCarded.add(key)) continue;

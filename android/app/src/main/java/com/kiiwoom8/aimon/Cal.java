@@ -15,7 +15,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /* 달력 (docs/SERVER.md "달력"; the 달력 tab of 메모): the account's events. The server holds every rule (repeats are expanded into
-   one row per occurrence, Google sync, the one-line parser), so this class only reads rows, makes the calls and keeps the last
+   one row per occurrence, the one-line parser), so this class only reads rows, makes the calls and keeps the last
    answer for the open tab. `CalView` draws; `NoteSheet` holds the tab; TailmonService calls moved() when the long poll says the
    `cal` document changed. A call that fails (offline) throws: the tab shows the refusal and keeps the typed text (no outbox in
    this first version). Nothing here runs on the main thread except the arithmetic and the watcher. */
@@ -26,7 +26,7 @@ final class Cal {
     static final class Item {
         String id = "", title = "", day = "", t = "", endDay = "", rep = "", until = "", note = "", base = "";
         int mins, color, rem = -1;
-        boolean ro, first = true, google;
+        boolean ro, first = true;
         // never stored: an event added on this phone that the server has not confirmed yet
         String req = "";
         boolean pending, confirmed;
@@ -35,7 +35,7 @@ final class Cal {
         Item copy() {
             Item c = new Item();
             c.id = id; c.title = title; c.day = day; c.t = t; c.endDay = endDay; c.rep = rep; c.until = until; c.note = note; c.base = base;
-            c.mins = mins; c.color = color; c.rem = rem; c.ro = ro; c.first = first; c.google = google;
+            c.mins = mins; c.color = color; c.rem = rem; c.ro = ro; c.first = first;
             c.req = req; c.pending = pending; c.confirmed = confirmed; c.after = after;
             return c;
         }
@@ -43,20 +43,12 @@ final class Cal {
         boolean allDay() { return t.isEmpty(); }
     }
 
-    /** the Google sync state of `g`: state off | wait | ok | lapsed | error */
-    static final class G {
-        String mode = "aimon", state = "off";
-        long last;
-        int bad, pending;
-    }
-
     /** a calList answer */
     static final class Data {
         List<Item> items = new ArrayList<>();
-        String from = "", to = "", tz = "", sync = "aimon";
+        String from = "", to = "", tz = "";
         long now, seq;
         int max, n;
-        G g = new G();
     }
 
     static Data parse(JSONObject v) {
@@ -68,15 +60,6 @@ final class Cal {
         d.to = v.optString("to");
         d.max = v.optInt("max");
         d.n = v.optInt("n");
-        d.sync = "google".equals(v.optString("sync")) ? "google" : "aimon";
-        JSONObject g = v.optJSONObject("g");
-        if (g != null) {
-            d.g.mode = g.optString("mode", d.sync);
-            d.g.state = g.optString("state", "off");
-            d.g.last = g.optLong("last");
-            d.g.bad = g.optInt("bad");
-            d.g.pending = g.optInt("pending");
-        }
         JSONObject notes = v.optJSONObject("notes");   // each event's note once, by id (a row with nn:1 is left out)
         JSONArray a = v.optJSONArray("items");
         for (int i = 0; a != null && i < a.length(); i++) {
@@ -98,7 +81,6 @@ final class Cal {
             it.base = o.optString("base", it.day);
             if (it.base.isEmpty()) it.base = it.day;
             it.first = !o.has("first") || o.optBoolean("first", true);
-            it.google = o.optInt("gid") != 0;
             d.items.add(it);
         }
         return d;
@@ -212,11 +194,6 @@ final class Cal {
         return call(c, "calParse", new JSONArray().put(text).put(tz).put(base));
     }
 
-    /** mode aimon | google */
-    static JSONObject sync(Context c, String req, String mode, String tz) throws Exception {
-        return call(c, "calSync", new JSONArray().put(req).put(mode).put(tz));
-    }
-
     static String newRequest() {
         return Notes.newRequest();
     }
@@ -224,79 +201,5 @@ final class Cal {
     /** a refused call in the user's words (the server's own text in the language this phone asked for) */
     static String problem(Exception e) {
         return Notes.problem(e);
-    }
-
-    /* ------------------------------------------------------------ Google's consent (the agenda service, as 일정 알림 does it) */
-
-    private static final String GOOGLE_AUTH = "https://accounts.google.com/";
-    static volatile boolean connecting;       // a watch of the consent is running
-    private static volatile int watchGen;   // the watch that is current; 취소 or a new watch makes an older one end at its next look
-    private static volatile long browsedAt, returnedAt;
-
-    /** the account's relay channel (64 hex), "" until the service has read it */
-    static String channel(Context c) {
-        return Account.cache(c).getString("relay", "");
-    }
-
-    /** /agenda/state: {ok, configured, connected, write} */
-    static JSONObject agendaState(Context c) throws Exception {
-        return Relay.agenda(c, "state", new JSONObject().put("ch", channel(c)), 15000);
-    }
-
-    /** the Google consent page for the calendar write grant (`write: true`), to open in the browser; "" when the service gave none */
-    static String connectUrl(Context c) throws Exception {
-        JSONObject body = new JSONObject().put("ch", channel(c)).put("write", true);
-        String hint = Account.email(c);
-        if (!hint.isEmpty()) body.put("hint", hint);
-        JSONObject v = Relay.agenda(c, "connect", body, 15000);
-        String url = v.optBoolean("ok") ? v.optString("url") : "";
-        return url.startsWith(GOOGLE_AUTH) ? url : "";
-    }
-
-    /** the consent page was opened in the browser; the tab's activity stays while it is in front */
-    static void browsed() {
-        browsedAt = android.os.SystemClock.elapsedRealtime();
-    }
-
-    /** the activity came back from the browser */
-    static void returned() {
-        returnedAt = android.os.SystemClock.elapsedRealtime();
-    }
-
-    /** 취소 while the consent is awaited: the watch is over at once for the screen (the thread ends at its next look) */
-    static void cancelConnect() {
-        watchGen++;
-        connecting = false;
-    }
-
-    /** After the consent page opened: asks the agenda service every 3 s (5 minutes at most) whether the account is connected with the
-     *  write grant, then switches the sync to Google (`calSync google`) and tells the open tab. A 다시 연결 (again = true) also waits
-     *  for the user to be back in the app, because a stale token still counts as connected before the new consent is given. */
-    static void watchConnect(Context c, boolean again) {
-        if (connecting) return;
-        connecting = true;
-        final int mine = ++watchGen;
-        final Context app = c.getApplicationContext();
-        final long start = android.os.SystemClock.elapsedRealtime();
-        new Thread(() -> {
-            try {
-                while (android.os.SystemClock.elapsedRealtime() - start < 5 * 60000L) {
-                    try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
-                    if (mine != watchGen || !Account.signedIn(app)) return;
-                    try {
-                        JSONObject s = agendaState(app);
-                        boolean ready = s.optBoolean("connected") && s.optBoolean("write");
-                        if (ready && (!again || returnedAt > browsedAt)) {
-                            sync(app, newRequest(), "google", tzId());
-                            moved();
-                            return;
-                        }
-                    } catch (Exception ignored) { /* offline for a moment: the next try */ }
-                }
-            } finally {
-                if (mine == watchGen) connecting = false;
-                moved();   // a cancel or a timeout: the open tab shows the state it is in now
-            }
-        }, "aimon-cal-connect").start();
     }
 }

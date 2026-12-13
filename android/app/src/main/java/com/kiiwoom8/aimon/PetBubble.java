@@ -75,9 +75,9 @@ import java.util.Locale;
    `pet` document; no animation while Android's animation scale is off. Dropping a link on her and the card menus are
    PC-only (a phone has no pointer; the notification and the widget's menus are Android's). Rule (owner, 2026-11-30):
    every PC pet option has its phone counterpart, same label and look, in the same change.
-   Two more things in the bubble's style (Kim 2026-12-04, the 일정 알림 and 날씨 기분 modules; secretary.c draw_note,
+   Two more things in the bubble's style (Kim 2026-12-04, the 날씨 기분 module and the 배고픔 line; secretary.c draw_note,
    draw_bubble): the weather line at the right of the 바로가기 header (the module's 말풍선에 날씨 표시; the search field
-   takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
+   takes that room on a long list), and a small card beside her (a line in the accent colour, the
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
     static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, NOTE = 10, ALARM = 12;   // ROAM: the widget's menu; here it is a chip
@@ -121,7 +121,7 @@ final class PetBubble {
     private static final int ITEM_X = 20, ROW_H = 44, ROW_GAP = 2, BTN_H = 44, BTN_GAP = 4, EMPTY_H = 60;
     /** How long a card stays (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set time
      *  limit so after that close automatically"): a card without a button NOTE_MS, a card with an action button (a
-     *  received file with 열기, the 일정 알림 schedule card) NOTE_ACTION_MS. A touch of the card starts the time again; when it
+     *  received file with 열기) NOTE_ACTION_MS. A touch of the card starts the time again; when it
      *  runs out the card closes as a tap on it does (hideNote), so the owners in TailmonService see it gone. The PC's
      *  SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS (common.h) are the same two numbers. */
     static final long NOTE_MS = 8000, NOTE_ACTION_MS = 20000;
@@ -207,7 +207,7 @@ final class PetBubble {
     private boolean still;               // Android's animation scale is off: nothing animates
     private Card card;
     private WindowManager.LayoutParams lp;
-    private Card note;                    // the 일정 알림 card (its own window; the bubble's is `card`)
+    private Card note;                    // the small card beside her (its own window; the bubble's is `card`)
     private WindowManager.LayoutParams noteLp;
     private TextView noteWhen, noteTitle, noteBtn;
     private int noteKind;   // 0 the schedule card, 3 a received file (Parcels)
@@ -479,7 +479,7 @@ final class PetBubble {
         } catch (RuntimeException ignored) {}   // no sound is better than a crash
     }
 
-    /* ------------------------------------------------------------ the 일정 알림 card (secretary.c draw_note) */
+    /* ------------------------------------------------------------ the card beside her (secretary.c draw_note) */
 
     boolean noteShown() { return noteAttached; }
 
@@ -516,7 +516,7 @@ final class PetBubble {
      *  does its time. */
     void showNote(Rect pet, Rect work, String when, String title, long lifeMs) {
         if (open) return;   // the bubble is on screen
-        if (noteAttached && noteKind != 0) hideNote();   // the schedule card replaces a file card
+        if (noteAttached && noteKind != 0) hideNote();   // this card replaces a file card
         if (noteAttached && noteWhen.getText().toString().equals(when) && noteTitle.getText().toString().equals(title)) return;
         if (noteAttached) {   // the minutes count down in place
             boolean other = !noteTitle.getText().toString().equals(title);   // another card: its own time
@@ -576,7 +576,7 @@ final class PetBubble {
                 PixelFormat.TRANSLUCENT);
         noteLp.gravity = Gravity.TOP | Gravity.START;
         noteLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        noteLp.setTitle(Tx.t("NOTE_SCHED"));
+        noteLp.setTitle(Tx.t("NOTE_CARD"));
         noteLp.x = x;
         noteLp.y = y;
         note.setAlpha(still ? 1f : 0f);
