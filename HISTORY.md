@@ -5871,6 +5871,41 @@ Kim: "merge 'transfer the copied clipboard' into note from aimon". The module is
 
 Kim: "merge send clipboard into send file". Only where it is pressed moved again, as on 2026-12-12; the `clip` module (`clip_hotkey`, `clip_link`, the relay for short text, the parcel for long text and pictures, the received card, the phone's Share -> 클립보드로 보내기) is unchanged. While the module is on and the account signed in, the bubble's 파일 보내기 opens a card first: empty bag [파일 고르기] [클립보드 보내기], files in the bag [파일 더 담기] [클립보드 보내기] [가방 비우기]; with the module off it is what it was (the file dialog / picker at once, or the two-item bag card). PC: `bag_menu` (`T_PC_PICK`, the clip item `T_MOD_CLIP` calls `handoff_clip_send`); the composer's two-sheets button (`L.clipb`, `H_CLIPB`) is gone. Phone: `ParcelActivity.bagMenu` (`P_PICK`, the clip item `NT_CLIP` starts `ClipActivity`, which takes the focus in its own task, then the card's activity finishes); `NoteSheet`'s clip tool and `NoteActivity.canClip` / `sendClip` are gone. A recreated `ParcelActivity` whose picker was up (`picking`, saved in the instance state) waits for the picker's answer instead of showing the card over it (before, a recreate with files in the bag did). Web page: the module's texts say 파일 보내기. Checked: `-Werror` build (GCC 6.3 here), `handoff-test` 45, `notes-data-test` 74, i18n 5640, `android_javac.sh`, `overflow_web_test.py` 156. Not run: the menus by hand with a phone.
 
+### 2026-12-13: C stays C: the Rust conversion weighed and declined; memory checks in CI instead (`memcheck.yml`, `tools/ci_memcheck.sh`)
+
+Kim: "... convert aimon from c to rust. if anticipated not to have advantage for that, give me the fair reason". Weighed
+read-only (윤정; 오아 checked every citation; 협업 board c26fb011d1 #9-#12). No conversion, full or module by module, for now.
+
+- **What Rust would have prevented:** 2 of section 5's 171 rules are memory or lifetime bugs ("Shut down users before
+  providers", `4dda943`; the uninitialised `g_file_cs` of a preview). All of HISTORY and 897 commits name 9 of the class
+  (also `a69d3db` zlinks NULL list and leak, `a8bbe25` `tone_parse` double free, the 2026-12-05 audit's config.c and
+  hint.c bounds, `fb2a7bb` `LONG_MIN`, the phone's JNI paint buffers, `vim_idle` calling itself); none is recorded as a
+  crash of a released build. Every stability report had another cause (phase 27's job object, WinINet's 2 connections,
+  `CreateProcess` on the UI thread, the sunk topmost window), and a Rust Aimon would have had each.
+- **Cost:** 85,221 lines of C and 13,094 of test programs; `tailmon_core.c` is also built into the phone app and CI's
+  native sims; the root C files changed by +27,154 / -2,567 lines in the week before; section 6's 102 rows and
+  section 5's rules are mostly checked by hand on live apps.
+- **Toolchain:** the release is 32-bit MinGW. Rust's `i686-pc-windows-gnu` is Tier 2 since 1.88, without host tools
+  since 1.100, without a maintainer, and wants Binutils 2.44 / GCC 14.2 / mingw-w64 12 at least; the PCs build with
+  MinGW.org GCC 6.3 and Binutils 2.28. Not measured: a real link of a Rust library with GCC 6.3 (no Rust on the PC).
+  Exe size, the time Windows takes to check a new exe and `stuck.c`'s symbol table are not arguments either way.
+- **The answer changes when** the opt-in crash line (`aimon_report.c`) shows access violations in our own code on
+  released builds, when the release goes 64-bit for another reason (`x86_64-pc-windows-gnu` is Tier 1), or for a new
+  self-contained part with untrusted input and no Win32 UI (write that one in Rust from the start).
+- **Instead:** two advisory jobs in their own workflow, `memcheck.yml` (continue-on-error; a separate workflow, so a
+  release never waits on it), both through `tools/ci_memcheck.sh`, findings as annotations. `sanitize` runs on a push
+  to `master` that changes `*.c`, `*.h`, `tools/*.c`, the script, the workflow or `packs.list`, and by hand: it builds
+  and runs the native-gcc tests (core, away and species sims, notes, popup, picture scan, handoff) with
+  `-fsanitize=address,undefined`. `analyze` runs weekly (Monday 03:23 in Korea) and by hand, never per push (up to
+  40 minutes): it compiles every root `*.c` once with mingw-w64's `-fanalyzer` (32 bit), listing by kind and naming
+  free / bounds / NULL / uninitialised findings first. A real finding gets its own fix; analyzer noise is listed, not
+  fixed. Not in `build.yml`: that one skips `master`, where every change here goes, so the jobs would never have run
+  (오아's review).
+- Checked: the script's syntax and its reporting against stand-in `gcc` / `make` (a finding, a build failure, a clean
+  run). Not run: the jobs themselves (no Linux gcc, sanitizers or `-fanalyzer` on the PC; GCC 6.3 has neither) and no
+  YAML parse of the workflow (no parser on the PC); the push that adds them starts the first `sanitize` run, which is
+  the check.
+
 ### 2026-12-13: 지금 끄기 on the upcoming-alarm notice, 되돌리기, the next ring named (`aimon_alarm.c`, `aimon_clock.c`, `Alarms.java`, `TailmonService.java`, `ClockAlarms.java`)
 
 Kim: "implement turn off now when aimon alarm is comming (30m left). when i choose to turn it off with the notification, skip
@@ -6403,7 +6438,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 340 | 61e483e | 12-13 | Aimon | The PC's `pet` and `modules` puts carry the base `seq` too: a switch or module changed on the web page or the phone while a PC sync ran (a swap or an update starts one) is merged again on `stored: false`, never overwritten (`zsync.c` `base_seq_of`, `put_stale`, `put_tail`; what the merge already got stays, the rest goes in the next run). |
 | 341 | 87ad270 | 12-13 | Aimon | She starts as soon as the device is up (Kim: "start aimon on booting up on both PC and mobile. If possible as immediately of turning device up"). PC: 시작 시 자동 실행 is a per-user Task Scheduler task "Aimon" with only a sign-in trigger (`aimon_alarm_sched.c` `startup_task_apply` / `startup_task_target`): Explorer started the Run value 22-32 s after sign-in (4 boots measured, Shell-Core 9707 vs Winlogon 7001); the Run value is only the fallback when the task is refused and never beside it; registration, repair and the toggle run on a worker (`tray.c` `startup_run_job`); notices `NOTICE_STARTUP_ON/OFF/RUN/FAIL`. Phone: `LOCKED_BOOT_COMPLETED` (`AlarmReceiver`) -> `BootWait.onLockedBoot` reads a device-protected copy of pet on / 폰을 켜면 자동 실행 / signed in (`BootWait.mirror`, written at every change and service start) and starts `TailmonService` at the first unlock through `BootWait` (directBootAware specialUse service waiting for `ACTION_USER_UNLOCKED`, gives up after 30 min); `BOOT_COMPLETED` stays the fallback. Not run on a phone; the PC task checked by registering it here. |
 | 342 | 317ac53 | 12-13 | Aimon | 클립보드 보내기 moves into 파일 보내기 (Kim: "merge send clipboard into send file"): with the `clip` module on, the bubble's 파일 보내기 card offers it beside 파일 고르기 / 파일 더 담기 and 가방 비우기 (PC `bag_menu`, phone `ParcelActivity.bagMenu`); the 메모 composer's button and the phone's 메모 tool are gone; the module itself is unchanged |
-| 343 | This commit | 12-13 | Aimon | The upcoming-alarm notice's button is 지금 끄기 (Kim: "implement turn off now when aimon alarm is comming (30m left) ... skip the day while keeping the schedule"; PC 3706b6b, phone 9d8b27b): the repeat stays, the card that follows names the next ring (or says a one-time alarm is off) and offers 되돌리기 while the ring is more than 30 s ahead; the phone's pet card has the button too; both 알람 lists show 다음 한 번 꺼짐 with 되돌리기; a notice turned off on another device closes on the PC too. Makefile: `BUBBLE_PREVIEW_OBJS` moved above the test rules that use it (they linked stale objects under `make -j`). No server change. |
+| 343 | b707772 | 12-13 | Aimon | The upcoming-alarm notice's button is 지금 끄기 (Kim: "implement turn off now when aimon alarm is comming (30m left) ... skip the day while keeping the schedule"; PC 3706b6b, phone 9d8b27b): the repeat stays, the card that follows names the next ring (or says a one-time alarm is off) and offers 되돌리기 while the ring is more than 30 s ahead; the phone's pet card has the button too; both 알람 lists show 다음 한 번 꺼짐 with 되돌리기; a notice turned off on another device closes on the PC too. Makefile: `BUBBLE_PREVIEW_OBJS` moved above the test rules that use it (they linked stale objects under `make -j`). No server change. |
+| 344 | This commit | 12-13 | Aimon | C stays C: the Rust conversion was weighed and declined (2 of section 5's 171 rules and 9 bugs in all of HISTORY are the memory class, none on a released build; the shipped 32-bit MinGW target is Rust Tier 2 without host tools); instead a workflow of its own, `memcheck.yml`, runs two advisory jobs through `tools/ci_memcheck.sh`: the native-gcc tests under ASan and UBSan on a push to `master` that changes C code, and `-fanalyzer` over every root `*.c` weekly; both also by hand | Kim: "... convert aimon from c to rust. if anticipated not to have advantage for that, give me the fair reason" |
 | 338 | dad7a6c | 12-13 | Aimon | Offline means no Aimon on that device (Kim: "When there is no network connection, aimon appears on phone though sync between device ... could be broken"). Phone: `TailmonService.netUp` (default-network callback, an answer to a request sent after the last network event, under one lock); PC: `g_net_down` generation (a transport failure while `InternetGetConnectedState` says no link, two transport failures of one generation in a row since a virtual adapter keeps that call TRUE, a 2 s link watch). 3 s after the loss a holder walks off; the summon orb stays dimmed with 네트워크 연결 필요 and a tap says why and sends nothing; back online the owner renews and teleports in. Arrival only on the device's own grant (owner, `clear`, not parked, `ownAt` > 0, valid lease): `showAhead` / `show_ahead`, the parked fresh resume and every relay-word show are gone; a relay `gone` is never `clear` (연우: it desynced `handTo_`'s `from`). | Offline: no Aimon, orb stays |
 | 337 | This commit | 12-13 | Aimon | Windows capture retries a busy clipboard without blocking and publishes either image format; a newer capture wins. PNG creation requires a free filename, even when every numbered slot is taken. Android keeps the editor open until the selected image is copied. | Default capture copies the image |
 | 336 | This commit | 12-13 | Aimon | The phone's tap-through yield is gone (the owner: "disable transparent aimon while using phone, as it delays using aimon and rather reduce usability of it on mobile"): a tap outside her window no longer makes her window NOT_TOUCHABLE at alpha 0.8 with her body faded to 45% for 1.5 s, so a tap on her is never lost to the fade; `TailmonService.yielding` / `endYield` / `fadeYield` and `RoamPolicy.YIELD_*` / `yielding` / `yieldViewAlpha` are removed, `RoamPolicy.window(gone)` is {0, 1} or {1, 0} (hidden for the keyboard). The 30 s roam hold after an outside tap stays. Tests: `RoamPolicyTest`, `PetYieldTest`. No setting, PC unchanged |
@@ -8374,7 +8410,9 @@ when the manifest changes.
   gcc.
 - CI: `build.yml` (every branch except `master`, and PRs: 32 and 64 bit,
   `-Werror`, app and tools, `shutdown-test` built but not run); `release.yml` (`master` and `v*`: 32-bit build,
-  zip, rolling `latest` release).
+  zip, rolling `latest` release); `memcheck.yml` (advisory, never fails a run, findings as annotations,
+  `tools/ci_memcheck.sh`: the native tests under ASan / UBSan on a push to `master` that changes C code, `-fanalyzer`
+  over the root `*.c` weekly, both also by hand).
 - The only automated test is `tools/shutdown_test.c` (scheduled shutdown;
   `wine64` runs it on Linux). Other behaviour is verified on Windows; the logs
   (`log = 1`, `log = 2` for a scan) and the tools are the debugging aids,

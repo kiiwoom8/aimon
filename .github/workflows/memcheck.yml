@@ -1,0 +1,57 @@
+name: Memory checks
+
+# Memory checks for the C code (2026-12-13, instead of a Rust rewrite: HISTORY "C stays C"). Advisory: both jobs are
+# continue-on-error, and this is its own workflow so that a release (release.yml) never waits on it or fails with it.
+# Findings are the run's annotations (tools/ci_memcheck.sh), which can be read without a GitHub sign-in.
+#   sanitize   a push to master that changes C code, or a manual run: the native-gcc tests under ASan and UBSan
+#   analyze    weekly (Monday 03:23 in Korea) or a manual run, never per push (up to 40 minutes): gcc -fanalyzer
+on:
+  push:
+    branches: [master]
+    paths:
+      - '*.c'
+      - '*.h'
+      - 'tools/*.c'
+      - 'tools/ci_memcheck.sh'
+      - 'assets/species/packs.list'
+      - '.github/workflows/memcheck.yml'
+  schedule:
+    - cron: '23 18 * * 0'
+  workflow_dispatch:
+
+jobs:
+  sanitize:
+    name: Memory checks (ASan, UBSan)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install zlib
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+          sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=30 zlib1g-dev
+
+      - name: Tests under the sanitizers
+        run: bash tools/ci_memcheck.sh sanitize
+
+  analyze:
+    name: Memory checks (gcc -fanalyzer)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install MinGW
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+          sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=30 gcc-mingw-w64-i686
+
+      - name: Analyzer
+        run: bash tools/ci_memcheck.sh analyze i686-w64-mingw32-gcc
