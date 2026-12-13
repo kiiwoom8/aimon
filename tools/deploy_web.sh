@@ -7,7 +7,7 @@
 # https://.../relay/ping and .../agenda/ping. The API (web/api/*.mjs, server/*.js but never secret.js, web/aimon-api.service, the secrets
 # of ~/.config/aimon/api-secret.js that deploy_server.sh writes; docs/SERVER.md "The API on the VM") is installed the same way and checked at
 # .../api/ping; its mode file /etc/aimon/api-mode is made `proxy` when missing and never changed here (tools/api_cutover.py does that). The same run installs the VM's operations (web/aimon-ops.py and its backup
-# and health timers, the backup secret from ~/.config/aimon/backup-secret, the Google OAuth client of the agenda service from ~/.config/aimon/google-oauth.json when it exists; docs/SERVER.md "Operations"). The first time
+# and health timers, the backup secret from ~/.config/aimon/backup-secret; docs/SERVER.md "Operations"). The first time
 # on a VM without the relay, run web/vm_setup.sh.
 #   AIMON_VM      ssh target (default ubuntu@132.145.120.208)
 #   AIMON_VM_KEY  ssh key (default: the first of ~/.ssh/me_usage_oci, ~/.ssh/me_usage_oci_book)
@@ -41,17 +41,6 @@ OPS_FILES="aimon-ops.py aimon-backup.service aimon-backup.timer aimon-health.ser
 for f in relay.py aimon-relay.service agenda.py aimon-agenda.service social.py aimon-social.service parcel.py aimon-parcel.service Caddyfile $OPS_FILES; do tr -d '\r' < "$ROOT/web/$f" > "$RT/$f"; done
 SECRET="$HOME/.config/aimon/backup-secret"
 if [ -s "$SECRET" ]; then tr -d ' \r\n' < "$SECRET" > "$RT/backup-secret"; else echo "WARNING: $SECRET is missing: backups on the VM will fail until deploy_server.sh makes it" >&2; fi
-# the Google OAuth client of the agenda service (docs/SERVER.md "Modules"), checked here and copied like the backup secret
-OAUTH="$HOME/.config/aimon/google-oauth.json"
-if [ -s "$OAUTH" ]; then
-  "$PY" -X utf8 - "$OAUTH" "$RT/google-oauth.json" <<'EOF2' || { echo "$OAUTH is not valid ({client_id, client_secret, redirect_uri}): not installed" >&2; rm -f "$RT/google-oauth.json"; }
-import json, sys
-c = json.load(open(sys.argv[1], encoding="utf-8-sig"))
-assert all(isinstance(c.get(k), str) and c[k] for k in ("client_id", "client_secret", "redirect_uri"))
-json.dump({k: c[k] for k in ("client_id", "client_secret", "redirect_uri")}, open(sys.argv[2], "w", encoding="utf-8", newline="
-"))
-EOF2
-fi
 # the API: its program (web/api), the server files it runs (not secret.js: the secrets are api-secret.js) and its unit
 mkdir -p "$RA/api" "$RA/server"
 for f in "$ROOT"/web/api/*.mjs; do tr -d '\r' < "$f" > "$RA/api/$(basename "$f")"; done
@@ -109,7 +98,6 @@ scp -q -i "$KEY" -o BatchMode=yes "$RT"/* "$VM:/tmp/"
   sudo install -d -o ubuntu -g ubuntu -m 755 /var/lib/aimon-public
   sudo install -d -m 755 /etc/aimon
   cmp -s aimon-ops.py /opt/aimon/aimon-ops.py || sudo install -o ubuntu -g ubuntu -m 755 aimon-ops.py /opt/aimon/aimon-ops.py
-  if [ -s google-oauth.json ]; then cmp -s google-oauth.json /etc/aimon/google-oauth.json || sudo install -o ubuntu -g ubuntu -m 600 google-oauth.json /etc/aimon/google-oauth.json; fi
   if [ -s backup-secret ]; then cmp -s backup-secret /etc/aimon/backup-secret || sudo install -o ubuntu -g ubuntu -m 600 backup-secret /etc/aimon/backup-secret; fi
   reload=0
   for u in aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer; do
@@ -117,7 +105,7 @@ scp -q -i "$KEY" -o BatchMode=yes "$RT"/* "$VM:/tmp/"
   done
   [ $reload = 1 ] && sudo systemctl daemon-reload
   sudo systemctl enable --now aimon-backup.timer aimon-health.timer >/dev/null 2>&1
-  rm -f relay.py aimon-relay.service agenda.py aimon-agenda.service social.py aimon-social.service parcel.py aimon-parcel.service Caddyfile aimon-ops.py aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer backup-secret google-oauth.json
+  rm -f relay.py aimon-relay.service agenda.py aimon-agenda.service social.py aimon-social.service parcel.py aimon-parcel.service Caddyfile aimon-ops.py aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer backup-secret
   for i in 1 2 3 4 5 6; do curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null && break || sleep 1; done
   curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null
   for i in 1 2 3 4 5 6; do curl -fsS http://127.0.0.1:8788/agenda/ping >/dev/null && break || sleep 1; done

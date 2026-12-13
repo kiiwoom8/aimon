@@ -1,9 +1,8 @@
-# The Aimon agenda service (web/agenda.py, docs/SERVER.md "Modules": 일정 알림 and 날씨 기분): installed as
+# The Aimon agenda service (web/agenda.py, docs/SERVER.md "Modules": 날씨 기분): installed as
 # /etc/systemd/system/aimon-agenda.service by web/vm_setup.sh and tools/deploy_web.sh. Python 3 standard library only,
-# listens on 127.0.0.1:8788; Caddy forwards /agenda/* to it. Keeps the users' Google refresh tokens in
-# /var/lib/aimon-agenda/tokens.json (mode 600) and reads the Google client from /etc/aimon/google-oauth.json.
+# listens on 127.0.0.1:8788; Caddy forwards /agenda/* to it. It keeps nothing on disk.
 [Unit]
-Description=Aimon agenda (Google Calendar events and weather for the pet)
+Description=Aimon agenda (weather for the pet)
 After=network.target
 
 [Service]
@@ -12,8 +11,6 @@ ExecStart=/usr/bin/python3 /opt/aimon/agenda.py
 Restart=always
 RestartSec=2
 MemoryMax=64M
-StateDirectory=aimon-agenda
-StateDirectoryMode=0700
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

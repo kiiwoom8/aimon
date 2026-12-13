@@ -488,27 +488,28 @@ Public launch (docs/LAUNCH.md 6). Two parts, neither holds account data.
 - The VM's own health check (`aimon-health.timer`, section "Operations") runs beside this: it logs on the VM and feeds
   the admin view and `/status.json`; the monitor is what mails, from outside the VM, so it still mails when the VM is down.
 
-### Modules: 일정 알림 and 날씨 기분 (since 2026-12-04)
+### Modules: 날씨 기분 (since 2026-12-04; 일정 알림 removed 2026-12-14)
 
-Kim 2026-12-04: two modules, off by default, switched on from the web page's 모듈 tab (`modules.calendar`, `modules.weather`).
+Kim 2026-12-04: 날씨 기분 is a module, off by default, switched on from the web page's 모듈 tab (`modules.weather`).
 Apps Script deliberately has no `UrlFetchApp` (a new OAuth scope would lock every user out until the owner authorises it),
-so a small program on the web page's VM does the two outside calls, beside the relay.
+so a small program on the web page's VM does the outside call, beside the relay.
+
+**Removed 2026-12-14: 일정 알림 (the `calendar` module keys) and every Google Calendar connection** (the 달력 tab's Google sync
+too). Reading a calendar is a *sensitive* Google scope; Google's brand and scope verification needs a domain of Aimon's own, and the
+sslip.io host is not on the Public Suffix List, so it cannot be verified. Owner: "if there's no way, just remove the function".
+Google *sign-in* (`web/login.html`, `A.GOOGLE_CLIENT_ID`; non-sensitive scopes) is unchanged. What an old build can still send is
+dropped quietly: a `modules` write (web `setModules` or a device's `put`) carrying a `calendar*` key keeps the other keys and stores
+nothing for it (`moduleGone_`), and a stored 달력 `sync: 'google'` reads as Aimon only. Its calls to the removed `/agenda/*` routes get a 404.
+On the VM, `/var/lib/aimon-agenda/tokens.json` (the Google refresh tokens people gave) and the OAuth client file in `/etc/aimon` are left where
+they are: nothing deletes them for you. Delete both by hand and remove the OAuth client's calendar scopes in the Google Cloud console.
 
 - **Program:** `web/agenda.py`, Python 3 standard library only, `127.0.0.1:8788`; Caddy sends `/agenda/*` to it
-  (`web/Caddyfile`); unit `web/aimon-agenda.service` (`StateDirectory=aimon-agenda`, `/var/lib/aimon-agenda/tokens.json`,
-  mode 600), program at `/opt/aimon/agenda.py`. Bearer = the account's relay channel (the 64-hex secret of "Relay": only a
-  signed-in device or web session has it); tokens are stored under its sha256, never the channel.
+  (`web/Caddyfile`); unit `web/aimon-agenda.service`, program at `/opt/aimon/agenda.py`. Bearer = the account's relay channel
+  (the 64-hex secret of "Relay": only a signed-in device or web session has it); it keeps nothing on disk.
 - **Endpoints** (JSON as text/plain, `{ok: true, ...}` or `{ok: false, error: "kind: text"}`; <= 40 calls a minute per channel):
-  - `POST /agenda/state {ch}` -> `{configured, connected}`.
-  - `POST /agenda/connect {ch}` -> `{url}`: Google's consent URL (authorization-code flow, `access_type=offline`,
-    `prompt=consent`, `include_granted_scopes=true`, scope `calendar.readonly` only: incremental consent, asked only now). The
-    web page opens it; Google sends the browser to `GET /agenda/callback`, which stores the refresh token and shows a short
-    "연결했어요" page. `POST /agenda/disconnect {ch}` revokes and forgets it.
-  - `POST /agenda/events {ch, ack?}` -> `{now, events: [{id, title, start, seen}]}`: the next 5 events (title, start in ms; all-day events
-    and declined ones skipped), cached 2 minutes. `ack` = an event key `"<id>@<start>"`: the device that showed the card says
-    so, and every device sees `seen: true` after (once per event across the PC and the phone).
   - `POST /agenda/weather {ch, city}` -> `{now, name, temp, kind, mood, text}`: Open-Meteo geocoding then current weather, cached an
     hour per city; `mood` is `rain` (rain, drizzle, snow showers, storm), `clear` (clear sky by day) or empty.
+  - `GET /agenda/ping` -> `{ok: true}` (the deploy's check). Any other path: 404 `not_found`.
 - **바로가기 추천** (`modules.shortcut_tips`, default 1, PC only; `aimon_notes.c`). Shortcuts are web addresses or Claude, so the PC counts only the foreground
   apps of a small table that have one (Slack, Discord, Spotify, Notion, Telegram, Teams, Outlook, Word, Excel, PowerPoint, VS Code, Figma, Zoom, WhatsApp, ChatGPT,
   Claude), once per Korea day, by exe file name, every 3 seconds the same app is in front, in `<settings>.apps` beside the settings file (never uploaded; nothing about any
@@ -516,46 +517,18 @@ so a small program on the web page's VM does the two outside calls, beside the r
   through the settings file, which `zsync.c` puts into `slots` as the bubble's "add this page" does) and 괜찮아요 (never again for that app).
 - **Account document `modules`** holds `note`, `shortcuts` and `alarm` (0/1, default 1: 메모, 바로가기, 알람) and `alarm_wake` (0/1,
   default 0, PC only) since 2026-12-11; `alarm_slide` (0/1, default 1: the ring is turned off by a slide) since 2026-12-12 (`MOD_KEYS` 26; a build with 25 keys still reads and writes the first 25). A switch only hides its module: `notes`, `slots` and `alarms` are never written for it.
-- **Account document `modules`** gains `calendar` 0/1, `calendar_lead` 5/10/15/30, `weather` 0/1, `weather_line` 0/1 (default 1) and
+- **Account document `modules`** gains `weather` 0/1, `weather_line` 0/1 (default 1) and
   `weather_city` (text, 1-40 characters). Only the web page sets `weather_city` (and the city is typed there only: no automatic
   location); `put modules` from a device keeps the server's value of `weather_city`, and an old client that sends a
   smaller document never erases a new key (`modulesKeep_`). The PC merges the numbers three-way like the others and mirrors the city
   one way (the account wins); the phone reads them from the long poll.
-- **Behaviour:** the device that shows her asks (the PC every 3 minutes, the phone the same; the weather every hour). Within
-  `calendar_lead` minutes of a start (and up to a minute after) she shows a card beside her in the bubble's style: "10분 뒤" in the accent
-  colour, the title, 닫기; the minutes count down in place. It never shows with the bubble open, goes on a tap, and a card is
-  never shown twice for one event. The weather reweights her existing routines and pauses (`tailmon_core.c`
+- **Behaviour:** the device that shows her asks the weather every hour. The weather reweights her existing routines and pauses (`tailmon_core.c`
   `tm_core_set_weather`, shared by PC and phone; no new clips): rain more grooming, resting and napping, fewer walks and dashes;
   a clear day more walks and dashes; night is handled as before. `tools/species_sim.c --weather rain|clear` shows the
   difference. The bubble header's weather line is `<city> · <맑음 12°>`.
 - **Privacy:** the city you type is sent to Open-Meteo (open-meteo.com) by the Aimon server to get its place and weather; your
-  position is never read. With 일정 알림 on, the Aimon server keeps your Google refresh token (read-only calendar) and reads your next
-  events' titles and start times to hand them to your own devices; titles are not stored, only cached for 2 minutes in memory.
-  연결 해제 on the 모듈 tab (or revoking Aimon in your Google account) ends it.
-  계정 삭제 on the web page calls `/agenda/disconnect` first (best effort, never blocks the deletion), which also revokes the token at
-  Google; as a backstop `agenda.py` drops and revokes any token not used for 30 days (`used` times in `tokens.json.used`; checked at
-  start and every hour).
-- **Setup (Kim's steps; the program reads the file again on every call, no restart):**
-  1. Open https://console.cloud.google.com/ with the Google account that owns Aimon, create (or pick) a project named Aimon (the
-     Google sign-in client of 2026-12-05 lives in project `aimon-516716`, app 아이몬, External, In production: reuse it).
-     As of 2026-12-13 this file was never made, so `/agenda/state` answers `configured: false` and 연결 fails.
-  2. *APIs & Services -> Library*: enable **Google Calendar API**.
-  3. *APIs & Services -> OAuth consent screen* (Google Auth Platform -> Branding / Audience): user type **External**, publishing status
-     **Testing**, app name Aimon, support and developer e-mail = Kim's; add the scopes `.../auth/calendar.readonly` and `.../auth/calendar.events` (Data access; 메모's 달력 sync connects with `write: true`, which asks for `calendar.events`); under
-     *Test users* add Kim's own Google address (and any tester, <= 100).
-  4. *APIs & Services -> Credentials -> Create credentials -> OAuth client ID*: type **Web application**, name Aimon agenda,
-     *Authorized redirect URIs* `https://aimon-132-145-120-208.sslip.io/agenda/callback` (exactly). Copy the client ID and secret.
-  5. Save them on the PC as `%USERPROFILE%\.config\aimon\google-oauth.json` (never commit it):
-     `{"client_id": "...apps.googleusercontent.com", "client_secret": "...", "redirect_uri": "https://aimon-132-145-120-208.sslip.io/agenda/callback"}`.
-  6. Run `tools/deploy_web.sh`: it checks the file and installs it as `/etc/aimon/google-oauth.json` (mode 600, owner `ubuntu`, the
-     way `backup-secret` goes). Then 모듈 -> 일정 알림 -> 연결 on the web page. Without the file the 연결 button says it is
-     not set up yet and the weather works anyway. `web/vm_setup.sh` installs the program and unit on a new VM;
-     `tools/deploy_web.sh` copies them on every web deploy and pings `/agenda/ping`.
-- **Google verification:** `calendar.readonly` is a *sensitive* scope. While the OAuth consent screen is in Testing only listed test
-  users (<= 100) can connect, and their grant expires after 7 days. **A public launch needs Google's OAuth verification for this
-  scope** (brand, privacy policy and a demo video; Kim's step), and a domain of Aimon's own rather than the sslip.io host is
-  likely required for it.
-- **Tests:** `tools/agenda_test.py` (the program against a fake Google and Open-Meteo: connect, callback, events, ack, weather, limits),
+  position is never read.
+- **Tests:** `tools/agenda_test.py` (the program against a fake Open-Meteo: weather, ping, the removed routes answering 404, limits),
   `tools/pet_settings_test.mjs` (module keys, validation, an old PC's put), `tools/species_sim.c --weather`.
 
 ### Handoff: clipboard, phone notifications, find my phone, phone battery, send screen (since 2026-12-04)
@@ -861,7 +834,7 @@ ticked. Code: `server/Notes.js`.
   open 메모장 notes in theirs, then the done to-dos, the latest first); `status` carries `notesSeq`.
 - **The card.** The device that shows her reads the notes (the PC once a minute and when `wait` hears the document change, the phone every 5
   minutes and from `wait`) and, when a note's time has come (the server's clock, not the device's; not more than 12 hours late), not done and not
-  `seen`, shows a card beside her in the 일정 알림 card's place (PC `aimon_notes.c` with `secretary.c`'s card kinds NOTE; phone `TailmonService`
+  `seen`, shows a card beside her (PC `aimon_notes.c` with `secretary.c`'s card kinds NOTE; phone `TailmonService`
   `notesCards` with `PetBubble.showFile`; to-dos only): the note's text, its time, 완료 (`done`) and 닫기. It tells the server `seen` at once, so the other device and the page
   do not show it again. The bubble's 메모 item opens the notes panel (PC: `aimon_notes.c`'s window; phone: the notes sheet `NoteActivity` / `NoteSheet`); both show the two lists as tabs (할 일 / 메모장), add, tick, edit, delete, move a note to the other list and reorder by drag, through a queue kept on the device (PC `<settings>.notes`, phone `NoteOutbox`): a change made offline shows at once and goes out, in order and with the same request id, when the server can be reached (given up after 30 days, or when the server refuses it: its message is shown).
 - **The web page** (모듈 → 메모, `server/notes.html`): a 메모 card with the 할 일 / 메모장 tabs to add (a to-do with an optional time), tick, edit, set a time, move a note to the other list or to the top, reorder by its handle (Alt+Up / Alt+Down on it) and delete; an open to-do whose time passed is marked.
@@ -944,73 +917,28 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
 
 ### 달력 (the calendar tab of 메모, since 2026-12-11)
 
-Server document `cal` `{items, reqs, tz, sync, gone, g}` (server only: `put` and `get` refuse it; read with `calList`, `wait` and `status` carry only `calSeq`,
-like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, with a fake Google), `tools/cal_cycle_test.mjs` (the host's cycle),
-`tools/agenda_test.py` (the Google calls).
+Server document `cal` `{items, reqs, tz}` (server only: `put` and `get` refuse it; read with `calList`, `wait` and `status` carry only `calSeq`,
+like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules), `tools/cal_web_test.py` (the tab in a browser).
+It is Aimon-only: **Google Calendar sync was removed 2026-12-14** (see "Modules" above for why); events once imported from Google stay as
+ordinary events, and a stored `sync`, `gone`, `g`, `gid`, `etag`, `ro`, `nc` is read past and left out at the next write.
 - **An event** `{id (e + 8 hex), title (1-200), day (YYYY-MM-DD), t ('' = all day, else HH:MM), mins (length), endDay, rep ('' | day | week | month | year), until,
-  ex (days left out of a repeat, at most 100), note (<= 2,000), color, rem (minutes before; -1 none), gid, etag, upd, rev}`. Days and times are wall-clock in the
+  ex (days left out of a repeat, at most 100), note (<= 2,000), color, rem (minutes before; -1 none), upd, rev}`. Days and times are wall-clock in the
   document's `tz` (the first writer's; Asia/Seoul when none), so a repeat keeps its hour through a change of summer time. A month or year repeat skips a month
   without that day (31st) the way Google does. Up to 5,000 events, the document under 3 MB; rate limit `cal` (60 a minute for an account).
-- **Calls** (device API and the web calls of the same names): `calList(from, to)` answers `{now, seq, tz, from, to, cut, max, n, items, notes, fires, g, sync}`: one row for each
+- **Calls** (device API and the web calls of the same names): `calList(from, to)` answers `{now, seq, tz, from, to, cut, max, n, items, notes, fires}`: one row for each
   occurrence in the range (at most 400 days; repeats are expanded by the server, so no client has a repeat rule in it), and `fires`, the reminders
   due in the next 3 days (`at` = start minus `rem`; a reminder of days is found as far ahead as it reaches, up to 4 weeks; at most 20; the phone sets an exact alarm for the next one, `CalRemind`). **The answer is bounded**: at most 4,000 occurrences are gathered (the range is halved until they fit) and the rows stop at 600,000 bytes,
   whole days only; `cut` is the first day not listed (`''`: all listed; a client asks again from `cut`). A note is not in its row: each event's note comes once in
   `notes` `{eventId: note}` (200,000 bytes at most), a repeat's note once, not for every occurrence; a row whose note did not fit has `nn: 1` (a client shows it
   empty and sends a note only when the user edits it). `calOne(id)`, `calAdd(req, ev)`, `calSet(req, id, patch)`, `calDel(req, id | ids, day?)` (`day` = only that occurrence of a repeat: the
   day is added to `ex`; the first day moves the start to the next one), `calParse(text, tz, base?)` (`base` = the day open in the tab, used when the line names no day; the one-line add: "내일 3시 치과", "금요일 18:30 회식", "매주 월 9시 회의", "12월 24일 저녁"
-  ... -> the event it makes; nothing is saved until `calAdd`), `calSync(req, mode, tz?)` (`aimon` | `google`). `req` is the same request id as in 메모: a repeat
+  ... -> the event it makes; nothing is saved until `calAdd`), `calSync(req, mode, tz?)` (only an old build calls it: the mode is ignored, a valid `tz` is applied). `req` is the same request id as in 메모: a repeat
   answers `repeat: true`. Merged per event, so a tick on the phone never undoes an edit on the PC.
 - **The tab's switch**: module key `note_cal` (default 1; `modules` document, PC `[modules] note_cal`) hides only the 달력 tab, never the data.
-- **Sync `aimon`** (default) keeps everything in Aimon; nothing needs connecting. **Sync `google`** (the user switches it on after 연결 in the web page's
-  설정 / the PC's 달력 tab, which opens `/agenda/connect` with `write: true`: Google's consent for `calendar.events`; the account's `agenda.py` token is
-  the same one 일정 알림 uses, widened) keeps the primary calendar in step:
-  - **The web page's switch** (`server/notes.html`, `clSyncHtml`; tools/cal_web_test.py). A sliding switch `[Aimon only] (o ) [Google Calendar]` with a status line and dot:
-    off (grey, "이 Aimon 계정에만 저장해요"), connecting (pulsing, "열린 창에서 허용해 주세요" and 취소), first sync (pulsing), ok (green, "방금 / n분 전에 동기화했어요", `· 대기 n개`),
-    lapsed (amber, "연결이 끊겼어요" and a G 다시 연결 button), error (amber, "곧 다시 해요"). Tapping the ok or error line syncs now (`calSync 'google'` again is "a clean pull";
-    taps within 10 s are ignored). Google -> Aimon moves at once with the toast "구글 일정은 그대로 두었어요" + 되돌리기 (`calSync 'google'`; rolled back if refused). Aimon -> Google moves
-    at once when the consent exists, else the consent window opens and the thumb moves only when Google really is on; the toast says "일정 n개를 구글 캘린더와 동기화해요" with
-    `n` of the `calSync` answer (`{seq, now, id, g, n}`: the events that are not `ro`). A 12 px G (screen-reader label "구글 캘린더에도 있어요") shows on an event row and on its sheet when the
-    event has `gid` and the sync is on. Google's own pictures (assets/icons/google/{g,calendar,keep}.png, as given; never redrawn or recoloured) are local data: URIs in `server/gicons.html`
-    (`GICON`, `gimg(name, label, size)`; `tools/build_web.py` includes it and puts the G into `web/login.html`, `__GICON_G__`): on the sign-in buttons (the web page's "Google 계정으로 로그인",
-    the sign-in page's 다시 로그인) as Google's plain light button, the signed-in account rows, 일정 알림's calendar row (calendar.png: that row is about Google Calendar itself), and
-    the Keep으로 보내기 / Keep에서 가져오기 buttons (keep.png).
-  - **Who decides.** `Cal.js` decides every rule (`calSyncPlan_(aid)` what to send, `calSyncApply_(aid, answer)` what the answer changes);
-    `web/agenda.py` only does Google's I/O (`POST /agenda/gcal`, below); `web/api/cal-cycle.mjs` on the API host joins them: every 5 minutes for every account
-    that syncs, and about 5 seconds after any change to its `cal` (one call for a burst of edits; one account never syncs twice at once; what the cycle itself
-    writes starts no new round). A document answers `g: {state: off | wait | ok | lapsed | error, last, bad, pending}`.
-  - **Ids and retries.** An event of ours becomes Google event `am<id>`, so a retry after a lost answer finds it and never doubles: an insert that meets the id (409) is answered with what Google holds
-    (`cur`), written nowhere, and reconciled like a pull (the newer edit wins; a cancelled one is restored by an update with `status: confirmed`).
-    Every write is a PATCH or DELETE with `If-Match` (the ETag we hold); never a PUT, so guests, links and reminders added on Google survive.
-    **A PATCH carries a title, note or reminder only when it differs from what Google last agreed on** (연우 2026-12-11: a colour change cut a 3,400-character note
-    to the 2,000 we hold and dropped an email reminder): every item keeps `gh` = hashes of its title and note and its `rem` as of the last pull or confirmed
-    push, and `calGBody_` leaves out a field that still equals it. A new event, or one whose copy was reset (an event revived or made again), carries all three.
-    When both sides edited an event and ours is newer, our edit still goes up, but a title, note or reminder we did not touch takes Google's newer value
-    (`calSyncApply_`, "ours is newer"). A note Google holds longer than 2,000 characters is marked `nc` (in `calOne`): `calSet` refuses a different note for it
-    (`cal.note_cut`), so the cut text is never written back; its other fields stay editable.
-    **Switching to `google` again** (after `aimon`) marks for sending only an event Google has not seen (no id) or one edited since (`upd > gsync`); an
-    unedited event whose copy is gone from Google is dropped by the full pull, not made again. A 412 means
-    somebody changed it there: our etag is dropped, the event is fetched, and the **newer edit wins** (`upd` against Google's `updated`). A delete on one side
-    wins only over an event the other side did not change since; a change after a remote delete makes the event again.
-    **A delete is a tombstone** in the outbox (`gone`: Google id, etag, time). It never goes out without `If-Match` (the host answers 428 to one without):
-    a tombstone with no etag (the event was deleted before its insert was confirmed, `ins`; or the delete got a 412) is first looked up (`get`): the etag
-    found is taken (a copy of our own insert is never imported back under a new id), and an edit on Google newer than the delete retires the tombstone and
-    brings the event back, an older one lets the delete go on with the fresh etag; found nothing (the host lists it in `missing`: `get` answered 404 or 410), the
-    tombstone is forgotten; a lookup that failed keeps it. **Our own write comes back as an echo**: an event whose etag equals the one we hold is our own change
-    returned by the sync token, never a remote edit, so a local edit made meanwhile stays pending. Every `calSet` raises the event's `upd` above its last one
-    (two edits in one millisecond stay ordered).
-  - **Pull.** `/agenda/gcal` lists with the sync token (first time: from a year ago). A 410 (the token expired) rebuilds only the remote snapshot: events
-    absent from the full list and unchanged here are deleted here, changed ones are pushed again; local events and the outbox stay.
-  - **What is never pushed** (`ro: 1`, kept and shown, marked read-only): an event with a repeat Aimon cannot write back unchanged (INTERVAL > 1, COUNT,
-    several BYDAY days, edited single occurrences). A 403 or 400 on a write (a guest's event) is counted in `g.bad` and the change stays local.
-  - **Back to `aimon`**: the outbox is dropped and nothing is deleted on Google; the Google ids stay, so switching on again finds the same events.
-  - **A lapsed grant** (Google took it back, or the scope was never given): 401 from the agenda service -> `g.state` `lapsed`, the web page and the PC show
-    다시 연결; nothing is lost, and the next cycle after reconnecting sends what waited.
-- **`web/agenda.py` `/agenda/gcal`** `{ch, tok?, min, ops, get?, l?}` -> `{ok, now, tok, reset, items, results}`. Needs the write grant (`connect {write: true}` asks for
-  `calendar.events` instead of `calendar.readonly`; `state` answers `write`; the grant is remembered in `tokens.json.rw`, forgotten with the token). At most 40 ops
-  (`put`: PATCH with the etag, else insert with our id; `del`), a body of at most 512 KB (the other routes 2 KB), 20 pages of 250 events. Only whitelisted event
-  fields reach Google; ids must be `[a-v0-9]{5,100}`.
 - **API host.** `web/api/store.mjs` allows `o:<aid>:cal` 4 MB (`CAL_VALUE_MAX`; notes 256 KB, every other value 9 KB, so a calendar over 9 KB cannot go back to Apps Script).
-  `AIMON_AGENDA_URL` (default `http://127.0.0.1:8788`), `AIMON_CAL_EVERY`, `AIMON_CAL_DEBOUNCE` and `AIMON_CAL_CYCLE=0` (off) set the cycle; it runs only in `local` mode.
+- **Pictures.** Google's own pictures (assets/icons/google/{g,keep}.png, as given; never redrawn or recoloured) are local data: URIs in `server/gicons.html`
+  (`GICON`, `gimg(name, label, size)`; `tools/build_web.py` includes it and puts the G into `web/login.html`, `__GICON_G__`): on the sign-in buttons (the web page's "Google 계정으로 로그인",
+  the sign-in page's 다시 로그인) as Google's plain light button, the signed-in account rows, and the Keep으로 보내기 / Keep에서 가져오기 buttons (keep.png).
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)
 
@@ -1050,7 +978,7 @@ unneeded). What is left of the social part is the nickname and the ideas.
 
 ### The card beside the pet (PC and phone)
 
-Two cards exist: the 일정 알림 schedule card and the received-file (parcel) card (section "Parcels"; PC
+Two cards exist: the note card and the received-file (parcel) card (section "Parcels"; PC
 `SECRETARY_CARD_FILE` in `secretary.c`, phone `PetBubble.showFile`). **Every card closes by itself** (Kim 2026-12-04: "set time limit so
 after that close automatically"): a note after 8 s, a card with a button after 20 s (PC `SECRETARY_NOTE_MS` /
 `SECRETARY_NOTE_ACTION_MS` in `common.h`, phone `PetBubble.NOTE_MS` / `NOTE_ACTION_MS`). The countdown runs while she and the card are
@@ -1184,7 +1112,7 @@ docs/I18N.md is the full picture; the server's part:
 - **Clients:** nothing matches a Korean error text any more; they read the `kind` prefix.
 - **PC:** `[secretary] lang` (`auto`, `ko`, `en`, `ja`) is the pet key `lang` (`zsync.c` pet key 10, 0 to 3 in the registry record, text on the wire);
   `aimon_post` adds `"l"` to every call and the agenda bodies carry it; the texts are `aimon_text.c`.
-- **VM:** `web/agenda.py` answers errors and the weather words in the body's `l`; its consent pages follow `Accept-Language`. The sign-in
+- **VM:** `web/agenda.py` answers errors and the weather words in the body's `l` (or `Accept-Language`). The sign-in
   page (`server-login/Code.js`) and `loginStart`'s `url` carry `hl`.
 - **Tests:** `node tools/i18n_test.mjs` (tables, placeholders, coverage of every Korean text at a `throw` site and in the web sources),
   `pet_settings_test.mjs` (the setting and the error text per language), `agenda_test.py` (the VM).

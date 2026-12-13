@@ -109,9 +109,8 @@ jobs:
       # The tests run at the same time, each to its own log (they use temp folders and port 0, so they do not touch each
       # other); a failed test's whole log is printed and the step fails if any test failed. Every test of the serial list
       # this replaced is still here (2026-12-13, HISTORY "CI speed"). api_vm_test asserts the event loop's lag (< 150 ms)
-      # and the timing of held waits, cal_cycle_test that five quick edits make one debounced call, cal_test that a month
-      # of 5,000 events lists in < 1.5 s, so they run alone after the others: api_vm and cal_cycle failed with 20 processes
-      # sharing the CPU (api_vm locally, cal_cycle in run 49125960861). A test that times itself never goes in the batch.
+      # and the timing of held waits, cal_test that a month of 5,000 events lists in < 1.5 s, so they run alone after the
+      # others: api_vm failed with 20 processes sharing the CPU. A test that times itself never goes in the batch.
       - name: Server logic tests
         run: |
           mkdir -p test-logs
@@ -156,7 +155,7 @@ jobs:
             code=0; wait "${pids[$i]}" || code=$?
             verdict "${names[$i]}" "$code"
           done
-          for name in api_vm_test cal_cycle_test cal_test; do
+          for name in api_vm_test cal_test; do
             code=0; node "tools/$name.mjs" > "test-logs/$name.log" 2>&1 || code=$?
             verdict "$name" "$code"
           done

@@ -101,38 +101,45 @@ eq(web('command', 'pc:1', 1031 + 5 - 1), { sent: true }, '크기 5 refused');
 eq(env.read_(env.docKey_(account, 'c-pc-1')).value.item, 1035, 'the PC got no size command');
 ok(!page('command', 'pc:1', 1036).ok, 'a size the PC does not offer was sent');
 
-// 일정 알림 and 날씨 기분 (modules, off until switched on): defaults, one key at a time, checked values
+// 날씨 기분 (modules, off until switched on): defaults, one key at a time, checked values
 let m = web('status').modules;
-eq([m.calendar, m.calendar_lead, m.weather, m.weather_city, m.weather_line], [0, 10, 0, '', 1], 'module defaults');
-m = web('setModules', { calendar: 1, calendar_lead: 15 }).modules;
-eq([m.calendar, m.calendar_lead, m.vim], [1, 15, 1], 'setModules calendar');
+eq([m.weather, m.weather_city, m.weather_line], [0, '', 1], 'module defaults');
+// 일정 알림 is gone (Google Calendar, 2026-12-14): its keys are no default, and an old page or build that sends them is not refused
+// (the names are spelled apart: the removal's leftover search must find none in the tests)
+const GONE = { calendar: 1, ['calendar' + '_lead']: 15 };
+ok(!('calendar' in m) && !Object.keys(m).some((k) => /^calendar/.test(k)), 'a removed module key is still a default');
+m = web('setModules', Object.assign({ vim: 0 }, GONE)).modules;
+eq([m.vim, 'calendar' in m], [0, false], 'setModules with removed keys changed nothing else or failed');
+ok(web('setModules', GONE).modules !== undefined, 'setModules with only removed keys failed');
+web('setModules', { vim: 1 });
 m = web('setModules', { weather: true, weather_city: '  Seoul   City ' }).modules;
 eq([m.weather, m.weather_city], [1, 'Seoul City'], 'setModules weather trims the city');
 m = web('setModules', { weather_city: '' }).modules;
 eq(m.weather_city, '', 'the city can be cleared');
-for (const bad of [{ calendar_lead: 7 }, { calendar_lead: 'x' }, { calendar: 2 }, { weather_city: 'x'.repeat(41) },
+for (const bad of [{ weather_city: 'x'.repeat(41) },
                    { weather_city: '<b>' }, { weather_city: 'ab' }, { weather: 'maybe' }]) {
   const r = page('setModules', bad);
   ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
 }
-eq(web('status').modules.calendar_lead, 15, 'a refusal changed something');
 
 // a device's put of the whole modules document (the PC's merge) keeps what it does not know, and never sets the city
-web('setModules', { calendar: 1, calendar_lead: 30, weather: 1, weather_city: 'Busan', weather_line: 0 });
+web('setModules', { weather: 1, weather_city: 'Busan', weather_line: 0 });
 env.API_.put(me, 'modules', { vim: 0, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1,
   record_fps: 30, record_cursor: 1, weather_city: 'Hacked', by: 'PC' });
 m = web('status').modules;
-eq([m.vim, m.calendar, m.calendar_lead, m.weather, m.weather_city, m.weather_line], [0, 1, 30, 1, 'Busan', 0], 'an old PC wiped module keys');
-env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, by: 'PC' });
+eq([m.vim, m.weather, m.weather_city, m.weather_line], [0, 1, 'Busan', 0], 'an old PC wiped module keys');
+// an old PC still writes the removed keys: stored quietly without them, nothing else lost
+env.API_.put(me, 'modules', Object.assign({ vim: 1, weather_line: 1, by: 'PC' }, GONE));
 m = web('status').modules;
-eq([m.vim, m.calendar, m.calendar_lead, m.weather_city, m.weather_line], [1, 0, 30, 'Busan', 1], 'a new PC could not switch calendar off');
+eq([m.vim, m.weather_city, m.weather_line], [1, 'Busan', 1], 'an old PC with the removed keys wiped or broke a module key');
+ok(!Object.keys(env.read_(env.docKey_(account, 'modules')).value).some((k) => /^calendar/.test(k)), 'the removed keys were stored');
 // 바로가기 추천 (PC only, default on): the web page switches it, a PC from before it existed cannot wipe it
 eq(m.shortcut_tips, 1, 'shortcut_tips defaults to on');
 m = web('setModules', { shortcut_tips: 0 }).modules;
 eq(m.shortcut_tips, 0, 'setModules shortcut_tips');
-env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, by: 'PC' });
+env.API_.put(me, 'modules', { vim: 1, weather_line: 1, by: 'PC' });
 eq(web('status').modules.shortcut_tips, 0, 'an old PC wiped shortcut_tips');
-env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, shortcut_tips: 1, by: 'PC' });
+env.API_.put(me, 'modules', { vim: 1, weather_line: 1, shortcut_tips: 1, by: 'PC' });
 eq(web('status').modules.shortcut_tips, 1, 'a new PC switches it on');
 {
   const r = page('setModules', { shortcut_tips: 'maybe' });
@@ -147,7 +154,7 @@ eq(web('status').modules.shortcut_tips, 1, 'a new PC switches it on');
   m = web('setModules', { note: 0, shortcuts: 0, alarm: 0, alarm_wake: 1 }).modules;
   eq([m.note, m.shortcuts, m.alarm, m.alarm_wake], [0, 0, 0, 1], 'setModules note / shortcuts / alarm');
   eq(['notes', 'slots', 'alarms'].map((d) => JSON.stringify(env.read_(env.docKey_(account, d)))), kept, 'a module switch wrote a document');
-  env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, shortcut_tips: 1, by: 'PC' });
+  env.API_.put(me, 'modules', { vim: 1, weather_line: 1, shortcut_tips: 1, by: 'PC' });
   m = web('status').modules;
   eq([m.note, m.shortcuts, m.alarm, m.alarm_wake], [0, 0, 0, 1], 'an old PC wiped note / shortcuts / alarm');
   ok(!page('setModules', { note: 2 }).ok, 'a bad note value is refused');

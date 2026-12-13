@@ -520,7 +520,7 @@ var API_ = {
   calSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return calDo_(me.account, me.device, req, 'set', patch); },
   calDel: function (me, req, id, day) { return calDo_(me.account, me.device, req, 'del', { id: id, day: day }); },
   calParse: function (me, text, tz, base) { return calParse_(me.account, { text: text, tz: tz, base: base }); },
-  calSync: function (me, req, mode, tz) { return calDo_(me.account, me.device, req, 'sync', { mode: mode, tz: tz }); },
+  calSync: function (me, req, mode, tz) { return calDo_(me.account, me.device, req, 'sync', { tz: tz }); },   // only an old build calls it (its Google switch): the mode is ignored
   /* ---- 알람 (Alarms.js): every change is one object with a request id ---- */
   clock: function (me) { return clockView_(me.account); },
   clockSet: function (me, a) { return clockSet_(me.account, me.device, a); },
@@ -1702,9 +1702,9 @@ function slotsClean_(value, max) {
    [modules] of its settings file. The web page changes one key at a time through setModules. */
 var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1,
   record_fps: 30, record_cursor: 1,
-  /* 일정 알림 and 날씨 기분 (web/agenda.py serves their data; off until switched on): calendar_lead = minutes before an
-     event, weather_city = the city the user typed (no automatic location), weather_line = the weather in the bubble's header */
-  calendar: 0, calendar_lead: 10, weather: 0, weather_city: '', weather_line: 1,
+  /* 날씨 기분 (web/agenda.py serves its data; off until switched on): weather_city = the city the user typed (no automatic location),
+     weather_line = the weather in the bubble's header */
+  weather: 0, weather_city: '', weather_line: 1,
   /* PC <-> phone tools carried by the relay and the parcels (docs/SERVER.md "Handoff"; all off until switched on): clip =
      클립보드 보내기 (clip_hotkey, clip_link = 링크는 바로 열기), notif = 알림 보기, find = 폰 찾기, battery = 폰 배터리,
      snap = 화면 보내기 (snap_hotkey) */
@@ -1731,7 +1731,7 @@ var SNIP_MODES_ = { rect: 1, free: 1, window: 1, screen: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
-  if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
+  if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' ||
       k === 'weather' || k === 'weather_line' || k === 'clip' || k === 'clip_link' || k === 'notif' || k === 'find' ||
       k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide' || k === 'note_cal' || k === 'snip_save' ||
       k === 'record_mic' || k === 'record_mic_ns') {
@@ -1747,9 +1747,6 @@ function moduleValue_(k, v) {
     if (RECORD_KBPS_[String(Math.floor(Number(v)))] === 1) return Math.floor(Number(v));
   } else if (k === 'record_tracks') {
     if (RECORD_TRACKS_[String(v)] === 1) return String(v);
-  } else if (k === 'calendar_lead') {
-    var lead = Math.floor(Number(v));
-    if (lead === 5 || lead === 10 || lead === 15 || lead === 30) return lead;
   } else if (k === 'weather_city') {
     /* one line of 0-40 characters (empty = none); the city is sent to Open-Meteo by the agenda service */
     var city = String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim();
@@ -1770,18 +1767,22 @@ function moduleValue_(k, v) {
   throw new Error('invalid_argument: bad value for ' + k);
 }
 
-/* A device's `put` of `modules` (the PC's merge writes the whole document): a build from before 일정 알림 and 날씨 기분
-   leaves their keys out, so the stored ones stay; the city is set by the web page only (setModules checks it), a device's
-   value never replaces it. */
+function moduleGone_(k) { return /^calendar(_|$)/.test(k); }   // 일정 알림's keys: the module is gone, a write that carries them is no error
+
+/* A device's `put` of `modules` (the PC's merge writes the whole document): a build from before a key was added
+   leaves it out, so the stored one stays; the city is set by the web page only (setModules checks it), a device's
+   value never replaces it. The keys of 일정 알림 (`calendar*`) are gone since 2026-12-14 (Google Calendar): a build that
+   still writes them is dropped quietly. */
 function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
-  ['calendar', 'calendar_lead', 'weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
+  ['weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
     'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide', 'note_cal', 'snip_hotkey', 'snip_mode', 'snip_save',
     'record_mic', 'record_mic_gain', 'record_audio_kbps', 'record_tracks', 'record_mic_ns'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
   });
   if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;
+  Object.keys(val).forEach(function (k) { if (moduleGone_(k)) delete val[k]; });
   return val;
 }
 
@@ -2084,9 +2085,11 @@ var WEB_ = {
     var s = webSession_(token), patch = a[0], clean = {};
     if (!patch || typeof patch !== 'object' || !Object.keys(patch).length) throw new Error('invalid_argument: nothing to change');
     Object.keys(patch).forEach(function (k) {
+      if (moduleGone_(k)) return;   // an old web page or build may still send them
       if (!Object.prototype.hasOwnProperty.call(MODULE_DEFAULTS_, k)) throw new Error('invalid_argument: unknown module setting ' + k);
       clean[k] = moduleValue_(k, patch[k]);
     });
+    if (!Object.keys(clean).length) return status_(s.a);
     locked_(function () {
       var cur = read_(docKey_(s.a, 'modules')), val = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
       /* only the keys changed here: a key no device wrote yet stays each PC's own until it syncs */
@@ -2202,7 +2205,7 @@ var WEB_ = {
   calSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return calDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   calDel: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1], day: a[2] }); },
   calParse: function (token, a) { return calParse_(webSession_(token).a, { text: a[0], tz: a[1], base: a[2] }); },
-  calSync: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'sync', { mode: a[1], tz: a[2] }); },
+  calSync: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'sync', { tz: a[2] }); },
   noteDraft: function (token, a) { return noteDraftSet_(webSession_(token).a, 'web', a[0], a[1]); },
   clock: function (token) { return clockView_(webSession_(token).a); },
   clockSet: function (token, a) { return clockSet_(webSession_(token).a, 'web', a[0]); },

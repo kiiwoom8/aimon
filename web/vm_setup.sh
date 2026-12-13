@@ -37,7 +37,7 @@ done
 sudo systemctl daemon-reload
 sudo systemctl enable --now aimon-backup.timer aimon-health.timer >/dev/null 2>&1
 if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-relay; then sudo systemctl restart aimon-relay; fi
-# the agenda service: the Google client it needs lives in /etc/aimon/google-oauth.json (Kim makes it: docs/SERVER.md)
+# the agenda service (the weather; docs/SERVER.md "Modules")
 sudo install -d -m 755 /etc/aimon
 changed=0
 cmp -s "$HERE/agenda.py" /opt/aimon/agenda.py || { sudo install -o ubuntu -g ubuntu -m 644 "$HERE/agenda.py" /opt/aimon/agenda.py; changed=1; }

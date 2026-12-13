@@ -1,11 +1,11 @@
-"""The web page's 달력 tab (server/notes.html, clDraw and friends) in a real browser: the built page served locally, the transport (`rpc`) and the agenda
-service faked, so it runs offline and the server's own rules are not under test here (tools/cal_test.mjs has them).
+"""The web page's 달력 tab (server/notes.html, clDraw and friends) in a real browser: the built page served locally, the transport (`rpc`) faked,
+so it runs offline and the server's own rules are not under test here (tools/cal_test.mjs has them).
 
 Checks: the tab shows only while the module note_cal is not 0 and replaces the composers and the list; a month grid of 42 days, Sunday first, with
 the day marks; the arrow keys, PageDown and Home move the picked day; the one-line add asks calParse with the picked day as base, shows the row
 before the server answers, and a refusal takes the row away and brings the line back; the 고치기 panel sends only what changed; a delete is sent only
-when its undo time is over (되돌리기 sends nothing) and a repeat asks 이 날만 / 모두; a 할 일 with a time shows on its day; the sync row asks for the
-write grant before it sets Google, shows 다시 연결 on a lapsed state, and `calSeq` moving asks for the list again.
+when its undo time is over (되돌리기 sends nothing) and a repeat asks 이 날만 / 모두; a 할 일 with a time shows on its day; there is no sync row, and an answer
+that still carries Google fields shows plain events; `calSeq` moving asks for the list again.
     python tools/build_web.py && python -X utf8 tools/cal_web_test.py [build/web]
 """
 import functools
@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 WEB = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / 'build' / 'web')
 
 FAKE = """
-window.__rpc = []; window.__opened = []; window.__fetched = [];
+window.__rpc = [];
 window.rpc = function (t, fn, args, ok, fail) { window.__rpc.push({ fn: fn, args: args, ok: ok, fail: fail }); };
 window.__answer = function (fn, v, err) {
   var i = window.__rpc.findIndex(function (c) { return c.fn === fn; });
@@ -29,16 +29,6 @@ window.__answer = function (fn, v, err) {
   return true;
 };
 window.__calls = function (fn) { return window.__rpc.filter(function (c) { return c.fn === fn; }); };
-window.open = function () { var w = { closed: false, close: function () { w.closed = true; }, location: {} }; window.__opened.push(w); return w; };
-window.__agenda = { connected: false, write: false };
-var realFetch = window.fetch.bind(window);
-window.fetch = function (url, o) {
-  if (!/agenda/.test(String(url)) || !o || !o.body) return realFetch(url, o);
-  var body = JSON.parse(o.body);
-  window.__fetched.push({ url: url, body: body });
-  var out = /state/.test(url) ? { ok: true, configured: true, connected: window.__agenda.connected, write: window.__agenda.write } : { ok: true, url: 'https://accounts.example/consent' };
-  return Promise.resolve({ json: function () { return Promise.resolve(out); } });
-};
 """
 fails, passed = [], [0]
 
@@ -60,15 +50,16 @@ def vis(pg, sel):
 
 
 def view(day, **kw):
-    it = {'id': 'e1111111', 'title': '치과', 'day': day, 't': '15:00', 'mins': 60, 'endDay': '', 'rep': '', 'until': '', 'note': '', 'color': 0, 'rem': 10, 'ro': 0,
-          'base': day, 'first': True, 'gid': 0}
+    it = {'id': 'e1111111', 'title': '치과', 'day': day, 't': '15:00', 'mins': 60, 'endDay': '', 'rep': '', 'until': '', 'note': '', 'color': 0, 'rem': 10,
+          'base': day, 'first': True}
     it.update(kw)
     return it
 
 
-def answer_list(pg, items, g=None, sync='aimon', seq=5):
-    ev(pg, "__answer('calList', %s)" % __import__('json').dumps({'now': 1, 'seq': seq, 'tz': 'Asia/Seoul', 'items': items, 'g': g or {'mode': sync, 'state': 'off', 'last': 0, 'bad': 0, 'pending': 0},
-                                                                'sync': sync, 'max': 5000, 'n': len(items), 'fires': []}))
+def answer_list(pg, items, seq=5, **extra):
+    a = {'now': 1, 'seq': seq, 'tz': 'Asia/Seoul', 'items': items, 'max': 5000, 'n': len(items), 'fires': []}
+    a.update(extra)
+    ev(pg, "__answer('calList', %s)" % __import__('json').dumps(a))
 
 
 def open_tab(pg, items):
@@ -174,13 +165,7 @@ def run(browser):
     pg.click('label.sw:has(#clEdAll)')
     check(not vis(pg, '#clEdT'), 'panel: the all-day switch takes the time away')
     pg.click('[data-cl-cancel]')
-    check(not vis(pg, '#clEdTitle') and ev(pg, "__calls('calSet').length") == 0, 'panel: 취소 sends nothing')
-    # a read-only event
-    ev(pg, "cl.items.push(%s); clRedraw()" % __import__('json').dumps(view(today, id='e5555555', title='구글 반복', ro=1, rep='week', t='')))
-    ev(pg, "document.querySelector('[data-cl-edit^=\"e5555555\"]').click()")
-    check(ev(pg, "document.getElementById('clEdTitle').disabled") and not vis(pg, '[data-cl-save]') and vis(pg, '.cl-ro'), 'panel: a read-only event is shown disabled with the reason, no 저장')
-    pg.click('[data-cl-cancel]')
-    ev(pg, "cl.items = cl.items.filter(function (i) { return i.id !== 'e5555555'; }); clRedraw()")
+
 
     # delete: sent only when the undo time is over
     ev(pg, "document.querySelector('[data-cl-edit^=\"e1111111\"]').click()")
@@ -215,75 +200,14 @@ def run(browser):
     ev(pg, "__rpc = []; cl.loading = 0; notesRender({ calSeq: 99, notesSeq: nt.seq })")
     check(ev(pg, "__calls('calList').length") == 0, 'poll: the same calSeq asks for nothing')
 
-    # sync: the sliding switch
-    sw = "document.querySelector('.gsw').getAttribute('aria-checked')"
-    st = "(document.querySelector('.cl-state') || {})"
-    check(ev(pg, sw) == 'false' and ev(pg, st + ".dataset.st") == 'off', 'sync: Aimon only to start with')
-    check(ev(pg, st + ".textContent") == '이 Aimon 계정에만 저장해요', 'sync: off says where it is kept: %s' % ev(pg, st + ".textContent"))
-    check(ev(pg, "document.querySelector('.gsw-side img.gi') && document.querySelector('.gsw-side img.gi').src.indexOf('data:image/png') === 0"), 'sync: the Google side carries Google\'s G as a local data: picture')
-    check(ev(pg, "document.querySelectorAll('.cl-row .cl-g').length") == 0, 'sync: no G on a row while the sync is off')
-    ev(pg, "cl.ag = { ready: true, loading: false, connected: false, write: false }; clDraw();")
-    pg.click('.gsw-track')
-    f = ev(pg, "__fetched")
-    check(any('connect' in x['url'] and x['body'].get('write') is True for x in f), 'sync: the consent is asked with the write grant: %s' % f)
-    check(ev(pg, "__calls('calSync').length") == 0, 'sync: Google is not set before the consent is there')
-    check(ev(pg, sw) == 'false' and ev(pg, st + ".dataset.st") == 'connecting' and vis(pg, '[data-cl-cancel]'), 'sync: while the window is open the thumb stays on Aimon, the line pulses with 취소')
-    check('열린 창에서 허용해 주세요' in ev(pg, st + ".textContent"), 'sync: it says what to do: %s' % ev(pg, st + ".textContent"))
-    pg.click('[data-cl-cancel]')
-    check(ev(pg, "cl.waiting") == 0 and ev(pg, st + ".dataset.st") == 'off' and ev(pg, sw) == 'false', 'sync: 취소 ends the wait')
-    ev(pg, "__agenda.connected = false; __agenda.write = false;")
-    pg.click('[data-cl-sync=google]')   # a label chooses its side
-    ev(pg, "__agenda.connected = true; __agenda.write = true;")
-    pg.wait_for_function("__calls('calSync').length === 1", timeout=8000)
-    check(ev(pg, "__calls('calSync')[0].args[1]") == 'google', 'sync: set to Google once connected with the write grant')
-    check(ev(pg, sw) == 'false', 'sync: the thumb moves only when Google is really on (the answer has not come)')
-    ev(pg, "__answer('calSync', { seq: 10, g: {}, n: 7 })")
-    check(ev(pg, sw) == 'true' and ev(pg, st + ".dataset.st") == 'sync' and ev(pg, st + ".textContent") == '동기화 중…', 'sync: on at once, the first sync pulses: %s' % ev(pg, st + ".textContent"))
-    check('7' in ev(pg, "document.getElementById('msg').textContent") and '구글 캘린더' in ev(pg, "document.getElementById('msg').textContent"), 'sync: the toast says how many events: %s' % ev(pg, "document.getElementById('msg').textContent"))
-    answer_list(pg, [view(today, gid=1), view(today, id='e5555555', title='ㅂㅈㄷㄱ', gid=0)], g={'mode': 'google', 'state': 'ok', 'last': 1, 'bad': 0, 'pending': 2}, sync='google', seq=10)
-    ev(pg, "cl.g.last = Date.now(); clDraw();")
-    check(ev(pg, sw) == 'true' and ev(pg, st + ".dataset.st") == 'ok' and '방금 동기화했어요' in ev(pg, st + ".textContent") and '2' in ev(pg, st + ".textContent"),
-          'sync: ok in words, with what waits: %s' % ev(pg, st + ".textContent"))
-    check(ev(pg, "document.querySelectorAll('.cl-row .cl-g').length") == 1 and ev(pg, "document.querySelector('.cl-row .cl-g img').alt") == '구글 캘린더에도 있어요',
-          'sync: a G with its screen-reader label on the event that is in Google, none on the other')
-    ev(pg, "cl.g.last = Date.now() - 5 * 60000; clDraw();")
-    check('5분 전에 동기화했어요' in ev(pg, st + ".textContent"), 'sync: n minutes ago: %s' % ev(pg, st + ".textContent"))
-    ev(pg, "__rpc = []; cl.loading = 0; cl.nowAt = 0")
-    pg.click('.cl-state[data-cl-now]')
-    check(ev(pg, "__calls('calSync').length") == 1 and ev(pg, "__calls('calSync')[0].args[1]") == 'google', 'sync: a tap on the line syncs now')
-    ev(pg, "__answer('calSync', { seq: 11, g: {}, n: 2 })")
-    ev(pg, "cl.g = { mode: 'google', state: 'ok', last: Date.now(), bad: 0, pending: 0 }; clDraw();")
-    pg.click('.cl-state[data-cl-now]')
-    check(ev(pg, "__calls('calSync').length") == 0, 'sync: a second tap within 10 s does nothing')
-    ev(pg, "cl.g = { mode: 'google', state: 'error', last: 1, bad: 1, pending: 0 }; clDraw();")
-    check(ev(pg, st + ".dataset.st") == 'error' and '곧 다시 해요' in ev(pg, st + ".textContent") and vis(pg, '.cl-state[data-cl-now]'), 'sync: an error says it will retry, and a tap syncs now')
-    ev(pg, "cl.g = { mode: 'google', state: 'lapsed', last: 1, bad: 0, pending: 3 }; clDraw();")
-    check(vis(pg, '[data-cl-reconnect]') and ev(pg, "document.querySelector('[data-cl-reconnect] img.gi').src.indexOf('data:image/png') === 0") and ev(pg, st + ".dataset.st") == 'lapsed' and '대기' not in ev(pg, st + ".textContent"),
-          'sync: a lapsed grant shows G 다시 연결 (no waiting count)')
-    ev(pg, "cl.g = { mode: 'google', state: 'ok', last: Date.now(), bad: 0, pending: 0 }; cl.ag = { ready: true, connected: true, write: false }; clDraw();")
-    check(vis(pg, '[data-cl-reconnect]'), 'sync: connected without the write grant shows 다시 연결')
-    ev(pg, "cl.ag = { ready: true, connected: true, write: true }; clDraw();")
-    # the sheet of an event that is in Google
+    # Google sync is gone: no sync row, and a list answer from a build that still sends its Google fields shows plain events
+    check(ev(pg, "!document.getElementById('clSync') && !document.querySelector('.gsw, .cl-state, [data-cl-sync]')"), 'sync: no sync row in the 달력')
+    ev(pg, "__rpc = []; cl.loading = 0; notesRender({ calSeq: 100, notesSeq: nt.seq })")
+    answer_list(pg, [view(today, gid=1, ro=1, t='')], seq=100, g={'mode': 'google', 'state': 'ok', 'last': 1}, sync='google')
+    check(ev(pg, "document.querySelectorAll('.cl-row .cl-g, .cl-row .chip').length") == 0, 'sync: an event that carries Google fields shows no G and no read-only chip')
     ev(pg, "document.querySelector('[data-cl-edit]').click()")
-    check(vis(pg, '.cl-gline') and ev(pg, "document.querySelector('.cl-gline img').alt") == '', 'sync: the event sheet says it is in Google Calendar too')
+    check(not ev(pg, "document.getElementById('clEdTitle').disabled") and vis(pg, '[data-cl-save]') and not vis(pg, '.cl-gline, .cl-ro'), 'sync: and it can be edited like any other')
     ev(pg, "clEdClose(true)")
-    # back to Aimon: at once, with 되돌리기
-    ev(pg, "__rpc = []; cl.loading = 0")
-    pg.click('[data-cl-sync=aimon]')
-    check(ev(pg, "__calls('calSync').length") == 1 and ev(pg, "__calls('calSync')[0].args[1]") == 'aimon', 'sync: back to Aimon only is one call')
-    check(ev(pg, sw) == 'false' and ev(pg, "document.querySelectorAll('.cl-row .cl-g').length") == 0, 'sync: the thumb is back at once, the G is gone')
-    ev(pg, "__answer('calSync', { seq: 12, g: {} })")
-    check('구글 일정은 그대로 두었어요' in ev(pg, "document.getElementById('msg').textContent") and vis(pg, '#undoBtn'), 'sync: the toast says Google is untouched and offers 되돌리기')
-    ev(pg, "__rpc = []; cl.loading = 0")
-    pg.click('#undoBtn')
-    check(ev(pg, "__calls('calSync').length") == 1 and ev(pg, "__calls('calSync')[0].args[1]") == 'google', 'sync: 되돌리기 sets Google again')
-    ev(pg, "__answer('calSync', { seq: 13, g: {}, n: 2 })")
-    # narrow: the switch, the line and the button stay inside the card
-    pg.set_viewport_size({'width': 320, 'height': 900})
-    ev(pg, "cl.g = { mode: 'google', state: 'lapsed', last: 1, bad: 0, pending: 3 }; clDraw();")
-    spill = ev(pg, "(function () { var p = document.getElementById('clSync').getBoundingClientRect(), bad = []; document.querySelectorAll('#clSync *').forEach(function (e) { var r = e.getBoundingClientRect(); if (r.width && (r.right > p.right + 1 || r.left < p.left - 1)) bad.push(e.className || e.tagName); }); return bad; })()")
-    check(not spill, 'sync: at 320 px nothing leaves the row: %s' % spill)
-    pg.set_viewport_size({'width': 420, 'height': 1000})
 
     # the module off while the tab is open
     ev(pg, "last.modules.note_cal = 0; ntDraw();")
