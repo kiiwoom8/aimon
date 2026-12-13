@@ -43,10 +43,10 @@ BOOL t_send_path(const WCHAR *p, BOOL phone) { (void)phone; lstrcpynW(t_sent_pat
 static UINT t_fmt[4];
 static HANDLE t_data[4];
 static int t_nfmt;
-static BOOL t_opened;
-BOOL WINAPI t_open_clip(HWND w) { (void)w; t_opened = TRUE; t_nfmt = 0; return TRUE; }
+static BOOL t_opened, t_clip_busy, t_dib_fail;
+BOOL WINAPI t_open_clip(HWND w) { (void)w; if (t_clip_busy) return FALSE; t_opened = TRUE; t_nfmt = 0; return TRUE; }
 BOOL WINAPI t_empty_clip(void) { return TRUE; }
-HANDLE WINAPI t_set_clip(UINT f, HANDLE h) { if (t_nfmt < 4) { t_fmt[t_nfmt] = f; t_data[t_nfmt++] = h; } return h; }
+HANDLE WINAPI t_set_clip(UINT f, HANDLE h) { if (f == CF_DIB && t_dib_fail) return NULL; if (t_nfmt < 4) { t_fmt[t_nfmt] = f; t_data[t_nfmt++] = h; } return h; }
 BOOL WINAPI t_close_clip(void) { return TRUE; }
 #define OpenClipboard              t_open_clip
 #define EmptyClipboard             t_empty_clip
@@ -65,7 +65,14 @@ HINSTANCE WINAPI t_shell(HWND w, LPCWSTR op, LPCWSTR f, LPCWSTR a, LPCWSTR d, IN
 }
 #define ShellExecuteW              t_shell
 
+static BOOL t_png_fail;
+static BOOL t_snap_argb_png(const BYTE *bits, int w, int h, const WCHAR *path)
+{
+    return t_png_fail ? FALSE : snap_argb_png(bits, w, h, path);
+}
+#define snap_argb_png t_snap_argb_png
 #include "../snip.c"
+#undef snap_argb_png
 
 HWND g_main_wnd;
 HINSTANCE g_hinst;
@@ -404,6 +411,25 @@ static void test_rect_flow(void)
     teardown();
 }
 
+static void test_png_failure_clipboard(void)
+{
+    Done *d;
+    t_png_fail = TRUE; t_nfmt = 0;
+    CHECK(fake_open(SNIP_MODE_RECT, FALSE, 96));
+    send_mouse(WM_LBUTTONDOWN, 100, 100);
+    send_mouse(WM_MOUSEMOVE, 200, 200);
+    send_mouse(WM_LBUTTONUP, 200, 200);
+    d = wait_done();
+    CHECK(d && d->ok && d->dib && !d->png);
+    if (d) {
+        snip_on_done((LPARAM)d);
+        CHECK(t_nfmt == 1 && t_fmt[0] == CF_DIB);
+        if (t_nfmt) GlobalFree((HGLOBAL)t_data[0]);
+    }
+    t_png_fail = FALSE;
+    teardown();
+}
+
 static void test_small_drag(void)
 {
     CHECK(fake_open(SNIP_MODE_RECT, FALSE, 96));
@@ -555,6 +581,41 @@ static void test_keys_and_exits(void)
     for (i = 0; i < 3; ++i) { CHECK(fake_open(i, i == 1, 96)); snip_close(); }
 }
 
+static Done *test_clip_done(void)
+{
+    Done *d = (Done *)calloc(1, sizeof(Done));
+    BYTE px[4] = {1, 2, 3, 255};
+    d->ok = d->saved = TRUE;
+    d->sequence = g_capture_sequence;
+    d->dib = make_dib(px, 1, 1);
+    d->png = GlobalAlloc(GMEM_MOVEABLE, 8);
+    return d;
+}
+
+static void test_clip_retry(void)
+{
+    Done *d;
+    int i;
+    t_hold = TRUE;
+    ++g_capture_sequence;
+    d = test_clip_done();
+    t_clip_busy = TRUE; t_cards = 0;
+    snip_on_done((LPARAM)d);
+    CHECK(g_clip_pending == d && t_cards == 0);
+    t_clip_busy = FALSE; t_dib_fail = TRUE;
+    clipboard_retry(NULL, 0, g_clip_timer, 0);
+    CHECK(g_clip_pending == NULL && t_cards == 1 && t_nfmt == 1);
+    CHECK(wcscmp(t_card.title, TX(T_SNIP_PASTE)) == 0);
+    for (i = 0; i < t_nfmt; ++i) GlobalFree((HGLOBAL)t_data[i]);
+    t_dib_fail = FALSE;
+
+    d = test_clip_done(); t_clip_busy = TRUE; t_cards = 0;
+    snip_on_done((LPARAM)d);
+    ++g_capture_sequence; t_clip_busy = FALSE; t_nfmt = 0;
+    clipboard_retry(NULL, 0, g_clip_timer, 0);
+    CHECK(g_clip_pending == NULL && t_nfmt == 0 && t_cards == 0);
+}
+
 static void test_card(void)
 {
     WCHAR tmp[MAX_PATH], file[MAX_PATH];
@@ -567,6 +628,7 @@ static void test_card(void)
     // a kept picture, 화면 보내기 off: 열기 and 폴더
     {
         Done *d = (Done *)calloc(1, sizeof(Done));
+        d->sequence = g_capture_sequence;
         BYTE px[4] = { 1, 2, 3, 255 };
         d->ok = d->saved = TRUE;
         lstrcpynW(d->path, file, MAX_PATH);
@@ -587,6 +649,7 @@ static void test_card(void)
     // 화면 보내기 on and a phone: the button sends
     {
         Done *d = (Done *)calloc(1, sizeof(Done));
+        d->sequence = g_capture_sequence;
         BYTE px[4] = { 1, 2, 3, 255 };
         d->ok = d->saved = TRUE;
         lstrcpynW(d->path, file, MAX_PATH);
@@ -616,6 +679,7 @@ static void test_card(void)
     t_cards = 0; t_balloons = 0; t_nfmt = 0;
     {
         Done *d = (Done *)calloc(1, sizeof(Done));
+        d->sequence = g_capture_sequence;
         BYTE px[4] = { 1, 2, 3, 255 };
         d->ok = TRUE;
         d->w = d->h = 1;
@@ -628,6 +692,7 @@ static void test_card(void)
     // a failed worker: a words-only message
     {
         Done *d = (Done *)calloc(1, sizeof(Done));
+        d->sequence = g_capture_sequence;
         t_balloons = 0;
         snip_on_done((LPARAM)d);
         CHECK(t_balloons == 1 && wcscmp(t_note_text, TX(T_SNIP_FAIL)) == 0);
@@ -735,12 +800,14 @@ int main(int argc, char **argv)
     test_png(tmp);
     test_pick();
     test_rect_flow();
+    test_png_failure_clipboard();
     test_small_drag();
     test_free_flow();
     test_window_flow();
     test_screen_flow();
     test_keys_and_exits();
     test_card();
+    test_clip_retry();
     if (argc > 1) {
         WCHAR dir[MAX_PATH];
         MultiByteToWideChar(CP_UTF8, 0, argv[1], -1, dir, MAX_PATH);

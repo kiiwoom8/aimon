@@ -616,7 +616,7 @@ without the Media Feature Pack cannot record (the balloon says so). Sound in a f
 4. **전체 화면**: click or Enter takes the monitor under the pointer; hold Shift to take every monitor.
 
 Keys `1`-`4` (or the toolbar) switch the tool; it opens in `snip_mode` (`rect`, `free`, `window` or `screen`). The picture goes to the
-clipboard (bitmap and PNG: `Ctrl+V` pastes it) and, with `snip_save = 1` (the default), to `Pictures\Aimon\Aimon <date> <time>.png`.
+clipboard (bitmap and PNG: `Ctrl+V` pastes it; a busy clipboard is retried for up to two seconds) and, with `snip_save = 1` (the default), to `Pictures\Aimon\Aimon <date> <time>.png`.
 Her card says 캡처했어요 · Ctrl+V로 붙여넣어요 with **열기** and **폴더** (**폰으로 보내기** and **열기** when 화면 보내기 is on and a phone is
 paired); with no pet on the screen a balloon says it. The overlay never holds the screen: **Esc**, a right click, clicking another
 window, a lock, a display change or two minutes without input close it, and the hotkey again closes it too. The phone has the same

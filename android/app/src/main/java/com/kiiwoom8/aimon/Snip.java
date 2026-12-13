@@ -151,9 +151,9 @@ final class Snip {
 
     /* ------------------------------------------------------------ the result */
 
-    /** Any thread: the user pressed 완료. The editor is gone already; this crops `src` (a rectangle {l, t, r, b} of it, or the
+    /** Any thread: the user pressed 완료. The editor stays open until this crops `src` (a rectangle {l, t, r, b} of it, or the
      *  lasso's points inside `box`, or all of it), writes the PNG and tells; recycles `src`. */
-    static void complete(Context c, Bitmap src, int tool, int[] box, float[] xs, float[] ys, int n) {
+    static void complete(Context c, Bitmap src, int tool, int[] box, float[] xs, float[] ys, int n, Runnable finished) {
         final Context app = c.getApplicationContext();
         final boolean file = saveFile(app);
         new Thread(() -> {
@@ -161,12 +161,17 @@ final class Snip {
             try {
                 out = crop(src, tool, box, xs, ys, n);
                 final Uri clip = SnipProvider.write(app, out);
-                final Uri saved = file ? store(app, out) : null;
+                Uri stored = null;
+                if (file) {
+                    try { stored = store(app, out); }
+                    catch (Exception e) { android.util.Log.w("Aimon", "snip file not saved: " + e.getMessage()); }
+                }
+                final Uri saved = stored;
                 final String name = saved == null ? "" : String.valueOf(saved.getLastPathSegment());
-                MAIN.post(() -> told(app, clip, saved, name));
+                MAIN.post(() -> { try { told(app, clip, saved, name); } finally { finished.run(); } });
             } catch (Exception | OutOfMemoryError e) {
                 final String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                MAIN.post(() -> Toast.makeText(app, Tx.t("SN_FAIL", why), Toast.LENGTH_LONG).show());
+                MAIN.post(() -> { Toast.makeText(app, Tx.t("SN_FAIL", why), Toast.LENGTH_LONG).show(); finished.run(); });
             } finally {
                 if (out != null && out != src) out.recycle();
                 src.recycle();
@@ -215,6 +220,8 @@ final class Snip {
             app.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newUri(app.getContentResolver(), "Aimon", clip));
         } catch (Exception e) {
             android.util.Log.w("Aimon", "snip not on the clipboard: " + e.getMessage());
+            Toast.makeText(app, Tx.t("SN_FAIL", "clipboard"), Toast.LENGTH_LONG).show();
+            return;
         }
         String text = saved == null ? Tx.t("SN_DONE") : Tx.t("SN_DONE_FILE");
         Toast.makeText(app, text, Toast.LENGTH_SHORT).show();

@@ -113,6 +113,7 @@ typedef struct {
     int npts;
     HWND win;
     BOOL save;
+    DWORD sequence;
 } Job;
 
 typedef struct {
@@ -120,7 +121,14 @@ typedef struct {
     WCHAR path[MAX_PATH];
     int w, h;
     HGLOBAL dib, png;
+    DWORD sequence;
 } Done;
+
+static DWORD g_capture_sequence;
+static Done *g_clip_pending;
+static UINT_PTR g_clip_timer;
+static DWORD g_clip_started;
+static void snip_result(Done *d, BOOL clip);
 
 // ---------------------------------------------------------------------------
 // Geometry (pure: tools/snip_test.c)
@@ -378,9 +386,10 @@ static DWORD WINAPI snip_worker(LPVOID param)
     int w, h, x, y;
     BYTE *buf = NULL;
     WCHAR path[MAX_PATH] = L"";
-    BOOL keep = j->save;
+    BOOL keep = j->save, path_ok;
     RECT c = j->crop;
     if (!d) goto out;
+    d->sequence = j->sequence;
     if (c.left < j->vx) c.left = j->vx;
     if (c.top < j->vy) c.top = j->vy;
     if (c.right > j->vx + j->vw) c.right = j->vx + j->vw;
@@ -401,15 +410,17 @@ static DWORD WINAPI snip_worker(LPVOID param)
                 if (!mask[(size_t)y * (size_t)w + (size_t)x]) memset(buf + ((size_t)y * (size_t)w + (size_t)x) * 4, 0, 4);
         free(mask);
     }
-    if (!pick_path(keep, path, MAX_PATH)) { keep = FALSE; if (!pick_path(FALSE, path, MAX_PATH)) goto post; }
-    if (!snap_argb_png(buf, w, h, path)) goto post;
-    d->png = file_to_global(path);
     d->dib = make_dib(buf, w, h);
     d->w = w;
     d->h = h;
-    if (keep) { d->saved = TRUE; lstrcpynW(d->path, path, MAX_PATH); }
-    else DeleteFileW(path);
-    d->ok = d->png != NULL && d->dib != NULL;
+    path_ok = pick_path(keep, path, MAX_PATH);
+    if (!path_ok) { keep = FALSE; path_ok = pick_path(FALSE, path, MAX_PATH); }
+    if (path_ok && snap_argb_png(buf, w, h, path)) {
+        d->png = file_to_global(path);
+        if (keep) { d->saved = TRUE; lstrcpynW(d->path, path, MAX_PATH); }
+        else DeleteFileW(path);
+    }
+    d->ok = d->saved || d->png != NULL || d->dib != NULL;
 post:
     free(buf);
     if (!d) goto out;
@@ -820,6 +831,7 @@ static void finish(const RECT *crop_client, HWND win)
     HANDLE th;
     int i;
     if (!j) { snip_close(); say(TX(T_SNIP_FAIL)); return; }
+    j->sequence = ++g_capture_sequence;
     j->mode = s->mode;
     j->vx = s->vx; j->vy = s->vy; j->vw = s->vw; j->vh = s->vh;
     j->bmp = s->shot_bmp;
@@ -1233,28 +1245,60 @@ void snip_config_changed(void)
 void snip_shutdown(void)
 {
     snip_close();
+    if (g_clip_timer) { KillTimer(NULL, g_clip_timer); g_clip_timer = 0; }
+    if (g_clip_pending) {
+        if (g_clip_pending->png) GlobalFree(g_clip_pending->png);
+        if (g_clip_pending->dib) GlobalFree(g_clip_pending->dib);
+        free(g_clip_pending);
+        g_clip_pending = NULL;
+    }
     if (g_worker) { WaitForSingleObject(g_worker, 3000); CloseHandle(g_worker); g_worker = NULL; }
 }
 
 // ---------------------------------------------------------------------------
 // The result
 
-static BOOL clipboard_set(Done *d)
+// -1 means another application has the clipboard; the UI timer retries it.
+static int clipboard_set(Done *d)
 {
-    int tries;
     UINT png_fmt = RegisterClipboardFormatW(L"PNG");
     BOOL ok = FALSE;
-    for (tries = 0; tries < 10; ++tries) {
-        if (OpenClipboard(g_main_wnd)) {
-            EmptyClipboard();
-            if (d->dib && SetClipboardData(CF_DIB, d->dib)) { d->dib = NULL; ok = TRUE; }   // the clipboard owns it now
-            if (png_fmt && d->png && SetClipboardData(png_fmt, d->png)) d->png = NULL;
-            CloseClipboard();
-            break;
-        }
-        Sleep(15);
+    if (!d->dib && (!png_fmt || !d->png)) return 0;
+    if (!OpenClipboard(g_main_wnd)) return -1;
+    if (EmptyClipboard()) {
+        if (d->dib && SetClipboardData(CF_DIB, d->dib)) { d->dib = NULL; ok = TRUE; }
+        if (png_fmt && d->png && SetClipboardData(png_fmt, d->png)) { d->png = NULL; ok = TRUE; }
     }
-    return ok;
+    CloseClipboard();
+    return ok ? 1 : 0;
+}
+
+static void CALLBACK clipboard_retry(HWND hwnd, UINT msg, UINT_PTR id, DWORD now)
+{
+    int result;
+    Done *d;
+    (void)hwnd; (void)msg; (void)now;
+    if (!g_clip_pending || id != g_clip_timer) return;
+    if (g_clip_pending->sequence != g_capture_sequence) {
+        KillTimer(NULL, g_clip_timer);
+        g_clip_timer = 0;
+        d = g_clip_pending;
+        g_clip_pending = NULL;
+        if (d->sequence == g_capture_sequence) snip_result(d, FALSE);
+        else {
+            if (d->png) GlobalFree(d->png);
+            if (d->dib) GlobalFree(d->dib);
+            free(d);
+        }
+        return;
+    }
+    result = clipboard_set(g_clip_pending);
+    if (result < 0 && GetTickCount() - g_clip_started < 2000) return;
+    KillTimer(NULL, g_clip_timer);
+    g_clip_timer = 0;
+    d = g_clip_pending;
+    g_clip_pending = NULL;
+    snip_result(d, result > 0);
 }
 
 static const WCHAR *file_part(const WCHAR *path)
@@ -1266,14 +1310,43 @@ static const WCHAR *file_part(const WCHAR *path)
 void snip_on_done(LPARAM lp)
 {
     Done *d = (Done *)lp;
-    BOOL clip;
+    int result;
     if (!d) return;
+    if (d->sequence != g_capture_sequence) {
+        if (d->png) GlobalFree(d->png);
+        if (d->dib) GlobalFree(d->dib);
+        free(d);
+        return;
+    }
+    // A later capture supersedes a pending one: it must not overwrite the newer image.
+    if (g_clip_pending) {
+        Done *old = g_clip_pending;
+        KillTimer(NULL, g_clip_timer);
+        g_clip_timer = 0;
+        g_clip_pending = NULL;
+        if (old->png) GlobalFree(old->png);
+        if (old->dib) GlobalFree(old->dib);
+        free(old);
+    }
+    if (!d->ok) { snip_result(d, FALSE); return; }
+    result = clipboard_set(d);
+    if (result < 0) {
+        g_clip_pending = d;
+        g_clip_started = GetTickCount();
+        g_clip_timer = SetTimer(NULL, 0, 50, clipboard_retry);
+        if (g_clip_timer) return;
+        g_clip_pending = NULL;
+    }
+    snip_result(d, result > 0);
+}
+
+static void snip_result(Done *d, BOOL clip)
+{
     if (!d->ok) {
         say(TX(T_SNIP_FAIL));
     } else {
         SecretaryCard c;
         WCHAR size[64];
-        clip = clipboard_set(d);
         if (d->saved) lstrcpynW(g_last_path, d->path, MAX_PATH);
         else g_last_path[0] = 0;
         if (!clip && !d->saved) {

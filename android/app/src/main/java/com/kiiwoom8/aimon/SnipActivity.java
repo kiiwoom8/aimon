@@ -24,7 +24,7 @@ import android.widget.TextView;
 
 /* 캡처's editor: the frozen picture full screen with a card at the bottom (사각형, 자유형, 전체 화면; 취소, 완료). The phone has no windows, so
    the PC's 창 is not here (snip_mode=window opens as the whole screen). Back and 취소 close it and keep nothing. 완료 hands the
-   picture and the selection to Snip.complete (crop, clipboard, Pictures/Aimon, notification) and closes at once. */
+   picture and the selection to Snip.complete (crop, clipboard, Pictures/Aimon, notification); the editor closes after the clipboard is set. */
 public final class SnipActivity extends Activity {
     private Bitmap bmp;
     private boolean handedOff;
@@ -128,9 +128,17 @@ public final class SnipActivity extends Activity {
     private void finishWithResult() {
         if (!view.ready() || handedOff) return;
         handedOff = true;
-        view.release();   // the closing animation must not draw a picture that `complete` recycles
-        Snip.complete(this, bmp, view.tool(), view.box(), view.lassoX(), view.lassoY(), view.lassoN());
-        finish();
+        int tool = view.tool();
+        int[] box = view.box();
+        float[] xs = view.lassoX(), ys = view.lassoY();
+        int n = view.lassoN();
+        controls.setVisibility(View.GONE);
+        view.release();   // the worker recycles the bitmap
+        Snip.complete(this, bmp, tool, box, xs, ys, n, this::finish);
+    }
+
+    @Override public void onBackPressed() {
+        if (!handedOff) super.onBackPressed();
     }
 
     @Override protected void onDestroy() {
