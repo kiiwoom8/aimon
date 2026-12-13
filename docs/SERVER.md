@@ -500,8 +500,9 @@ sslip.io host is not on the Public Suffix List, so it cannot be verified. Owner:
 Google *sign-in* (`web/login.html`, `A.GOOGLE_CLIENT_ID`; non-sensitive scopes) is unchanged. What an old build can still send is
 dropped quietly: a `modules` write (web `setModules` or a device's `put`) carrying a `calendar*` key keeps the other keys and stores
 nothing for it (`moduleGone_`), and a stored 달력 `sync: 'google'` reads as Aimon only. Its calls to the removed `/agenda/*` routes get a 404.
-On the VM, `/var/lib/aimon-agenda/tokens.json` (the Google refresh tokens people gave) and the OAuth client file in `/etc/aimon` are left where
-they are: nothing deletes them for you. Delete both by hand and remove the OAuth client's calendar scopes in the Google Cloud console.
+On the VM, `/var/lib/aimon-agenda/tokens.json` (Google refresh tokens, if anyone ever gave one) and an OAuth client file in `/etc/aimon`
+are left where they are if they exist: no deploy step deletes data. When it was removed, `/agenda/state` answered `configured:false` (no
+client file), so neither should hold anything; delete them by hand if they do, and remove any calendar scope from a Google Cloud client.
 
 - **Program:** `web/agenda.py`, Python 3 standard library only, `127.0.0.1:8788`; Caddy sends `/agenda/*` to it
   (`web/Caddyfile`); unit `web/aimon-agenda.service`, program at `/opt/aimon/agenda.py`. Bearer = the account's relay channel

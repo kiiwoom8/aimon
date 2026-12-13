@@ -63,11 +63,12 @@ Rules that past bugs keep coming back to:
   live in `[modules]` and the account document `modules`; a new module or module setting touches `config.c`,
   `zsync.c` (`MOD_KEYS`), `server/Code.js` (`MODULE_DEFAULTS_`), `server/web.html` (`MODS`) and the private PC command menu's 모듈
   submenu (HISTORY section 8, "Add a module"). A module's hotkey works while Vim is off or paused (the keyboard lock too).
-- The 달력 tab of Aimon Notes (2026-12-11; Kim: "add calendar tab along to-do and notes ... sync to google calendar ... or only within aimon"):
-  module key `note_cal` (switch only hides the tab, never the data), server `server/Cal.js` (every rule: repeats, reminders, the sync plan), Google I/O
-  only in `web/agenda.py` `/agenda/gcal` + `web/api/cal-cycle.mjs`; every write carries `If-Match`, a delete is a tombstone, `calList` is bounded (notes
-  once by id). PC `aimon_cal.c`, phone `Cal.java` / `CalView.java`, web `notes.html` `cl*` read the same rows; docs/SERVER.md "달력". Never test against a
-  real Google account without the owner's consent.
+- The 달력 tab of Aimon Notes (2026-12-11; Kim: "add calendar tab along to-do and notes ..."): Aimon-only since 2026-12-14, with no
+  Google Calendar connection anywhere and no 일정 알림 module (Kim: "this is a public service planned. if there's no way, just remove the
+  function"; calendar access is a sensitive Google scope, its verification needs a domain we own and sslip.io cannot be verified: HISTORY
+  2026-12-14). Bring it back only with a verified domain. Module key `note_cal` (switch only hides the tab, never the data), server
+  `server/Cal.js` (every rule: repeats, reminders), a delete is a tombstone, `calList` is bounded (notes once by id). PC `aimon_cal.c`, phone
+  `Cal.java` / `CalView.java`, web `notes.html` `cl*` read the same rows; docs/SERVER.md "달력".
 - Aimon Studio (`studio/`, 2026-12-06; Kim: "add Aimon tab on z for professional development where i can create new
   aimons, view aimons, analyze animations"): z's Aimon tab loads `studio/studio.html` from this repository through the
   GitHub API (read-only token; `studio/README.md`), so a push to master changes it within a minute and no z deploy is
