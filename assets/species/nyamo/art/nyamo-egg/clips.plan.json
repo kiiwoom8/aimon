@@ -1,0 +1,68 @@
+{
+ "about": "How Nyamo Egg's (stage 0) clips are produced: one sprite sheet per clip, edited from the ruler sheet (tools/aimon_sheet_canvas.py), cut with --scale ruler (docs/ANIMATION.md 8). First made with Gemini (Nano Banana, 2026-12-14: ChatGPT's allowance was out), which returns a white background: tools/aimon_key_white.py before cutting.",
+ "template": "Edit the attached ruler sheet into a {shape} sprite sheet. Its cell 1 (and its last cell, when filled) already holds an approved drawing of my ORIGINAL character Nyamo's EGG at the exact final size: keep those cells as they are and draw every empty cell at exactly that size, the egg the same size as in cell 1, on the same ground line. The other attached picture(s) are approved poses ({attached}). Make a sprite sheet of {n} drawings of exactly this character {action}, in a grid of {cols} columns x {rows} rows, read left to right then top to bottom. Every cell the same size with clear empty gutters; the character at the same scale and on the same ground line in every cell{facing_note}. {detail} The cream crescent and the two gold four-point stars inside its curve keep their shape and stay in place on the shell. Same colours, proportions, thick dark outline and flat cel shading as the references. Plain flat pure white background (#FFFFFF), no checkerboard. No floor, no shadow, no glow, no effects, no text, no numbers, no borders, no watermark.",
+ "shapes": {
+  "2x2": "SQUARE",
+  "3x2": "LANDSCAPE (3:2)",
+  "4x2": "LANDSCAPE (3:2)",
+  "5x2": "LANDSCAPE (3:2)",
+  "4x3": "LANDSCAPE (3:2)",
+  "4x4": "SQUARE",
+  "3x3": "SQUARE"
+ },
+ "sources": {
+  "stand": "assets/species/nyamo/art/nyamo-egg/source/chatgpt-stand.png"
+ },
+ "derived": {},
+ "done": [],
+ "clips": [
+  {
+   "id": "egg_idle",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "last": "stand",
+   "anchor": "contact",
+   "scale": "ruler",
+   "ms": "400",
+   "action": "ROCKING GENTLY on its base (a slow idle rock)",
+   "detail": "1 exactly as cell 1, upright. 2 tilted 1 degree to the left about the bottom point. 3 tilted 2 degrees to the left, the upper gold star a little brighter yellow (flat colour, no glow). 4 upright again, the star its normal gold. 5 tilted 2 degrees to the right. 6 exactly as the last cell, upright. The base never leaves the ground; the shell's dark far-side shading stays on the same side."
+  },
+  {
+   "id": "egg_wobble",
+   "grid": "4x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "last": "stand",
+   "anchor": "contact",
+   "scale": "ruler",
+   "ms": "100",
+   "action": "WOBBLING (something moves inside)",
+   "detail": "1 exactly as cell 1, upright. 2 tipped 8 degrees to the left about the bottom point. 3 tipped 6 degrees to the right. 4 tipped 5 degrees to the left. 5 tipped 3 degrees to the right. 6 tipped 2 degrees to the left. 7 tipped 1 degree to the right. 8 exactly as the last cell, upright. The base never leaves the ground."
+  },
+  {
+   "id": "egg_hatch",
+   "grid": "4x3",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "200",
+   "action": "HATCHING (cute, gentle)",
+   "detail": "1 exactly as cell 1. 2 a small zigzag crack appears along the edge of the cream crescent. 3 a shake to the left. 4 a shake to the right, the crack longer. 5 the crack runs all round the shell at mid height. 6 soft pale gold light shows through the crack (drawn as flat pale colour on the shell, no glow outside it). 7 the top half lifts a little. 8 the top half lifts higher and tilts back. 9 the top half tips away to the right. 10 the top half falls aside out of the cell; the open bottom half alone, pale light inside. 11 the bottom half alone, the light brighter. 12 the bottom half alone with a pale silhouette of a tiny kitten rising from it (a solid pale gold shape, no glow).",
+   "refine_max_step": 0.2,
+   "note": "RIFE at 0.2, as Dambi Egg's: the burst cell 12 jumps in size; finer steps make the pop worse"
+  }
+ ],
+ "note_grids": "Plan sheets as 2x2, 3x2 or 4x3 (ChatGPT returns at most 12 drawings in a 3:2 image).",
+ "align_front": [
+  "egg_idle",
+  "egg_wobble"
+ ]
+}
