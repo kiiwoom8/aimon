@@ -1,0 +1,5 @@
+AIMONCLIPS 1
+form nyamo-egg canvas 112 112 pivot 56 104 body 64 hold 56 52 scale 2
+clip egg_idle 1 stand stand 0 6 400 400 400 400 400 400
+clip egg_wobble 0 stand stand 6 9 100 50 50 100 100 100 100 100 100
+clip egg_hatch 0 stand stand 15 12 200 200 200 200 200 200 200 200 200 100 100 200
