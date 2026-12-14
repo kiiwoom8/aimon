@@ -796,6 +796,7 @@ typedef struct {
     WCHAR title[128];                  // the main text
     WCHAR sub[64];                     // the small line
     WCHAR button[16];                  // the button label ("" = none)
+    WCHAR button2[16];                 // a second button beside it ("" = none; ALARM_PRE: 오늘 끄기, alarm_pre_click(2))
 } SecretaryCard;
 void secretary_card_show(const SecretaryCard *card);   // nothing while an alarm's card rings, but for that card itself
 void secretary_pre_card_hide(void);             // the upcoming-alarm card (SECRETARY_CARD_ALARM_PRE) goes when it is the one on show
@@ -815,7 +816,10 @@ void alarm_step(void);                          // UI thread: rings what is due,
 void alarm_wake(void);                          // any thread: the account's `alarms` document changed, or the PC slept
 BOOL alarm_ringing(void);                       // UI thread
 BOOL alarm_can_open(void);                      // signed in with Google and the module is on: the bubble offers 알람
-void alarm_pre_click(int which);               // the upcoming-alarm card's 이번만 건너뛰기 (0) or 열기 (1)
+void alarm_pre_click(int which);               // the upcoming-alarm card's 지금 끄기 (0), 열기 (1) or 오늘 끄기 (2)
+void alarm_off_today(BOOL on);                  // UI thread: 오늘 끄기 (every alarm of the account silent until the next 0:00) or, FALSE, 다시 켜기; queued, survives a restart
+long long alarm_off_until(void);                // server-clock ms the alarms stay off until, 0 = on
+void clock_iana_zone(char *out, size_t cch);    // this PC's time zone as an IANA name ("" = unknown)
 void alarm_card_click(int which);               // the card's 끄기 (0; a click on the balloon too) or 다시 알림 (1), or 끄기 after the sums (2: sent with mission 1)
 void alarm_guard_mode(void);                    // --alarms process: it rings in the ring window and owns the alarms while no Aimon runs
 void alarm_session_ending(void);                // Windows is signing out or shutting down: quitting starts no guard

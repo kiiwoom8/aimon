@@ -27,6 +27,8 @@
 #define alarm_can_open             t_alarm_can_open
 #define alarm_card_click           t_alarm_card_click
 #define alarm_pre_click            t_alarm_pre_click
+#define alarm_off_today           t_alarm_off_today
+#define alarm_off_until           t_alarm_off_until
 #define clock_shown                t_clock_shown
 #define clock_open                 t_clock_open
 #define alarm_guard_asked          t_alarm_guard_asked
@@ -112,12 +114,13 @@ static BOOL t_input(LASTINPUTINFO *lii) { lii->dwTime = t_tick() - (DWORD)t_idle
 BOOL t_away(void) { return t_is_away; }
 BOOL t_signed_in(void) { return TRUE; }
 BOOL t_identity(AimonId *id) { (void)id; return FALSE; }
-static char t_last_done[600], t_last_set[600];
+static char t_last_done[600], t_last_set[600], t_last_off[600];
 char *t_call(const char *fn, const char *args, int slot, char *why, int cch)
 {
     (void)slot; (void)why; (void)cch;
     if (strcmp(fn, "alarmDone") == 0 && args) snprintf(t_last_done, sizeof(t_last_done), "%s", args);
     if (strcmp(fn, "alarmSet") == 0 && args) snprintf(t_last_set, sizeof(t_last_set), "%s", args);
+    if (strcmp(fn, "alarmOff") == 0 && args) snprintf(t_last_off, sizeof(t_last_off), "%s", args);
     return NULL;
 }
 static int t_clock_up, t_clock_opened, t_guard_balloons;
@@ -793,6 +796,133 @@ int main(void)
             g_guard_balloon = NULL;
         }
         #undef LIST_PRE
+        fresh();
+        g_n = 0;
+    }
+
+    {   // 오늘 끄기: every alarm silent until the next 0:00; the notice has the button only for a ring before it
+        long long mid, fire, tom;
+        char fl[96], tmp[40], why[96];
+        SYSTEMTIME ut, lt;
+        FILETIME ft;
+        ULARGE_INTEGER uu;
+        Job oj;
+
+        g_cfg.module_alarm_slide = 1;
+        fresh();
+        ZeroMemory(g_noticed, sizeof(g_noticed));
+        g_pre_until = 0;
+        g_today_off = 0;
+        mid = next_midnight();
+        CHECK(mid > t_now && mid - t_now <= 25 * 3600000LL);
+        uu.QuadPart = (unsigned long long)mid * 10000ULL + 116444736000000000ULL;   // it is a local 0:00
+        ft.dwLowDateTime = uu.LowPart;
+        ft.dwHighDateTime = uu.HighPart;
+        CHECK(FileTimeToSystemTime(&ft, &ut) && SystemTimeToTzSpecificLocalTime(NULL, &ut, &lt) && lt.wHour == 0 && lt.wMinute == 0);
+        t_now = mid - 6 * 3600000LL;                               // about 18:00 local
+        mid = next_midnight();
+        CHECK(mid > t_now && mid - t_now <= 7 * 3600000LL);
+        fire = t_now + 30 * 60000LL;
+        tom = fire + 24 * 3600000LL;                               // tomorrow's ring, after 0:00
+        ll_str(fl, fire);
+        strcat(fl, ",");
+        ll_str(fl + strlen(fl), tom);
+        list_pre("pc", "alarm", 15, 0, fl);
+        go(0);
+        go(14 * 60000LL);
+        go(60000);
+        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.button[0] && t_card.button2[0] &&
+              wcscmp(t_card.button2, text_in(1, T_AL_OFFDAY)) == 0);
+        CHECK(t_alarm_off_until() == 0);
+        // 오늘 끄기: one queued job; today's rings leave the list, tomorrow's stay; the alarms are off until 0:00
+        t_card_up = FALSE;
+        t_alarm_pre_click(2);
+        CHECK(g_njobs == 1 && strcmp(last_act(), "offday") == 0 && g_jobs[0].at == mid && g_jobs[0].w == t_now);
+        CHECK(g_al[0].nf == 1 && g_al[0].fires[0] == tom);
+        CHECK(t_alarm_off_until() == mid);
+        // it survives a restart: the file keeps the job and the list, and the load applies the job again
+        snprintf(g_acct, sizeof(g_acct), "acct1");
+        free(g_raw);
+        g_raw = _strdup("{\"now\":1,\"items\":[],\"phone\":0,\"armed\":0}");
+        alarms_save();
+        oj = g_jobs[0];
+        g_n = g_njobs = 0;
+        g_today_off = 0;
+        g_acct[0] = 0;
+        alarms_load();
+        CHECK(g_njobs == 1 && strcmp(g_jobs[0].act, "offday") == 0 && g_jobs[0].at == oj.at && g_jobs[0].w == oj.w && t_alarm_off_until() == mid);
+        // what goes to the server: the account call, no alarm id and no answer act
+        t_last_off[0] = 0;
+        free(send_done(&oj, why, sizeof(why)));
+        CHECK(strstr(t_last_off, "\"req\":\"pca") && strstr(t_last_off, "\"on\":1") && !strstr(t_last_off, "\"id\"") && !strstr(t_last_off, "\"act\""));
+        CHECK(job_effect(&oj, "{}") == 3);
+        // the server's view has the window end: parsed, and a timer is not touched by it
+        {
+            char v[400];
+            strcpy(v, "{\"now\":1,\"items\":[{\"id\":\"a1\",\"kind\":\"alarm\",\"label\":\"x\",\"on\":1,\"dev\":\"pc\",\"snz\":5,\"rev\":1,\"fires\":[]},"
+                       "{\"id\":\"t1\",\"kind\":\"timer\",\"label\":\"t\",\"on\":1,\"dev\":\"pc\",\"rev\":1,\"fires\":[");
+            ll_str(tmp, t_now + 600000LL);
+            strcat(v, tmp);
+            strcat(v, "]}],\"phone\":0,\"armed\":0,\"off\":");
+            ll_str(tmp, mid);
+            strcat(v, tmp);
+            strcat(v, "}");
+            g_njobs = 0;
+            g_today_off = 0;
+            CHECK(read_view(v) && g_today_off == mid && t_alarm_off_until() == mid);
+            CHECK(g_n == 2 && g_al[1].nf == 1);
+            // an offday job applied over a view that does not have it yet drops only the alarm's rings, never a timer's
+            g_today_off = 0;
+            apply_done(&oj);
+            CHECK(g_al[1].nf == 1 && g_today_off == mid);
+        }
+        // an answer with an old view (off 0) after a 다시 켜기: stays on
+        g_today_off = 0;
+        CHECK(t_alarm_off_until() == 0);
+        // the day ends by itself, with no write
+        g_today_off = mid;
+        t_now = mid;
+        CHECK(t_alarm_off_until() == 0);
+        // the answer card, then 되돌리기 through the same queue
+        t_now = mid - 6 * 3600000LL;
+        fresh();
+        ll_str(fl, t_now + 3 * 3600000LL);
+        list_pre("pc", "alarm", 15, 0, fl);
+        g_njobs = 0;
+        t_alarm_off_today(TRUE);
+        CHECK(g_njobs == 1 && t_alarm_off_until() == mid && g_al[0].nf == 0);
+        oj = g_jobs[0];
+        t_card_up = FALSE;
+        conf_post(&oj, 3);
+        go(0);
+        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && wcscmp(t_card.title, text_in(1, T_AL_OFFDAY_ALL)) == 0 &&
+              wcscmp(t_card.sub, text_in(1, T_AL_OFFDAY_BACK)) == 0 && t_card.button[0] && !t_card.button2[0] && g_pre_mode == 2);
+        t_alarm_pre_click(0);
+        CHECK(g_njobs == 2 && strcmp(last_act(), "onday") == 0 && t_alarm_off_until() == 0 && g_pre_mode == 0);
+        oj = g_jobs[g_njobs - 1];
+        t_last_off[0] = 0;
+        free(send_done(&oj, why, sizeof(why)));
+        CHECK(strstr(t_last_off, "\"on\":0") && !strstr(t_last_off, "\"id\""));
+        CHECK(job_effect(&oj, "{}") == 4);
+        t_card_up = FALSE;
+        conf_post(&oj, 4);
+        go(0);
+        CHECK(t_card_up && wcscmp(t_card.when, text_in(1, T_AL_OFFDAY_ON)) == 0);
+        // a ring after 0:00 gets 지금 끄기 only
+        fresh();
+        ZeroMemory(g_noticed, sizeof(g_noticed));
+        g_pre_until = 0;
+        g_today_off = 0;
+        t_now = mid - 6 * 3600000LL;
+        ll_str(fl, mid + 30 * 60000LL);                            // 0:30, the notice (2 h before) comes at 22:30
+        list_pre("pc", "alarm", 120, 0, fl);
+        t_card_up = FALSE;
+        go(0);
+        go(mid + 30 * 60000LL - 130 * 60000LL - t_now);
+        go(10 * 60000LL);
+        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.button[0] && !t_card.button2[0] && t_now < mid);
+        g_njobs = 0;
+        g_today_off = 0;
         fresh();
         g_n = 0;
     }

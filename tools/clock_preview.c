@@ -378,6 +378,15 @@ static void behaviour(void)
     save(L"light-100-timer-undo");
     CHECK(click_hit(H_UNDO, NULL, 0) && L.nvis == 1, "undo");
     CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && g_tab == TAB_ALARM && L.nvis == 3, "back to the alarms: the three alarms");
+    {   // 오늘 끄기 sits in the header of the alarm tab only, above the list, inside the window
+        int i, n = 0, ok = 1;
+        for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_OFFDAY) { ++n; ok = ok && g_h[i].r.bottom <= L.list_t && g_h[i].r.right <= L.W && g_h[i].r.left > 0; }
+        CHECK(n == 1 && ok, "the 오늘 끄기 button is in the alarm tab's header");
+        click_hit(H_TAB, NULL, TAB_TIMER);
+        for (i = 0, n = 0; i < g_nh; ++i) if (g_h[i].k == H_OFFDAY) ++n;
+        CHECK(n == 0, "and not on the timer tab");
+        click_hit(H_TAB, NULL, TAB_ALARM);
+    }
     SetWindowTextW(g_ed_new, L"");
 
     // 알람 추가: no field; the button opens a draft, its arrows and days set it, 저장 queues one add

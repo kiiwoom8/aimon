@@ -57,7 +57,7 @@ static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
 static volatile LONG g_stop, g_wake, g_inited, g_dirty;
 static volatile LONG g_conf_new;          // the worker finished a 지금 끄기 / 되돌리기: g_conf says which (the UI thread shows its card)
-static struct { char id[16]; long long at; int mode; } g_conf;   // under g_cs; mode 1 = turned off, 2 = turned on again
+static struct { char id[16]; long long at; int mode; } g_conf;   // under g_cs; mode 1 = turned off, 2 = turned on again, 3 = 오늘 끄기, 4 = 오늘 끄기 taken back
 static volatile LONG g_skip_stale;        // a 이번만 건너뛰기 the server did not take (the ring had changed)
 static volatile LONG g_tone_check;        // a new list came: the worker looks at its tones
 static volatile LONG g_tries;             // reads of the list finished, whatever came of them
@@ -66,6 +66,7 @@ static volatile LONG g_tries;             // reads of the list finished, whateve
 static Alarm g_al[AL_MAX];
 static int g_n, g_phone, g_armed;
 static long long g_off;                   // the server's clock minus this PC's
+static long long g_today_off;             // 오늘 끄기: every alarm stays silent until this time (server clock, ms); 0 = not off
 static char g_acct[48], *g_raw;           // the account and the server's answer as it came
 static Job g_jobs[AL_JOBS];
 static int g_njobs;
@@ -204,6 +205,8 @@ static BOOL read_view(const char *v)
     g_n = n;
     g_phone = get_int(v, "phone");
     g_armed = get_int(v, "armed");
+    f = tailmon_jfind(v, "off");
+    g_today_off = f ? tailmon_jnum(f) : 0;
     return TRUE;
 }
 
@@ -217,10 +220,24 @@ static Alarm *find(const char *id)
 // What an answer to a ring does to our copy of the list, as alarmDone_ of server/Alarms.js does to the account's. Under g_cs.
 static void apply_done(const Job *j)
 {
-    Alarm *a = find(j->id);
+    Alarm *a;
     BOOL again;
     int i, k, n = 0;
 
+    if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "onday") == 0) {   // 오늘 끄기 / 다시 켜기: no alarm of the account, not a timer, rings until j->at
+        if (strcmp(j->act, "onday") == 0) { g_today_off = 0; return; }   // the rings it left out stay left out (as the server does)
+        g_today_off = j->at;
+        for (k = 0; k < g_n; ++k) {
+            Alarm *x = &g_al[k];
+            if (x->timer) continue;
+            for (i = 0, n = 0; i < x->nf; ++i) if (x->fires[i] < j->w || x->fires[i] >= j->at) x->fires[n++] = x->fires[i];
+            x->nf = n;
+            if (x->live >= j->w && x->live < j->at) x->live = 0;
+            if (x->snooze >= j->w && x->snooze < j->at) x->snooze = 0;
+        }
+        return;
+    }
+    a = find(j->id);
     if (!a) return;
     if (strcmp(j->act, "skip") == 0) {   // 이번만 건너뛰기: that one ring only (the server leaves it out of the list the same way)
         for (i = 0; i < a->nf; ++i) if (a->fires[i] != j->at) a->fires[n++] = a->fires[i];
@@ -398,6 +415,7 @@ static BOOL account_ready(void)
     if (changed) {
         g_n = g_njobs = g_nmissed = 0;
         g_off = 0;
+        g_today_off = 0;
         free(g_raw);
         g_raw = NULL;
         snprintf(g_acct, sizeof(g_acct), "%s", ok ? id.account : "");
@@ -440,6 +458,19 @@ static char *send_done(const Job *j, char *why, int cch)
     char *v;
     aimon_buf_str(&b, "{\"req\":");
     aimon_buf_json(&b, j->req);
+    if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "onday") == 0) {   // 오늘 끄기 / 다시 켜기 for the whole account; the server counts the day in this PC's zone
+        char tz[64];
+        clock_iana_zone(tz, sizeof(tz));
+        aimon_buf_str(&b, strcmp(j->act, "offday") == 0 ? ",\"on\":1" : ",\"on\":0");
+        if (tz[0]) {
+            aimon_buf_str(&b, ",\"tz\":");
+            aimon_buf_json(&b, tz);
+        }
+        aimon_buf_str(&b, "}");
+        v = b.failed ? NULL : tailmon_call("alarmOff", b.p, AL_SLOT, why, cch);
+        free(b.p);
+        return v;
+    }
     aimon_buf_str(&b, ",\"id\":");
     aimon_buf_json(&b, j->id);
     if (strcmp(j->act, "skip") == 0) {   // not an answer to a ring: one change of the alarm, which the server refuses when that ring is no longer the next
@@ -659,6 +690,8 @@ static int job_effect(const Job *j, const char *v)
         if (stored && strncmp(stored, "false", 5) == 0) { InterlockedExchange(&g_skip_stale, 1); return 0; }
         return 1;
     }
+    if (strcmp(j->act, "offday") == 0) return 3;
+    if (strcmp(j->act, "onday") == 0) return 4;
     return strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0 ? 2 : 0;
 }
 
@@ -702,9 +735,15 @@ static DWORD WINAPI alarm_worker(LPVOID param)
             if ((long)(now - retry_at) < 0 && !g_wake) continue;
             InterlockedExchange(&g_wake, 0);
             why[0] = 0;
-            v = send_done(&job, why, sizeof(why));
+            if (strcmp(job.act, "offday") == 0 && local_utc_ms() + g_off >= job.at) {   // the day it was for has ended while it waited: it must not switch the next day off
+                v = NULL;
+                refused = TRUE;
+                snprintf(why, sizeof(why), "invalid_argument: the day ended");
+            } else {
+                v = send_done(&job, why, sizeof(why));
+                refused = !v && (strstr(why, "invalid_argument") || strstr(why, "not_found"));
+            }
             fx = v ? job_effect(&job, v) : 0;
-            refused = !v && (strstr(why, "invalid_argument") || strstr(why, "not_found"));
             ok = v || refused || local_utc_ms() - job.w > AL_JOB_KEEP;
             if (ok) {
                 EnterCriticalSection(&g_cs);
@@ -872,6 +911,58 @@ static void answer_m(const char *id, long long at, const char *act, BOOL mission
 }
 
 static void answer(const char *id, long long at, const char *act) { answer_m(id, at, act, FALSE); }
+
+// The next 0:00 of this PC's day, on the server's clock (ms): when 오늘 끄기 ends. DST makes a day 23 or 25 hours, so the local
+// midnight is converted back to UTC rather than 24 h added.
+static long long next_midnight(void)
+{
+    SYSTEMTIME utc, loc, mid;
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    long long at, off;
+
+    u.QuadPart = (unsigned long long)local_utc_ms() * 10000ULL + 116444736000000000ULL;
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(NULL, &utc, &loc)) return 0;
+    loc.wHour = loc.wMinute = loc.wSecond = loc.wMilliseconds = 0;
+    if (!SystemTimeToFileTime(&loc, &ft)) return 0;
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    u.QuadPart += 864000000000ULL;   // the next day's date, as a wall-clock time
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    if (!FileTimeToSystemTime(&ft, &loc) || !TzSpecificLocalTimeToSystemTime(NULL, &loc, &mid) || !SystemTimeToFileTime(&mid, &ft)) return 0;
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    at = (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
+    EnterCriticalSection(&g_cs);
+    off = g_off;
+    LeaveCriticalSection(&g_cs);
+    return at + off;
+}
+
+// 오늘 끄기 (on) / 다시 켜기 (!on) of every alarm: queued like any answer, so it survives no network and a restart.
+void alarm_off_today(BOOL on)
+{
+    long long until;
+    if (!g_inited) return;
+    until = on ? next_midnight() : 0;
+    if (on && !until) return;
+    answer("-", until, on ? "offday" : "onday");
+}
+
+// The time the alarms stay off until (ms, server clock), 0 = they are on.
+long long alarm_off_until(void)
+{
+    long long until, now;
+    if (!g_inited) return 0;   // the lock is made with the core: the clock window may be drawn without it (clock_preview)
+    now = server_now();
+    EnterCriticalSection(&g_cs);
+    until = g_today_off;
+    LeaveCriticalSection(&g_cs);
+    return until > now ? until : 0;
+}
 
 BOOL alarm_ringing(void) { return g_ring.on; }
 
@@ -1151,6 +1242,10 @@ static void pre_show(const Alarm *a, long long at, long long now)
     lstrcpynW(c.title, a->label[0] ? a->label : TX(T_AL_ALARM), 128);
     lstrcpynW(c.sub, TX(T_AL_UPCOMING), 64);
     lstrcpynW(c.button, TX(T_AL_SKIP), 16);
+    {   // 오늘 끄기 only for a ring that is still today (a ring after 0:00 is not what it would silence)
+        long long mid = next_midnight();
+        if (mid && at < mid) lstrcpynW(c.button2, TX(T_AL_OFFDAY), 16);
+    }
     lstrcpynW(c.close, TX(T_AL_OPEN), 16);
     _snwprintf(text, 160, L"%ls · %ls", hm, c.title);
     text[159] = 0;
@@ -1234,9 +1329,32 @@ static void conf_show(long long now)
     snprintf(id, sizeof(id), "%s", g_conf.id);
     at = g_conf.at;
     mode = g_conf.mode;
-    if ((p = find(id)) != NULL) { a = *p; next = next_regular(p, at); have = TRUE; }
+    if (mode >= 3) have = TRUE;
+    else if ((p = find(id)) != NULL) { a = *p; next = next_regular(p, at); have = TRUE; }
     LeaveCriticalSection(&g_cs);
     if (!have || g_guard) return;
+    if (mode == 3) {   // 오늘 끄기: all alarms stay silent until 0:00; 되돌리기 for a while
+        ZeroMemory(&c, sizeof(c));
+        c.kind = SECRETARY_CARD_ALARM_PRE;
+        lstrcpynW(c.when, TX(T_AL_OFFDAY_DONE), 24);
+        lstrcpynW(c.title, TX(T_AL_OFFDAY_ALL), 128);
+        lstrcpynW(c.sub, TX(T_AL_OFFDAY_BACK), 64);
+        lstrcpynW(c.button, TX(T_CL_UNDO), 16);
+        c.life_ms = 20000;
+        g_pre_id[0] = 0;
+        g_pre_at = at;
+        g_pre_mode = 2;
+        g_pre_until = GetTickCount() + 20000;
+        if (!g_pre_until) g_pre_until = 1;
+        secretary_card_show(&c);
+        if (!secretary_note_shown()) tray_balloon(c.title, c.sub);
+        app_log(L"alarm: off for today, card");
+        return;
+    }
+    if (mode == 4) {
+        notice_card(TX(T_AL_OFFDAY_ON), TX(T_AL_OFFDAY_ALL_ON), 8000);
+        return;
+    }
     clock_text(at, hm, 16);
     if (mode == 2) {
         WCHAR when[24];
@@ -1282,6 +1400,18 @@ static void conf_show(long long now)
 // The card's 지금 끄기 (0) or 열기 (1); on the card after it, 되돌리기 (0).
 void alarm_pre_click(int which)
 {
+    if (g_pre_mode == 2) {   // the card after 오늘 끄기: 되돌리기 turns the alarms on again
+        if (which == 0) alarm_off_today(FALSE);
+        g_pre_mode = 0;
+        g_pre_until = 0;
+        alarm_step();
+        return;
+    }
+    if (which == 2) {   // 오늘 끄기 on the upcoming card
+        g_pre_id[0] = 0;
+        alarm_off_today(TRUE);
+        return;
+    }
     if (g_pre_mode == 1) {   // 되돌리기: through the same queue, so it survives no network and a restart
         if (which == 0 && g_pre_id[0] && g_pre_at - server_now() > 5000) answer(g_pre_id, g_pre_at, g_pre_once ? "reon" : "unskip");
         g_pre_id[0] = 0;

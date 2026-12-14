@@ -2601,7 +2601,7 @@ static BOOL note_motion = TRUE;
 static void make_theme(void);
 static HWND note;
 static Canvas note_canvas;
-static WCHAR note_when[24], note_title[128], note_sub[64], note_button[16], note_close[16];
+static WCHAR note_when[24], note_title[128], note_sub[64], note_button[16], note_button2[16], note_close[16];
 static int note_kind;                       // 0 the schedule card, SECRETARY_CARD_FILE, _NOTE, _TIP
 static int note_canvas_h;
 static BOOL note_on, note_dirty, note_left, note_hover;
@@ -2617,10 +2617,15 @@ BOOL secretary_note_shown(void) { return note_on; }
 
 static int note_height(void) { return note_kind != 0 ? NOTE_H_FILE : NOTE_H; }   // a received file, a finished download, the handoff, note and tip cards
 // The card's own words for its close label (a tip says 괜찮아요: that one means "never again"); 닫기 by default.
-static int note_close_w(void) { return note_close[0] ? 72 : 46; }
+static int note_close_w(void) { return note_button2[0] ? 48 : note_close[0] ? 72 : 46; }
 
 // The button of a file card, in 96-dpi card coordinates.
-static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 68, ITEM_X + 6 + 100, CARD_Y + 68 + AT_BTN_H}; }   // the primary action: 36 px
+static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 68, ITEM_X + 6 + (note_button2[0] ? 80 : 100), CARD_Y + 68 + AT_BTN_H}; }   // the primary action: 36 px
+static RECT note_button2_rect(void)   // a second action (the upcoming-alarm card's 오늘 끄기), tonal, 6 px after the primary
+{
+    RECT b = note_button_rect();
+    return (RECT){b.right + 6, b.top, b.right + 6 + 80, b.bottom};
+}
 static RECT note_close_rect(void)   // the secondary action, tonal, 8 px from the primary
 {
     int right = CARD_X + CARD_W - 6;
@@ -2682,13 +2687,17 @@ static void draw_note(void)
     if (GdipCreatePen1(card_edge, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
     if (note_kind != 0) {   // a received file, a finished download, a handoff card, a note or a shortcut tip: its text, a small line, a button (and a close label)
         int tx = ITEM_X + 6, tw = right - 10 - tx;
-        RECT b = note_button_rect(), cb = note_close_rect();
+        RECT b = note_button_rect(), cb = note_close_rect(), b2 = note_button2_rect();
         text96(g, brush, font_strong, format_left, note_title, tx, CARD_Y + 8, tw, 20, bt->ink);
         text96(g, brush, font_strong, format_left, note_when, tx, CARD_Y + 28, tw, 20, bt->acc);
         text96(g, brush, font_small, format_left, note_sub, tx, CARD_Y + 48, tw, 18, bt->ink3);
         if (note_button[0]) {
             fill96(g, brush, b.left, b.top, b.right, b.bottom, AT_R_SM, note_hover ? bt->acc_hover : bt->acc);
             text96_fit(g, brush, font_btn, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
+        }
+        if (note_button2[0] && note_button[0]) {
+            fill96(g, brush, b2.left, b2.top, b2.right, b2.bottom, AT_R_SM, bt->surface2);
+            text96_fit(g, brush, font_btn, format_center, note_button2, b2.left, b2.top, b2.right - b2.left, b2.bottom - b2.top, bt->ink);
         }
         fill96(g, brush, cb.left, cb.top, cb.right, cb.bottom, AT_R_SM, bt->surface2);   // tonal: surface-2 under the label
         text96_fit(g, brush, font_btn, format_center, note_close[0] ? note_close : TX(T_CLOSE), cb.left, cb.top, cb.right - cb.left, cb.bottom - cb.top, bt->ink2);   // 닫기
@@ -2773,6 +2782,7 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
     if (fresh) note_arm(life_ms);
     note_kind = 0;
     note_close[0] = 0;
+    note_button2[0] = 0;
     lstrcpynW(note_when, when, 24);
     lstrcpynW(note_title, title, 128);
     note_open(TRUE);
@@ -2784,7 +2794,7 @@ void secretary_card_show(const SecretaryCard *card)
     BOOL same, fresh;
     if (!note || !pet || !card || (note_rings() && card->kind != SECRETARY_CARD_ALARM)) return;
     same = note_on && note_kind == card->kind && wcscmp(note_when, card->when) == 0 && wcscmp(note_title, card->title) == 0 &&
-           wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0 && wcscmp(note_close, card->close) == 0;
+           wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0 && wcscmp(note_button2, card->button2) == 0 && wcscmp(note_close, card->close) == 0;
     if (same) return;
     fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
     if (card->kind == SECRETARY_CARD_ALARM && card->button[0]) note_arm(0);   // as long as it rings
@@ -2794,6 +2804,7 @@ void secretary_card_show(const SecretaryCard *card)
     lstrcpynW(note_title, card->title, 128);
     lstrcpynW(note_sub, card->sub, 64);
     lstrcpynW(note_button, card->button, 16);
+    lstrcpynW(note_button2, card->button2, 16);
     lstrcpynW(note_close, card->close, 16);
     note_open(TRUE);
 }
@@ -6289,6 +6300,15 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                     else if (kind == SECRETARY_CARD_ALARM_PRE) alarm_pre_click(0);
                     else handoff_card_button(kind);
                     return 0;
+                }
+                if (note_button2[0]) {   // the second button: the upcoming-alarm card's 오늘 끄기
+                    RECT b2 = note_button2_rect();
+                    if (mx >= b2.left && mx < b2.right && my >= b2.top && my < b2.bottom) {
+                        int kind = note_kind;
+                        secretary_note_hide();
+                        if (kind == SECRETARY_CARD_ALARM_PRE) alarm_pre_click(2);
+                        return 0;
+                    }
                 }
                 // the close label of a tip says 괜찮아요: that is "never again"; a click elsewhere on any card only closes it
                 if (note_close[0] && mx >= CARD_X + CARD_W - 6 - note_close_w() && my >= CARD_Y + 66) {

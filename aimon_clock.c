@@ -132,13 +132,14 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
 enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_SKIP, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
-       H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY };   // 알람 추가 (저장 while the draft is open) and the draft's controls: i 0 hour, 1 minute, d +1 / -1
+       H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY, H_OFFDAY };   // 알람 추가 (저장 while the draft is open) and the draft's controls: i 0 hour, 1 minute, d +1 / -1
 typedef struct { int k, i, d; RECT r; } Hit;
 #define CL_HITS 600
 static Hit g_h[CL_HITS];
 static int g_nh;
 static struct { int W, H, head_h, tabs_y, quick_y, sw_y, list_t, list_b, content_h, scroll_max, nvis; RECT field, undo, send; BOOL undo_on; } L;
 static Hit g_hover, g_press;
+static BOOL g_off_seen;                       // the 오늘 끄기 bar as last drawn
 static BOOL g_new_on;                         // the draft of a new alarm is open
 static int g_new_min, g_new_days;             // its minute of the day and its days
 
@@ -272,6 +273,8 @@ static void iana_zone(char *out, size_t cch)
     }
     FreeLibrary(icu);
 }
+
+void clock_iana_zone(char *out, size_t cch) { iana_zone(out, cch); }
 
 // ---------------------------------------------------------------------------
 // The server's view
@@ -1457,6 +1460,7 @@ static void layout(void)
     L.tabs_y = S(10);   // the tabs stand in the header row, where a title would be
     L.quick_y = L.head_h;
     if (g_tab == TAB_TIMER) L.head_h += S(48);
+    if (g_tab == TAB_ALARM) L.head_h += S(48);   // the 오늘 끄기 bar
     L.undo_on = g_gone_id[0] != 0;
     L.sw_y = L.head_h;
     if (g_tab == TAB_SW) L.head_h += S(148);
@@ -1488,6 +1492,7 @@ static void layout(void)
         int q, qw = (L.W - 2 * S(12) - (CL_QUICKS - 1) * S(6)) / CL_QUICKS;
         for (q = 0; q < CL_QUICKS; ++q) hit_add(H_QUICK, 0, q, R(S(12) + q * (qw + S(6)), L.quick_y + S(4), S(12) + q * (qw + S(6)) + qw, L.quick_y + S(40)));
     }
+    if (g_tab == TAB_ALARM) hit_add(H_OFFDAY, 0, 0, R(L.W - S(12) - S(124), L.quick_y + S(4), L.W - S(12), L.quick_y + S(40)));
     if (g_tab == TAB_SW) {
         int bw = S(132), bh = S(44), by = L.sw_y + S(88), cx = L.W / 2;
         hit_add(H_SWSIDE, 0, 0, R(cx - S(10) - bw, by, cx - S(10), by + bh));
@@ -2084,6 +2089,18 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
             _snwprintf(q, 32, TX(T_CL_MIN_N), QUICK[h->d]);
             q[31] = 0;
             draw_chip(g, br, h->r, q, is_hot(h), TRUE, FALSE);   // lit: unlit chips are the card colour and the header is not a card
+        }
+    }
+    if (g_tab == TAB_ALARM) {   // 오늘 끄기: every alarm silent until 0:00; while it is on, the bar says so and the button turns them on again
+        BOOL off = alarm_off_until() != 0;
+        for (i = 0; i < g_nh; ++i) {
+            const Hit *h = &g_h[i];
+            if (h->k != H_OFFDAY) continue;
+            if (off) {
+                RECT t = R(S(16), h->r.top, h->r.left - S(8), h->r.bottom);
+                ptext(g, br, f_row, sf_line, TX(T_CL_OFFDAY_BAR), t, P.ink2);
+            }
+            draw_chip(g, br, h->r, TX(off ? T_CL_OFFDAY_ON : T_AL_OFFDAY), is_hot(h), off, FALSE);
         }
     }
     if (g_tab == TAB_SW) {
@@ -2700,6 +2717,11 @@ static void activate(const Hit *h)
         SetTimer(g_win, CL_TM_UNDO, CL_UNDO_MS, NULL);
         rows_rebuild();
         break;
+    case H_OFFDAY:
+        alarm_off_today(alarm_off_until() == 0);
+        g_off_seen = alarm_off_until() != 0;
+        relayout();
+        return;
     case H_UNDO:
         g_gone_id[0] = 0;
         KillTimer(g_win, CL_TM_UNDO);
@@ -2955,6 +2977,10 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp == CL_TM_FRAME && wnd == g_win) {
             RECT d = R(0, L.sw_y, L.W, L.sw_y + S(88));
             InvalidateRect(wnd, &d, FALSE);
+        }
+        else if (wp == CL_TM_TICK && g_tab == TAB_ALARM && wnd == g_win) {   // 오늘 끄기 was switched on another device, or 0:00 came
+            BOOL off = alarm_off_until() != 0;
+            if (off != g_off_seen) { g_off_seen = off; InvalidateRect(wnd, NULL, FALSE); }
         }
         else if (wp == CL_TM_TICK && ((g_tab == TAB_TIMER && L.nvis) || (g_tab == TAB_WORLD && !g_wq_on)) && wnd == g_win) {
             RECT list = R(0, L.list_t, L.W, L.list_b);
