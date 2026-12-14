@@ -400,7 +400,11 @@ public class ClockSheetTest {
                     View last = null;
                     for (int i = 0; i < page.getChildCount(); i++) if (page.getChildAt(i).getVisibility() != View.GONE) last = page.getChildAt(i);
                     assertNotNull(last);
-                    assertEquals("bottom control pinned on tab " + k, page.getHeight() - page.getPaddingBottom(), last.getBottom(), 1);
+                    // pinned = its bottom margin from the page's bottom (알람 추가 keeps 12 dp under it; CI 2026-12-15: 376 expected, 364 was)
+                    int under = last.getLayoutParams() instanceof ViewGroup.MarginLayoutParams
+                            ? ((ViewGroup.MarginLayoutParams) last.getLayoutParams()).bottomMargin : 0;
+                    assertEquals("bottom control pinned on tab " + k + " at " + wh[0] + "x" + wh[1],
+                            page.getHeight() - page.getPaddingBottom() - under, last.getBottom(), 1);
                 }
                 if (wh[1] == 2200) {
                     View scroll = ((ViewGroup) alarms).getChildAt(0);
