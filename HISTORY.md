@@ -6156,6 +6156,31 @@ other lines are new forms with no clips at all, not gaps.
   `refine_max_step` 0.09, Nyamo guard `order` 2-9 (the sheet's own copy of the stance read 4.1 % smaller in the head
   check: the ears flatten) and 0.05 instead of `no_refine`.
 
+### 2026-12-15: the phone's 알람 sheet: 저장 under an open alarm, a picked sound file comes back to the sheet (`ClockActivity.java`, `ClockAlarms.java`)
+
+Kim, with a screenshot of an alarm open in the phone's sheet: "from this, the bottom button should be save instead of add new
+alarm", "when i choose default sound -> choose file then choose a wav file, i'm forced to go home screen", and a wish to choose
+a section of a song.
+
+- **The home screen.** `ClockActivity.onStop` ends the sheet whenever it is left (home, another app, the screen off). The
+  system's file picker (`ACTION_OPEN_DOCUMENT`, started for a result) covers the sheet, so the sheet ended under it; when the
+  picker closed, the sheet's task (`taskAffinity` `.clock`) was empty and Android showed the home screen. The section editor
+  that follows a pick (`AlarmToneEditor`, 2026-12-12) was therefore never reached on a phone: to the owner the feature did
+  not exist. Now `picking` is set before the picker starts and cleared in `onActivityResult`; `onStop` still sends what
+  waits (`sheet.flush`) but ends nothing while it is set (`endsOnStop`). The alarm's id is kept in `onSaveInstanceState`,
+  so a sheet Android ended under the picker (a 40 MiB file, low memory) still takes the result; the owner on that path is
+  `Account.current`, never written to the bundle (another account's view has no such alarm id, and the `item == null` guard
+  drops the file).
+- **저장.** With an alarm's row open the bottom button reads 저장 (`NT_SAVE`) instead of 알람 추가: it sends the typed name,
+  hides the keyboard and closes the row. Every change is still sent as it is made (no draft, nothing to discard); with no
+  row open the button is 알람 추가 as before, so a second alarm is added after 저장.
+- **알람 소리's menu** has 구간 다시 고르기 (`CK_TONE_PART`) first when the alarm has a sound of its own: the saved file is
+  fetched (`AlarmToneUpload.existing`) and the editor opens on it; 저장한 소리 uses the same helper (`openSaved`). While a
+  picked or saved file is copied and hashed a 소리를 준비하는 중… toast shows (`CK_TONE_PREP`).
+- Tests: `ClockSheetTest.pageDrawsEveryState` (알람 추가 with no row open, 저장 with one; a tap closes the row and asks for
+  no time), `sheetEndsOnStopUnlessThePickerIsOpen`. `tools/android_javac.sh` passes; the picker's return itself is not run
+  on a phone or an emulator (it needs the system's picker).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
@@ -6547,6 +6572,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 352 | 4127597, d5c25d7, c35abb1, 2f67ec3, this commit | 12-14 | Aimon | 오늘 끄기 (Kim: "add turn off for today in aimon alarm on both notification and its core. keep the current turn off alarm with bubble chat"): one state on the server (`alarms.off` windows, `alarmOff`), every alarm fire, not timers, quiet until the next local 0:00 with no write at 0:00; phone notification, pet card and 알람 sheet, PC card and 알람 window, web alarm card; 지금 끄기 unchanged. The tz an off call sends ends its window but is not stored (a review found it rewrote the account's zone). |
 | 353 | c0e65fc, this commit | 12-14 | Aimon | 클립보드 보내기 is no module (Kim: "in send a file, let me choose between send a clipboard and send a file. remove send clipboard from modules tab"): 파일 보내기 always asks; `clip` frozen at 1 on the server, dropped from `MOD_KEYS`, `[modules]`, the 모듈 tab and submenu; the phone's Handoff poll and the PC's whoami run while signed in. |
 | 354 | This commit | 12-14 | Aimon | Nyamong's first clips, 6 of 29 (Kim: "generate nyamong assets. i'm ordering this several times", then a screenshot of Studio at 0/29): `idle_breath`, `idle_sit`, `sleep_loop` and `hang_loop` from her approved hubs (no image), `sit_down` from one Gemini Nano Banana sheet (Antigravity CLI `agy -p`, the ruler canvas attached, white keyed out) and `stand_up` its reverse; `place` moved the sit hub and `idle_sit` 0.115 body heights onto sit_down's planted paws. The anim check passes, head steps 1.5 %. Gemini's walk drew cells 4-8 1.37x the ruler's cell 1 and failed (set aside; docs/ART_TODO.md). No pack yet, so she still plays Nyamo. ChatGPT's allowance was above 90 % used; this order's five Gemini images are spent. |
+| 355 | 3753124, 016627e | 12-15 | Aimon | The phone's 알람 sheet: a picked sound file comes back to the sheet, and the bottom button is 저장 while an alarm is open (Kim: "when i choose default sound -> choose file then choose a wav file, i'm forced to go home screen"; "the bottom button should be save instead of add new alarm"). Cause of the first: `ClockActivity.onStop` ended the sheet under the system's file picker, so its task was empty when the picker closed (the home screen) and the section editor behind the pick was never reached on a phone. `picking` keeps the sheet while the picker is in front (`endsOnStop`), the alarm's id survives the sheet's end under the picker (`onSaveInstanceState`, never the account key). 저장 (`NT_SAVE`) sends the typed name, hides the keyboard and closes the row; changes are still sent as they are made. 알람 소리's menu gains 구간 다시 고르기 (`CK_TONE_PART`) for an alarm with its own sound; 소리를 준비하는 중… while a file is copied and hashed. `ClockSheetTest` (저장 / 알람 추가, `sheetEndsOnStopUnlessThePickerIsOpen`); `tools/android_javac.sh` passes; not run on a phone. | `ClockActivity.java`, `ClockAlarms.java`, `Tx.java`, `ClockSheetTest.java`, docs/ANDROID.md "알람" |
 | 338 | dad7a6c | 12-13 | Aimon | Offline means no Aimon on that device (Kim: "When there is no network connection, aimon appears on phone though sync between device ... could be broken"). Phone: `TailmonService.netUp` (default-network callback, an answer to a request sent after the last network event, under one lock); PC: `g_net_down` generation (a transport failure while `InternetGetConnectedState` says no link, two transport failures of one generation in a row since a virtual adapter keeps that call TRUE, a 2 s link watch). 3 s after the loss a holder walks off; the summon orb stays dimmed with 네트워크 연결 필요 and a tap says why and sends nothing; back online the owner renews and teleports in. Arrival only on the device's own grant (owner, `clear`, not parked, `ownAt` > 0, valid lease): `showAhead` / `show_ahead`, the parked fresh resume and every relay-word show are gone; a relay `gone` is never `clear` (연우: it desynced `handTo_`'s `from`). | Offline: no Aimon, orb stays |
 | 337 | This commit | 12-13 | Aimon | Windows capture retries a busy clipboard without blocking and publishes either image format; a newer capture wins. PNG creation requires a free filename, even when every numbered slot is taken. Android keeps the editor open until the selected image is copied. | Default capture copies the image |
 | 336 | This commit | 12-13 | Aimon | The phone's tap-through yield is gone (the owner: "disable transparent aimon while using phone, as it delays using aimon and rather reduce usability of it on mobile"): a tap outside her window no longer makes her window NOT_TOUCHABLE at alpha 0.8 with her body faded to 45% for 1.5 s, so a tap on her is never lost to the fade; `TailmonService.yielding` / `endYield` / `fadeYield` and `RoamPolicy.YIELD_*` / `yielding` / `yieldViewAlpha` are removed, `RoamPolicy.window(gone)` is {0, 1} or {1, 0} (hidden for the keyboard). The 30 s roam hold after an outside tap stays. Tests: `RoamPolicyTest`, `PetYieldTest`. No setting, PC unchanged |
@@ -7858,6 +7884,19 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   `git -C <dir>` and absolute paths.
 - **A gate's output is read whole before "passes" is written.** A head-steady check read through `| tail` said "all ok"
   while the guard line above it failed (4.1 % against 3.5 %); the reviewer's clean-checkout run caught it before the merge.
+- **A sheet that ends itself in `onStop` keeps itself while an activity it started for a result is in front.** The phone's
+  알람 sheet finished whenever it stopped; the system's file picker covers it, so the result had no activity, the task was
+  empty and the user landed on the home screen, and the section editor behind the pick looked unbuilt for three days
+  (2026-12-15). Rule: `startActivityForResult` from such a sheet sets a flag `onStop` reads (`ClockActivity.picking`, as
+  `NoteActivity` has `listening || sending`), and what the result belongs to goes into `onSaveInstanceState`. A feature
+  whose docs say "not run on a phone" is opened once on a phone or the emulator before it counts as there.
+- **A commit cherry-picked into the main checkout is pushed in the same step, or taken out again.** The one-height commit
+  of the 알람 sheet sat on local `master` for 24 hours with its HISTORY row uncommitted (2026-12-14 07:50 to 2026-12-15),
+  while 18 commits went to `origin` from worktrees; the next order found it only because its pull rebased it. A lead that
+  cannot push yet (review, CI) leaves the pick in its own worktree, not on the checkout every session pulls into.
+- **After a failed autostash pop, take one file's changes with `git diff stash@{0}^ stash@{0} -- <file> | git apply --3way`.**
+  `git checkout stash@{0} -- <file>` brings the stash's whole file from its old base and silently reverts what the pull
+  just brought (2026-12-15, docs/ANDROID.md: two upstream lines, seen in the diff stat before the commit).
 
 ## 6. Behaviour changed on purpose: do not revert
 
@@ -7969,6 +8008,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | No device draws her before the server gave her to it (its own claim or renew answered: owner, `clear`, `ownAt` > 0), and none while it has no network: a holder walks off 3 s after the loss, the summon orb stays with 네트워크 연결 필요 and a tap says why | 2026-12-13 (Kim: "When there is no network connection, aimon appears on phone ... no aimon leaving summoning icon with no network feedback") | A device in use drew a free or parked Aimon ahead of its claim's answer (up to 10 s), an offline holder kept her up to 60 s, an offline device showed no orb |
 | No Google Calendar connection: the 달력 is Aimon-only (no sync switch, no 구글 연결) and there is no 일정 알림 module | 2026-12-14 (Kim: "this is a public service planned. if there's no way, just remove the function") | The 달력's Aimon / Google switch (2026-12-12) and 일정 알림 (2026-12-04); bring back only with a verified domain of our own (timeline 2026-12-14) |
 | The phone's 알람 sheet is one height whichever tab shows (`min(room, max(75 % of the screen, 420 dp))`); a tab's list fills it and scrolls inside, the controls under the list stay at the sheet's bottom | 2026-12-14 (Kim: "each tab ... has different height which is inconvenient in ux design in mobile") | The sheet wrapped the shown tab, so it grew and shrank at every tab change |
+| On the phone the 알람 tab's bottom button is 저장 while an alarm's row is open (it sends the typed name and closes the row; every change is already sent as it is made) and 알람 추가 otherwise; a file picker opened from the sheet does not end it | 2026-12-15 (Kim: "the bottom button should be save instead of add new alarm"; "i'm forced to go home screen") | 알람 추가 under an open alarm; the sheet ending under the file picker, which left an empty task |
 
 ## 7. Open threads
 
