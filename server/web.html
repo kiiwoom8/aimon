@@ -882,6 +882,11 @@ function applyAccent(i, theme) {
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">bedtime</span><div class="grow"><b>밤에는 졸려요</b><div class="mute">자정부터 새벽 5시까지 하품하고 더 자주 졸아요</div></div><span id="swNight"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">restaurant</span><div class="grow"><b>배고픔</b><div class="mute">하루 동안 밥을 못 먹으면 배고파 보여요. 기분만 바뀌고 경험치와 능력치, 배틀에는 영향이 없어요</div></div><span id="swHungry"></span></div>
           </div></div>
+          <div class="set-group" id="clipSetGroup"><div class="set-group-t">파일 보내기</div>
+          <div class="list">
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">keyboard</span><div class="grow"><b>클립보드 보내기 단축키</b><div class="mute">PC에서 복사한 글이나 그림을 폰으로 바로 보내요</div></div><span id="swClipKey"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">open_in_new</span><div class="grow"><b>링크는 바로 열기</b><div class="mute">폰에서 받은 글이 웹 주소 하나면 PC 브라우저에서 바로 열어요</div></div><span id="swClipLink"></span></div>
+          </div></div>
         </section>
         <section class="card" id="bbCard" aria-labelledby="bbTitle" hidden>
           <div class="card-head"><h2 id="bbTitle">말풍선 구성</h2><span class="grow"></span>
@@ -1467,6 +1472,7 @@ function render(s) {
   renderDevices(s);
   renderPc(s);
   $('modCard').hidden = !s.modules;   // a server from before the modules
+  $('clipSetGroup').hidden = !s.modules || PHONE;
   renderModules(s.modules);
   renderPetSettings(s.petSettings);
   renderReports(s.reports);
@@ -2870,8 +2876,6 @@ var MODS = [
     phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (기기 소리와 내 목소리 포함), 음성만 .m4a로도 녹음. 캡처는 사각형, 자유형, 전체 화면 중에서 골라 그림으로 잘라 저장해요' },
   { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' },
   /* PC <-> phone tools (docs/SERVER.md "Handoff"): carried by the relay (short, unencrypted for up to a minute) or by parcels */
-  { k: 'clip', name: '클립보드 보내기', icon: 'content_copy', desc: '파일 보내기의 클립보드 보내기(와 단축키)로 PC에서 복사한 글이나 그림을 폰으로 보내요. 복사할 때마다 보내지 않고, 누를 때만 보내요. 짧은 글은 아이몬 서버를 암호화 없이 잠깐(최대 1분) 거쳐요',
-    phone: '파일 보내기의 클립보드 보내기로 폰에서 복사한 글을 PC로 보내요. 안드로이드는 뒤에서 클립보드를 읽지 못해서 작은 창이 잠깐 떠요' },
   { k: 'notif', name: '알림 보기', icon: 'notifications', desc: '폰에 온 알림을 PC의 아이몬 카드로 보여줘요. 폰에서 고른 앱의 알림만, 제목과 내용 일부만 보내고 (아이몬 서버를 암호화 없이 잠깐 거쳐요) 비공개 알림은 보내지 않아요',
     phone: '고른 앱의 알림을 PC의 아이몬 카드로 보여줘요. 알림 접근을 허용하고 보낼 앱을 골라야 해요. 비공개 알림은 보내지 않아요' },
   { k: 'find', name: '폰 찾기', icon: 'phonelink_ring', desc: 'PC에서 아이몬 말풍선의 폰 찾기를 누르면 폰이 최대 30초 울려요. 무음이어도 울리고, 찾으면 폰에서 끌 수 있어요' },
@@ -2886,7 +2890,7 @@ var PHONE_SNIP_MODES = { rect: '사각형', free: '자유형', screen: '전체 �
 var mods = null, keyWait = false;
 var modLabels = {note:'메모 사용', note_cal:'달력 탭 사용', shortcuts:'바로가기 사용', alarm:'알람 사용', alarm_wake:'잠자는 PC 깨우기', alarm_slide:'밀어서 끄기', vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_mic:'마이크 녹음', record_mic_ns:'잡음 줄이기', record_mic_gain:'마이크 크기', record_audio_kbps:'소리 품질', record_cursor:'포인터 녹화',
   weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시',
-  clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용', snip_save:'캡처를 파일로도 저장'};
+  clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용', snip_save:'캡처를 파일로도 저장'};
 var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
 function keyText(v) { return !v || v === 'none' ? t('없음') : showKey(v); }
 /* a number select for module key k: the values given, plus the stored one when it is none of them */
@@ -2944,10 +2948,6 @@ function renderModules(m) {
           (smodes[smode] ? '' : '<option selected value="' + smode + '">' + SNIP_MODES[smode] + '</option>') + '</select>' +
         '<span class="mute">파일로도 저장</span>' + onoff('snip_save', m.snip_save === undefined ? 1 : m.snip_save) + '</div>';
     }
-    if (d.k === 'clip' && m.clip && !PHONE) {
-      h += '<div class="opts"><span class="mute">단축키</span><button class="keybtn" data-key="clip_hotkey">' + esc(keyText(m.clip_hotkey)) + '</button>' +
-        '<span class="mute">링크는 바로 열기</span>' + onoff('clip_link', m.clip_link) + '</div>';
-    }
     if (d.k === 'snap' && m.snap && !PHONE) {
       h += '<div class="opts"><span class="mute">단축키</span><button class="keybtn" data-key="snap_hotkey">' + esc(keyText(m.snap_hotkey)) + '</button></div>';
     }
@@ -2971,6 +2971,10 @@ function renderModules(m) {
   });
   stableHtml('mods', h);
   if (m.weather && m.weather_city && ag.wfor !== m.weather_city && !ag.wbusy) weatherShow(m.weather_city, null);
+  var cg = $('clipSetGroup');
+  if (cg) cg.hidden = PHONE;
+  if ($('swClipKey')) stableHtml('swClipKey', '<button type="button" class="keybtn" data-key="clip_hotkey">' + esc(keyText(m.clip_hotkey)) + '</button>');
+  if ($('swClipLink')) stableHtml('swClipLink', onoff('clip_link', m.clip_link === undefined ? 1 : m.clip_link));
 }
 var modBusy = false;
 

@@ -726,17 +726,16 @@ static DWORD WINAPI unbag_worker(LPVOID param)
     return 0;
 }
 
-// With files in her bag, 파일 보내기 asks: 파일 더 담기 / 클립보드 보내기 (module on) / 가방 비우기. With an empty bag and the clip module
-// ready it asks 파일 고르기 / 클립보드 보내기. TRUE = go on to the file dialog.
+// 파일 보내기 asks first: 파일 고르기 / 클립보드 보내기 (with files in her bag: 파일 더 담기 / 클립보드 보내기 / 가방 비우기).
+// TRUE = go on to the file dialog.
 static BOOL bag_menu(void)
 {
     HMENU menu = CreatePopupMenu();
     POINT at;
     UINT cmd;
-    BOOL clip = handoff_clip_ready();
     if (!menu) return TRUE;
     AppendMenuW(menu, MF_STRING, 100, TX(g_bag_n > 0 ? T_PC_MORE : T_PC_PICK));
-    if (clip) AppendMenuW(menu, MF_STRING, 102, TX(T_MOD_CLIP));
+    AppendMenuW(menu, MF_STRING, 102, TX(T_MOD_CLIP));
     if (g_bag_n > 0) AppendMenuW(menu, MF_STRING, 101, TX(T_PC_UNBAG));
     if (!secretary_pet_anchor(&at) && !GetCursorPos(&at)) at.x = at.y = 100;
     SetForegroundWindow(g_main_wnd);
@@ -760,7 +759,7 @@ static void do_pick(void)
     int len;
 
     if (!parcel_can_send()) { tray_balloon(TX(T_B_FILE), TX(T_PC_NOT_HERE)); return; }
-    if ((g_bag_n > 0 || handoff_clip_ready()) && !bag_menu()) return;
+    if (!bag_menu()) return;
     if (g_busy) { say(TX(T_PC_BUSY)); return; }
     buf = (WCHAR *)calloc(32768, sizeof(WCHAR));
     fl = (FileList *)calloc(1, sizeof(FileList));

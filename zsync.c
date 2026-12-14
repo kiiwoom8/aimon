@@ -79,13 +79,15 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 // sat at 8 and 9 until 2026-12-14; a base record written with them is read with those two numbers dropped. The
 // weather city is a text only the web page sets: it is mirrored into [modules] weather_city here (the account's value
 // wins, this PC never pushes one: server `put` keeps the stored city) and is not one of these numbers.
-// The PC <-> phone tools (clip, clip_hotkey, clip_link, notif, find, battery, snap, snap_hotkey: docs/SERVER.md "Handoff") and
+// The PC <-> phone tools (clip_hotkey, clip_link, notif, find, battery, snap, snap_hotkey: docs/SERVER.md "Handoff"; `clip` stopped
+// being a module on 2026-12-14, always on inside 파일 보내기, so a base record written with it is read with that number dropped) and
 // 바로가기 추천 (shortcut_tips) came after the first twelve; the two hotkeys are numbers like record_hotkey.
 // 메모, 바로가기 and 알람 (note, shortcuts, alarm, alarm_wake) came after the first twenty-one.
 // 화면 캡처 (snip_hotkey, snip_mode, snip_save) came after note_cal; the hotkey is a number like record_hotkey, the mode its name.
-#define MOD_KEYS 33
-// The key counts of the records written while those two keys were 8 and 9 (each of them has those two more than it would now):
-#define MOD_KEYS_V9 35  // the last record with them
+#define MOD_KEYS 32
+// The key counts of older records: V10 had `clip` at 10; V3..V9 also had `calendar` and `calendar_lead` at 8 and 9 (with `clip` at 12).
+#define MOD_KEYS_V10 33 // the last record with `clip` at 10
+#define MOD_KEYS_V9 35  // the last record with calendar (8, 9) and clip (12)
 #define MOD_KEYS_V8 30  // the keys of the record written before the recording's microphone
 #define MOD_KEYS_V7 27  // the keys of the record written before the snipping tool
 #define MOD_KEYS_V6 26  // the keys of the record written before the 달력 tab (note_cal)
@@ -94,20 +96,20 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 #define MOD_KEYS_V3 12  // the keys of the record written before the tools and 바로가기 추천
 #define MOD_KEYS_V2 8   // the keys of the record written before the weather keys (no calendar keys in it yet)
 enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK, MK_WEATHER, MK_WLINE,
-       MK_CLIP, MK_CLIPKEY, MK_CLIPLINK, MK_NOTIF, MK_FIND, MK_BATTERY, MK_SNAP, MK_SNAPKEY, MK_TIPS,
+       MK_CLIPKEY, MK_CLIPLINK, MK_NOTIF, MK_FIND, MK_BATTERY, MK_SNAP, MK_SNAPKEY, MK_TIPS,
        MK_NOTE, MK_SHORTCUTS, MK_ALARM, MK_ALARMWAKE, MK_ALARMSLIDE, MK_NOTECAL, MK_SNIPKEY, MK_SNIPMODE, MK_SNIPSAVE,
        MK_MIC, MK_MICGAIN, MK_KBPS, MK_TRACKS, MK_MICNS };
 #define MK_IS_HOTKEY(k) ((k) == MK_HOTKEY || (k) == MK_CLIPKEY || (k) == MK_SNAPKEY || (k) == MK_SNIPKEY)
 #define MK_IS_MODE(k) ((k) == MK_MODE || (k) == MK_SNIPMODE || (k) == MK_TRACKS)   // the mode's name on the wire
 static const char *const mod_key[MOD_KEYS] = {"vim", "record", "record_hotkey", "record_mode", "record_audio",
                                               "record_fps", "record_cursor", "lock",
-                                              "weather", "weather_line", "clip", "clip_hotkey", "clip_link", "notif",
+                                              "weather", "weather_line", "clip_hotkey", "clip_link", "notif",
                                               "find", "battery", "snap", "snap_hotkey", "shortcut_tips",
                                               "note", "shortcuts", "alarm", "alarm_wake", "alarm_slide", "note_cal", "snip_hotkey", "snip_mode", "snip_save",
                                               "record_mic", "record_mic_gain", "record_audio_kbps", "record_tracks", "record_mic_ns"};
 static const WCHAR *const mod_wkey[MOD_KEYS] = {L"vim", L"record", L"record_hotkey", L"record_mode",
                                                 L"record_audio", L"record_fps", L"record_cursor", L"lock",
-                                                L"weather", L"weather_line", L"clip",
+                                                L"weather", L"weather_line",
                                                 L"clip_hotkey", L"clip_link", L"notif", L"find", L"battery", L"snap",
                                                 L"snap_hotkey", L"shortcut_tips", L"note", L"shortcuts", L"alarm",
                                                 L"alarm_wake", L"alarm_slide", L"note_cal", L"snip_hotkey", L"snip_mode", L"snip_save",
@@ -400,7 +402,6 @@ static void format_mods(ModSet *out)
     out->v[MK_LOCK] = g_cfg.module_lock ? 1 : 0;
     out->v[MK_WEATHER] = g_cfg.module_weather ? 1 : 0;
     out->v[MK_WLINE] = g_cfg.weather_line ? 1 : 0;
-    out->v[MK_CLIP] = g_cfg.module_clip ? 1 : 0;
     out->v[MK_CLIPKEY] = g_cfg.clip_hotkey.vk ? (int)(g_cfg.clip_hotkey.mods << 16 | g_cfg.clip_hotkey.vk) : 0;
     out->v[MK_CLIPLINK] = g_cfg.clip_link ? 1 : 0;
     out->v[MK_NOTIF] = g_cfg.module_notif ? 1 : 0;
@@ -688,14 +689,16 @@ static BOOL set_unset_from(ModSet *m, int from)
     return TRUE;
 }
 
-// A record written while the Google Calendar card module keys were 8 and 9: `old_n` numbers, those two dropped, the keys newer than the
-// record unset.
-static BOOL parse_old_mods(const char *list, ModSet *m, int old_n)
+// A record written before 2026-12-14 still had `calendar` / `calendar_lead` (8, 9) and/or `clip` (12 with them, 10 without):
+// `old_n` numbers, those dropped, the keys newer than the record unset.
+static BOOL parse_old_mods(const char *list, ModSet *m, int old_n, BOOL has_cal)
 {
     int tmp[MOD_KEYS_V9], i, j = 0;
     if (!parse_int_list(list, tmp, old_n)) return FALSE;
-    for (i = 0; i < old_n; ++i)
-        if (i != 8 && i != 9) m->v[j++] = tmp[i];
+    for (i = 0; i < old_n; ++i) {
+        if (has_cal ? (i == 8 || i == 9 || i == 12) : (i == 10)) continue;
+        m->v[j++] = tmp[i];
+    }
     return set_unset_from(m, j);
 }
 
@@ -718,19 +721,20 @@ static BOOL read_mods_base(ModSet *base, const char *account)
             w[wn / sizeof(WCHAR)] = 0;
             ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
                  (parse_int_list(list, base->v, MOD_KEYS) ||
-                  parse_old_mods(list, base, MOD_KEYS_V9) ||
+                  parse_old_mods(list, base, MOD_KEYS_V10, FALSE) ||
+                  parse_old_mods(list, base, MOD_KEYS_V9, TRUE) ||
                   // written before the recording's microphone: those keys have no base, the account's value wins
-                  parse_old_mods(list, base, MOD_KEYS_V8) ||
+                  parse_old_mods(list, base, MOD_KEYS_V8, TRUE) ||
                   // written before the snipping tool: those keys have no base, the account's value wins
-                  parse_old_mods(list, base, MOD_KEYS_V7) ||
+                  parse_old_mods(list, base, MOD_KEYS_V7, TRUE) ||
                   // written before the 달력 tab: that key has no base, the account's value wins
-                  parse_old_mods(list, base, MOD_KEYS_V6) ||
+                  parse_old_mods(list, base, MOD_KEYS_V6, TRUE) ||
                   // written before the slide to turn off: that key has no base, the account's value wins
-                  parse_old_mods(list, base, MOD_KEYS_V5) ||
+                  parse_old_mods(list, base, MOD_KEYS_V5, TRUE) ||
                   // written before 메모, 바로가기 and 알람: those keys have no base, the account's value wins
-                  parse_old_mods(list, base, MOD_KEYS_V4) ||
+                  parse_old_mods(list, base, MOD_KEYS_V4, TRUE) ||
                   // written before the PC <-> phone tools and 바로가기 추천: those keys have no base, the account's value wins
-                  parse_old_mods(list, base, MOD_KEYS_V3) ||
+                  parse_old_mods(list, base, MOD_KEYS_V3, TRUE) ||
                   // written before the weather keys: those keys have no base, the account's value wins for them
                   (parse_int_list(list, base->v, MOD_KEYS_V2) && set_unset_from(base, MOD_KEYS_V2)) ||
                   // written before `lock` existed, too

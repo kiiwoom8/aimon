@@ -1,8 +1,9 @@
 // aimon_handoff.c - everyday tools between the account's PC and phone, carried by the relay (<= 512 bytes a message, kept 60 s) or,
-// for more, by parcels (docs/SERVER.md "Handoff"; README "Modules"). Each is a module, off by default, switched on the web page's
-// 모듈 tab, the tray's 모듈 submenu or [modules] of the settings file:
+// for more, by parcels (docs/SERVER.md "Handoff"; README "Modules"). The tools below are modules (off by default, switched on the
+// web page's 모듈 tab, the tray's 모듈 submenu or [modules] of the settings file), except 클립보드 보내기 which is always on inside
+// 파일 보내기:
 //
-//   clip     클립보드 보내기. The 클립보드 보내기 item of 파일 보내기's menu (aimon_parcel.c; no bubble item of its own) and clip_hotkey send the PC's clipboard text to the phone (relay message `clip`, text <= 400
+//   clip     클립보드 보내기 (always on). The 클립보드 보내기 item of 파일 보내기's menu (aimon_parcel.c) and clip_hotkey send the PC's clipboard text to the phone (relay message `clip`, text <= 400
 //            bytes; longer text, or an image, as a parcel named aimon-clip-*); the phone sends the same way. A received text goes into the
 //            clipboard and a card beside her says so (the first 40 characters). One single http(s) address opens in the default browser
 //            (clip_link, default on) or shows a card with an 열기 button. Nothing is ever sent on every copy: only on a press.
@@ -209,7 +210,7 @@ static void parse_phones(const char *v, PhoneList *l)
 
 static BOOL wants_phones(void)
 {
-    return (g_cfg.module_find || g_cfg.module_battery || g_cfg.module_clip) && aimon_signed_in();
+    return aimon_signed_in();
 }
 
 static DWORD WINAPI phones_worker(LPVOID param)
@@ -403,7 +404,7 @@ static void send_text_parcel(const char *utf8)
 
 BOOL handoff_clip_ready(void)
 {
-    return g_inited && g_cfg.module_clip && aimon_signed_in();
+    return g_inited && aimon_signed_in();
 }
 
 // The 파일 보내기 menu item and clip_hotkey: the PC's clipboard text (else its image) to the phone. Only on this press.
@@ -497,11 +498,11 @@ static const char *phone_name(const char *id)
 }
 
 // A file named aimon-clip-* from the phone (aimon_parcel.c, once it is saved): a text goes into the clipboard, a PNG as a bitmap. The
-// file is deleted. FALSE: not ours (module off, another name, too big): the file card shows as for any file.
+// file is deleted. FALSE: not ours (another name, too big): the file card shows as for any file.
 BOOL handoff_parcel_received(const WCHAR *path, const WCHAR *name)
 {
     const WCHAR *dot;
-    if (!g_inited || !g_cfg.module_clip || _wcsnicmp(name, L"aimon-clip-", 11) != 0) return FALSE;
+    if (!g_inited || _wcsnicmp(name, L"aimon-clip-", 11) != 0) return FALSE;
     dot = wcsrchr(name, L'.');
     if (!dot) return FALSE;
     if (_wcsicmp(dot, L".txt") == 0) {
@@ -583,7 +584,7 @@ void handoff_relay_msg(const char *json)
     if (!g_inited || !json || !jstring(json, "t", t, sizeof(t))) return;
     jstring(json, "by", by, sizeof(by));
     if (strcmp(t, "clip") == 0) {
-        if (!g_cfg.module_clip || !jstring(json, "x", text, sizeof(text))) return;
+        if (!jstring(json, "x", text, sizeof(text))) return;
         clip_arrived(text, phone_name(by));
     } else if (strcmp(t, "notif") == 0) {
         char app[160], head[320], body[640];
@@ -650,7 +651,6 @@ void handoff_config_changed(void)
     if (!g_cfg.module_find && g_find_on) g_find_on = FALSE;
     if (!g_cfg.module_snap) snap_stop();
     if (wants_phones()) handoff_phones_changed();
-    if (!g_cfg.module_clip && !g_cfg.module_notif && !g_cfg.module_battery) { g_qn = 0; }
 }
 
 // Temp files this program left (a clipboard text or a screenshot that was not sent) go after a day.

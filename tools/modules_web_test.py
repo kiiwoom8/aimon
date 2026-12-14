@@ -93,6 +93,7 @@ def modules(browser):
     check(pg.evaluate("!document.querySelector('#home #noteCard') && !document.querySelector('#settings #scCard')"), '내 아이몬 has no 메모, 설정 no 바로가기')
     rows = pg.evaluate("Array.from(document.querySelectorAll('#mods [data-mod-row]')).map(function (r) { return r.dataset.modRow; })")
     check(rows[:3] == ['note', 'shortcuts', 'alarm'], 'the list starts with the three: %s' % rows)
+    check('clip' not in rows, 'clip is no longer in the modules tab: %s' % rows)
     for k, card in (('note', 'noteCard'), ('shortcuts', 'scCard'), ('alarm', 'alarmCard')):
         pg.click('[data-mod-open=%s]' % k)
         check(vis(pg, '#' + card) and not vis(pg, '#modHome'), k + ': 열기 shows its page alone')
@@ -138,6 +139,17 @@ def modules(browser):
     pg.evaluate("last.modules.note = 1; showSection('note'); lockLibrary(true)")
     check(pg.evaluate("!document.getElementById('noteText').disabled"), 'a library change does not lock the notes')
     pg.evaluate("lockLibrary(false)")
+    # clip settings live under 설정 -> 파일 보내기 (PC only)
+    pg.click('nav [data-view=settings]')
+    pg.evaluate("Object.assign(last.modules, {clip_hotkey: 'none', clip_link: 1}); renderModules(last.modules)")
+    check(vis(pg, '#clipSetGroup') and pg.evaluate("document.querySelector('[data-mod=clip_link]').checked"), 'settings shows 파일 보내기 group with clip_link on')
+    pg.evaluate("document.querySelector('[data-mod=clip_link]').click()")
+    check(calls(pg, 'setModules')[-1]['args'][0] == {'clip_link': 0}, 'clip_link toggle sends setModules')
+    pg.evaluate("document.querySelector('.keybtn[data-key=clip_hotkey]').click()")
+    pg.keyboard.press('Control+Alt+KeyV')
+    check(calls(pg, 'setModules')[-1]['args'][0] == {'clip_hotkey': 'Ctrl+Alt+V'}, 'clip_hotkey sets shortcut')
+    pg.evaluate("PHONE = true; renderModules(last.modules)")
+    check(not vis(pg, '#clipSetGroup'), 'phone hides PC-only 파일 보내기 settings')
     ctx.close()
 
 

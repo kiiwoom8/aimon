@@ -449,9 +449,8 @@ typedef struct {
                                // day: plays more) and may show in the bubble's header
     WCHAR weather_city[48];    // the city typed on the web page (no automatic location); empty = none
     int   weather_line;        // 1 = the weather line in the bubble's header; default 1
-    // PC <-> phone tools (aimon_handoff.c, aimon_snap.c; docs/SERVER.md "Handoff"), off by default, shared by the account
-    int   module_clip;         // 1 = 클립보드 보내기: 파일 보내기's menu (no bubble item of its own since 2026-12-12; in the 메모 panel 2026-12-12 only) and clip_hotkey send the PC's clipboard to the phone; a
-                               // text received from it goes into the clipboard
+    // PC <-> phone tools (aimon_handoff.c, aimon_snap.c; docs/SERVER.md "Handoff"), shared by the account.
+    // 클립보드 보내기 is always on inside 파일 보내기 (clip_hotkey / clip_link still sync in `modules`).
     Hotkey clip_hotkey;        // default none: send the clipboard (works while Vim is paused or off)
     int   clip_link;           // 1 = 링크는 바로 열기: a received single http(s) address opens in the default browser; default 1
     int   module_notif;        // 1 = 알림 보기: the phone's notifications (the apps chosen on the phone) show as cards
@@ -1008,13 +1007,13 @@ void handoff_relay_msg(const char *json);       // UI thread: one such message (
 void handoff_phones_changed(void);              // any thread: a phone's menu document changed (the long poll saw it)
 void handoff_clip_send(void);                   // 파일 보내기's menu item / clip_hotkey: the clipboard to the phone
 void handoff_find_toggle(void);                 // the bubble item: ring the phone (or stop it)
-BOOL handoff_clip_ready(void);                  // module on, signed in
+BOOL handoff_clip_ready(void);                  // signed in (always on)
 BOOL handoff_find_ready(void);                  // module on and a phone of the account is online (or was seen within a day)
 BOOL handoff_find_active(void);                 // a ring was asked and not stopped
 int  handoff_phone_battery(int *charging);      // percent of the newest known phone battery, -1 = none
 BOOL tailmon_relay_app(const char *to, const char *fields);   // tailmon_presence.c, UI thread: queue a relay message {fields, to?, by, k}; fields = `"t":"clip","x":"..."` (JSON members, no braces), <= 508 bytes in all; FALSE = no channel, not signed in, a full queue or too long
 void handoff_card_button(int kind);             // the button of a SECRETARY_CARD_LINK card (opens the address)
-BOOL handoff_parcel_received(const WCHAR *path, const WCHAR *name);   // aimon_parcel.c: a file named aimon-clip-* went into the clipboard (clip module on); the file is deleted; TRUE = handled, no file card
+BOOL handoff_parcel_received(const WCHAR *path, const WCHAR *name);   // aimon_parcel.c: a file named aimon-clip-* went into the clipboard; the file is deleted; TRUE = handled, no file card
 BOOL snap_clipboard_png(const WCHAR *path);     // any thread: the clipboard's bitmap saved as a PNG; FALSE = none / failed
 BOOL snap_argb_png(const BYTE *bgra, int w, int h, const WCHAR *path);   // any thread: w x h straight-alpha BGRA (top-down) saved as a PNG (snip.c)
 BOOL snap_png_to_clipboard(const WCHAR *path);  // UI thread: a PNG file into the clipboard as a bitmap

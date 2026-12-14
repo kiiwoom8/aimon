@@ -37,9 +37,10 @@ import java.util.ArrayDeque;
 import java.util.regex.Pattern;
 
 /* Everyday tools between the account's PC and phone (docs/SERVER.md "Handoff"; the PC side is aimon_handoff.c and
-   aimon_snap.c), each a module switched on the web page's 모듈 tab (document `modules`, off by default):
+   aimon_snap.c). The tools below are modules switched on the web page's 모듈 tab (document `modules`, off by default),
+   except 클립보드 보내기 which is always on inside 파일 보내기:
 
-     clip     클립보드 보내기. The 파일 보내기 card's 클립보드 보내기 (ParcelActivity; no bubble item since 2026-12-12, the 메모 tool until 2026-12-13) starts ClipActivity (a transparent activity: Android 10+ lets only an app in
+     clip     클립보드 보내기 (always on). The 파일 보내기 card's 클립보드 보내기 (ParcelActivity; no bubble item since 2026-12-12, the 메모 tool until 2026-12-13) starts ClipActivity (a transparent activity: Android 10+ lets only an app in
               front read the clipboard), the share sheet's 클립보드로 sends the shared text, both to the PC as the relay message
               `clip` (text <= 400 bytes; more, or an image, as a parcel named aimon-clip-*). A `clip` from the PC goes into this
               clipboard (writing is allowed in the background) with a card beside her; one http(s) address gets a card with 열기
@@ -51,7 +52,7 @@ import java.util.regex.Pattern;
               5 points or plugging, at most every 5 minutes (the service's publishMenu asks battery()).
 
    The relay (web/relay.py) is the fast lane: this class runs its own long poll beside the presence one (TailmonService's runs
-   only while the screen is on), only while a module that listens (clip, find) is on. Messages are accepted once (by + k), never
+   only while the screen is on) whenever signed in. Messages are accepted once (by + k), never
    older than 30 s, only when `to` is this phone or empty. All of them pass through the relay's memory unencrypted for up to a
    minute (privacy page). */
 final class Handoff {
@@ -174,7 +175,7 @@ final class Handoff {
         while (!stopped) {
             try {
                 String chan = Account.cache(ctx).getString("relay", "");
-                if (!Account.signedIn(ctx) || chan.isEmpty() || !(moduleOn(ctx, "clip") || moduleOn(ctx, "find"))) {
+                if (!Account.signedIn(ctx) || chan.isEmpty()) {
                     after = -1;
                     Thread.sleep(5000);
                     continue;
@@ -211,7 +212,7 @@ final class Handoff {
         if (seen.contains(key)) return;
         seen.add(key);
         if (seen.size() > 32) seen.poll();
-        if ("clip".equals(t) && moduleOn(ctx, "clip")) clipArrived(m.optString("x"));
+        if ("clip".equals(t)) clipArrived(m.optString("x"));
         else if ("find".equals(t) && moduleOn(ctx, "find")) {
             if (m.optInt("on", 1) == 0) stopFind(false);
             else startFind(by);
@@ -246,7 +247,7 @@ final class Handoff {
     /** a file named aimon-clip-* that arrived by parcel (TailmonService.parcelArrived): a text or an image into the clipboard.
      *  True = handled (no file card). A text file is deleted afterwards; an image stays where it was saved. */
     boolean parcelArrived(String name, String mime, Uri uri) {
-        if (name == null || !name.startsWith("aimon-clip-") || !moduleOn(ctx, "clip")) return false;
+        if (name == null || !name.startsWith("aimon-clip-")) return false;
         try {
             if (name.endsWith(".txt")) {
                 try (java.io.InputStream in = ctx.getContentResolver().openInputStream(uri)) {
@@ -300,30 +301,26 @@ final class Handoff {
             String say;
             Intent parcel = null;
             try {
-                if (!moduleOn(app, "clip")) {
-                    say = Tx.t("CLIP_OFF");
+                String pc = pickPc(app);
+                if (pc == null) {
+                    say = Tx.t("CLIP_NO_PC");
+                } else if (image != null && (text == null || text.trim().isEmpty())) {
+                    parcel = parcelIntent(app, pc, image);
+                    say = Tx.t("CLIP_FILE");
+                } else if (text == null || text.trim().isEmpty()) {
+                    say = Tx.t("CLIP_EMPTY");
                 } else {
-                    String pc = pickPc(app);
-                    if (pc == null) {
-                        say = Tx.t("CLIP_NO_PC");
-                    } else if (image != null && (text == null || text.trim().isEmpty())) {
-                        parcel = parcelIntent(app, pc, image);
+                    JSONObject m = message(app, "clip", pc).put("x", text);
+                    if (text.getBytes(StandardCharsets.UTF_8).length <= CLIP_MAX && canon(m) <= MSG_MAX && relay(app, m)) {
+                        say = Tx.t("CLIP_SENT");
+                    } else {   // too long for the relay: a text file as a parcel
+                        File dir = new File(app.getCacheDir(), "handoff");
+                        dir.mkdirs();
+                        File f = new File(dir, "aimon-clip-" + System.currentTimeMillis() + ".txt");
+                        try (FileOutputStream out = new FileOutputStream(f)) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
+                        parcel = parcelIntent(app, pc, Uri.fromFile(f));
+                        parcel.putExtra("own", true);
                         say = Tx.t("CLIP_FILE");
-                    } else if (text == null || text.trim().isEmpty()) {
-                        say = Tx.t("CLIP_EMPTY");
-                    } else {
-                        JSONObject m = message(app, "clip", pc).put("x", text);
-                        if (text.getBytes(StandardCharsets.UTF_8).length <= CLIP_MAX && canon(m) <= MSG_MAX && relay(app, m)) {
-                            say = Tx.t("CLIP_SENT");
-                        } else {   // too long for the relay: a text file as a parcel
-                            File dir = new File(app.getCacheDir(), "handoff");
-                            dir.mkdirs();
-                            File f = new File(dir, "aimon-clip-" + System.currentTimeMillis() + ".txt");
-                            try (FileOutputStream out = new FileOutputStream(f)) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
-                            parcel = parcelIntent(app, pc, Uri.fromFile(f));
-                            parcel.putExtra("own", true);
-                            say = Tx.t("CLIP_FILE");
-                        }
                     }
                 }
             } catch (Exception e) {

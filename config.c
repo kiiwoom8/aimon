@@ -711,7 +711,6 @@ void config_set_defaults(Config *c)
     c->module_weather = 0;
     c->weather_city[0] = 0;
     c->weather_line = 1;
-    c->module_clip = 0;
     parse_hotkey(L"none", &c->clip_hotkey);
     c->clip_link = 1;
     c->module_notif = 0;
@@ -1222,9 +1221,9 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
             warn_add(line, L"[modules] weather_city is too long (47 characters at most)");
     } else if (_wcsicmp(key, L"weather_line") == 0)
         apply_bool(&c->weather_line, line, key, val);
-    else if (_wcsicmp(key, L"clip") == 0)
-        apply_bool(&c->module_clip, line, key, val);
-    else if (_wcsicmp(key, L"clip_hotkey") == 0)
+    else if (_wcsicmp(key, L"clip") == 0) {
+        // 클립보드 보내기 stopped being a module 2026-12-14 (always on inside 파일 보내기): an old file still has clip = 0 or 1, read and ignored without a warning
+    } else if (_wcsicmp(key, L"clip_hotkey") == 0)
         apply_hotkey(&c->clip_hotkey, line, key, val);
     else if (_wcsicmp(key, L"clip_link") == 0)
         apply_bool(&c->clip_link, line, key, val);
@@ -2035,10 +2034,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"weather = %d\r\n", d.module_weather ? 1 : 0);
     appendf(buf, cch, L"weather_city =\r\n");
     appendf(buf, cch, L"weather_line = %d\r\n", d.weather_line ? 1 : 0);
-    appendf(buf, cch, L"; clip = send the clipboard to your phone (an item of the Send file menu, or clip_hotkey; none = no hotkey).\r\n");
+    appendf(buf, cch, L"; clip_hotkey = send the clipboard to your phone (also in the Send file menu; none = no hotkey).\r\n");
     appendf(buf, cch, L"; Text from the phone goes into this clipboard. clip_link = 1 opens a received web address\r\n");
     appendf(buf, cch, L"; at once. The text passes through Aimon's relay server unencrypted for up to a minute.\r\n");
-    appendf(buf, cch, L"clip = %d\r\n", d.module_clip ? 1 : 0);
     format_hotkey(&d.clip_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
     appendf(buf, cch, L"clip_hotkey = %ls\r\n", key);
     appendf(buf, cch, L"clip_link = %d\r\n", d.clip_link ? 1 : 0);

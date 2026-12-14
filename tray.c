@@ -60,7 +60,6 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
 #define IDM_MOD_WEATHER 1038  // 모듈: 날씨 기분 on / off ([modules] weather; the city is typed on the web page)
 #define IDM_EARLY      1090   // 먼저 받기: [secretary] early_update (a new release installs at once, not an hour after its publish)
-#define IDM_MOD_CLIP   1091   // 모듈: 클립보드 보내기 on / off ([modules] clip; aimon_handoff.c)
 #define IDM_MOD_NOTIF  1092   // 모듈: 알림 보기 ([modules] notif)
 #define IDM_MOD_FIND   1093   // 모듈: 폰 찾기 ([modules] find)
 #define IDM_MOD_BATTERY 1094  // 모듈: 폰 배터리 ([modules] battery)
@@ -942,7 +941,6 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
     if (g_cfg.module_record) append_item(sub, IDM_MOD_MIC, TX(T_MOD_MIC), NULL, g_cfg.record_mic != 0);   // 녹화에 마이크 넣기
     append_item(sub, IDM_MOD_WEATHER, TX(T_MOD_WEATHER), NULL, g_cfg.module_weather != 0);   // 날씨 기분
-    append_item(sub, IDM_MOD_CLIP, TX(T_MOD_CLIP), NULL, g_cfg.module_clip != 0);            // 클립보드 보내기
     append_item(sub, IDM_MOD_NOTIF, TX(T_MOD_NOTIF), NULL, g_cfg.module_notif != 0);         // 알림 보기
     append_item(sub, IDM_MOD_FIND, TX(T_MOD_FIND), NULL, g_cfg.module_find != 0);            // 폰 찾기
     append_item(sub, IDM_MOD_BATTERY, TX(T_MOD_BATTERY), NULL, g_cfg.module_battery != 0);   // 폰 배터리
@@ -1338,9 +1336,6 @@ BOOL tray_on_command(WORD id)
     case IDM_MOD_WEATHER:
         toggle_module(L"weather", g_cfg.module_weather);
         return TRUE;
-    case IDM_MOD_CLIP:
-        toggle_module(L"clip", g_cfg.module_clip);
-        return TRUE;
     case IDM_MOD_NOTIF:
         toggle_module(L"notif", g_cfg.module_notif);
         return TRUE;
@@ -1519,7 +1514,7 @@ static void build_help_rows(void)
         help_add_hotkey(&g_cfg.snip_hotkey,
                         L"Snipping tool: 1 rectangle, 2 freeform, 3 window, 4 screen; the picture goes to the clipboard (and Pictures\\Aimon)");
     }
-    if (g_cfg.module_clip && g_cfg.clip_hotkey.vk) {
+    if (g_cfg.clip_hotkey.vk) {
         help_add_header(L"Send clipboard");
         help_add_hotkey(&g_cfg.clip_hotkey, L"Send the clipboard text (or image) to your phone (also in the Send file menu)");
     }

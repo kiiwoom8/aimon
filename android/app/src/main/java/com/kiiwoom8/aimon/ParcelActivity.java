@@ -27,7 +27,7 @@ import java.util.ArrayList;
    (whoami) or send; the bubble's 파일 보내기 stays tap-free because the picker itself is the user's tap. Once confirmed
    (or picked), it asks `whoami` whether the account has another device (none: a toast), then hands the files to
    TailmonService, which uploads them into the pet's bag: the device she is summoned to next gets them (Kim 2026-12-10).
-   With files in the bag already, 파일 보내기 asks first: 파일 더 담기 / 가방 비우기; with the clip module ready it asks too and also offers 클립보드 보내기. The files go to the service in a
+   With files in the bag already, 파일 보내기 asks first: 파일 더 담기 / 클립보드 보내기 / 가방 비우기; with an empty bag it asks 파일 고르기 / 클립보드 보내기. The files go to the service in a
    ClipData with the read grant, so the service may read them after this activity has finished. Only content addresses
    are taken (a file: address could be this app's own files). */
 public final class ParcelActivity extends Activity {
@@ -57,8 +57,7 @@ public final class ParcelActivity extends Activity {
         if (PICK.equals(action)) {
             picking = state != null && state.getBoolean("picking");
             if (picking) return;                                                   // recreated while the picker was up: its result still comes
-            if (TailmonService.bagged(this) > 0 || canClip()) bagMenu();   // also when recreated: the dialog went with the old one
-            else pickFiles();
+            bagMenu();                                                             // also when recreated: the dialog went with the old one
             return;
         }
         if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
@@ -178,21 +177,18 @@ public final class ParcelActivity extends Activity {
         }
     }
 
-    /** 클립보드 보내기 is offered here (2026-12-13; it was the 메모 sheet's tool): the module is on and the account signed in */
-    private boolean canClip() { return Account.signedIn(this) && Handoff.moduleOn(this, "clip"); }
-
-    /** the bubble's 파일 보내기 card: with files in her bag, more of them or out with them; with the clip module ready,
-     *  also 클립보드 보내기 (ClipActivity comes to the front on its own, so this one finishes) */
+    /** the bubble's 파일 보내기 card: 파일 고르기 / 클립보드 보내기 (with files in her bag: 파일 더 담기 / 클립보드 보내기 / 가방 비우기).
+     *  ClipActivity comes to the front on its own, so this one finishes. */
     private void bagMenu() {
-        final boolean bag = TailmonService.bagged(this) > 0, clip = canClip();
+        final boolean bag = TailmonService.bagged(this) > 0;
         ArrayList<String> labels = new ArrayList<>();
         labels.add(bag ? Tx.t("P_MORE") : Tx.t("P_PICK"));
-        if (clip) labels.add(Tx.t("NT_CLIP"));
+        labels.add(Tx.t("NT_CLIP"));
         if (bag) labels.add(Tx.t("P_UNBAG"));
         dialog = PetCard.show(this,
                 Tx.t("B_PARCEL"), null, labels.toArray(new String[0]), (d, which) -> {
                     if (which == 0) pickFiles();
-                    else if (clip && which == 1) { ClipActivity.start(this); finish(); }
+                    else if (which == 1) { ClipActivity.start(this); finish(); }
                     else unbag();
                 });
     }
