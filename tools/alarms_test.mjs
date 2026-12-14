@@ -414,4 +414,62 @@ const nextFire = rem.items[0].fires.find(f => f > clock);
 rem = dev(reminderAccount.pc, 'alarmSet', { req: req(), id: reminderId, patch: { skipNext: 1, skipAt: nextFire } });
 eq(rem.items[0].skip, nextFire, 'current reminder skips its intended fire');
 
+/* ======================================================================== 오늘 끄기 (alarmOff) */
+const offAcc = account('offday', 'offday@example.com', ['pc', 'android']);
+const off = (on, acc = offAcc, tz) => dev(acc.pc, 'alarmOff', { req: req(), on, tz });
+const addA = alarm => dev(offAcc.pc, 'alarmAdd', { req: req(), alarm });
+const item = (v, id) => v.items.find(i => i.id === id);
+setNow(kst(2026, 12, 14, 6, 0));   // a Monday
+const daily = addA({ t: '07:00', days: 127 }).id, night = addA({ t: '22:00', days: 127 }).id, once = addA({ at: kst(2026, 12, 14, 21) }).id;
+const tm = addA({ kind: 'timer', mins: 30 }).id, hard = addA({ t: '06:30', days: 127, hard: 1 }).id, mon = addA({ t: '06:30', days: 1, hard: 1 }).id;
+let ov = off(1);
+eq(ov.off, kst(2026, 12, 15), 'off until the next 0:00 in Seoul');
+eq(item(ov, daily).fires[0], kst(2026, 12, 15, 7), 'today\'s 7:00 left out');
+eq(item(ov, night).fires[0], kst(2026, 12, 15, 22), 'tonight\'s 22:00 left out');
+eq(item(ov, once).fires, [], 'a one-time alarm today is left out');
+eq(item(ov, tm).fires, [kst(2026, 12, 14, 6, 30)], 'a timer still rings');
+eq([item(ov, hard).fires[0], item(ov, hard).live], [kst(2026, 12, 15, 6, 30), 0], 'a hard alarm is left out too');
+eq([item(ov, mon).fires[0], item(ov, mon).live], [kst(2026, 12, 21, 6, 30), 0], 'a Monday-only hard alarm waits a week');
+const offSeq = ov.seq;
+eq(off(1).seq, offSeq, 'off again: nothing written');
+const offReq = req();
+dev(offAcc.pc, 'alarmOff', { req: offReq, on: 0 });
+eq(dev(offAcc.pc, 'alarmOff', { req: offReq, on: 0 }).repeat, true, 'a repeated request is answered, not done twice');
+ov = off(1);
+for (const bad of [undefined, 2, '1', true]) refuses(() => dev(offAcc.pc, 'alarmOff', { req: req(), on: bad }), /invalid_argument/, 'on ' + bad);
+eq(web(offAcc, 'alarmOff', { req: req(), on: 1 }).off, kst(2026, 12, 15), 'the web page sets it too');
+eq(dev(offAcc.phone, 'alarms').off, kst(2026, 12, 15), 'every device reads it');
+// 다시 켜기 after a left-out ring: that ring stays out (no late 7:00), the rest of today rings
+setNow(kst(2026, 12, 14, 7, 20));
+ov = off(0);
+eq(ov.off, 0, 'on again');
+eq(item(ov, daily).fires[0], kst(2026, 12, 15, 7), 'the left-out 7:00 does not come back late');
+eq([item(ov, hard).live, item(ov, hard).fires[0]], [0, kst(2026, 12, 15, 6, 30)], 'nor the hard 6:30');
+eq(item(ov, night).fires[0], kst(2026, 12, 14, 22), 'tonight rings again');
+eq(item(ov, once).fires, [kst(2026, 12, 14, 21)], 'the one-time alarm too');
+eq(off(0).seq, ov.seq, 'on twice: nothing written');
+// a ring between 다시 켜기 and a new 오늘 끄기 is untouched (a hard alarm that rang meanwhile rings on)
+const h2 = addA({ t: '07:25', days: 127, hard: 1 }).id;
+setNow(kst(2026, 12, 14, 7, 26));
+ov = off(1);
+eq([item(ov, h2).live, item(ov, h2).fires[0]], [kst(2026, 12, 14, 7, 25), kst(2026, 12, 14, 7, 25)], 'the hard 7:25 rings on');
+eq(item(ov, daily).fires[0], kst(2026, 12, 15, 7), 'the first window still holds 7:00');
+eq(item(ov, night).fires[0], kst(2026, 12, 15, 22), 'off again');
+dev(offAcc.pc, 'alarmDone', { req: req(), id: h2, at: kst(2026, 12, 14, 7, 25), act: 'stop', mission: 1 });
+// 0:00: the window ends by itself, no write
+setNow(kst(2026, 12, 15, 0, 0));
+ov = dev(offAcc.pc, 'alarms');
+eq([ov.off, item(ov, daily).fires[0], item(ov, night).fires[0]], [0, kst(2026, 12, 15, 7), kst(2026, 12, 15, 22)], '0:00 ends it');
+// two days on, a write drops the windows; `since` keeps what they left out (no hard 6:30 of 12-14 as a live fire)
+setNow(kst(2026, 12, 16, 6, 0));
+dev(offAcc.pc, 'alarmSet', { req: req(), id: night, patch: { label: 'x' } });
+eq(env.read_(env.docKey_(offAcc.aid, 'alarms')).value.off, [], 'old windows dropped');
+ov = dev(offAcc.pc, 'alarms');
+eq([item(ov, hard).live, item(ov, mon).live], [kst(2026, 12, 15, 6, 30), 0], 'no live fire from a dropped window: since holds it');
+// the zone of the call decides 0:00
+const ny = account('offny', 'offny@example.com');
+setNow(RealDate.UTC(2026, 11, 14, 15, 0));   // 10:00 in New York
+dev(ny.pc, 'alarmAdd', { req: req(), alarm: { t: '11:00', days: 127 }, tz: 'America/New_York' });
+eq(off(1, ny, 'America/New_York').off, RealDate.UTC(2026, 11, 15, 5, 0), 'New York\'s 0:00');
+
 console.log('alarms test: ' + checks + ' checks passed');
