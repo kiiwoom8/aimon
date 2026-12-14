@@ -4,11 +4,11 @@ What each form lacks before it can ship (`assets/species/packs.list`), in the or
 that prepares each batch. Rules: docs/ANIMATION.md 1, 2 and 8 (ruler sheets, `--scale ruler`, head fit, checks);
 images come from ChatGPT web or Gemini only (CLAUDE.md). Update this file in the commit that ships or adds art.
 
-Status 2026-12-14 (after the Gemini batch of that day: Nyamo Egg shipped, Nyamong got her hubs; five images).
+Status 2026-12-14 (after the Gemini batches of that day: Nyamo Egg shipped, Nyamong got her hubs, then her first 6 of 29 clips).
 
 | Line | Form | Stage | Has | Missing | Images |
 |---|---|---|---|---|---|
-| Nyamo | nyamong | 1 | reference, hubs sit / lie / hang and `head_ruler` (Gemini 2026-12-14), plan (22 sheets, from Damkong's) | 22 clip sheets + `blink-sheet` | 23 |
+| Nyamo | nyamong | 1 | reference, hubs sit / lie / hang and `head_ruler` (Gemini 2026-12-14), plan (22 sheets, from Damkong's); clips `idle_breath`, `idle_sit`, `sleep_loop`, `hang_loop` (from the hubs, no image) and `sit_down` + `stand_up` (one Gemini sheet), all passing the checks; no pack yet | 21 clip sheets (walk first) + `blink-sheet` | 22 |
 | Nyamo | dalmaru, byeolnyang | 3 | brief | reference (design: Kim picks), then hubs `ready`, `lie` and the battle + evolve clips | 2 + ~30 |
 | Nyamo | dalbawi, eunhanyang | 4 | brief | as stage 3 | 2 + ~30 |
 | Nyamo | wolgung, byeolbada | 5 | brief | as stage 3 | 2 + ~30 |
@@ -42,4 +42,4 @@ replay view uses them (docs/SPECIES.md 8, "Next"), so they come last.
 Gemini (Antigravity's Nano Banana) works the same way, but its sheets come back on white: ask for "plain flat pure
 white background (#FFFFFF), no checkerboard" and run `tools/aimon_key_white.py` before cutting (Nyamo Egg's plan
 template does). It may also draw cells 2-12 at another size than cell 1 (Nyamo Egg's hatch: 1.34x): measure before
-cutting, and cut from cell 2 when they differ (`"scale": "first"`, `"order": "2,3,..."`).
+cutting, and cut from cell 2 when they differ (`"scale": "first"`, `"order": "2,3,..."`). Gemini's Nyamong walk (2026-12-14) kept the ruler's cell 1 but drew cells 4-8 1.37x larger (cells 1-3 a ramp between): the check failed it (first drawing 25 % off its hub, loop seam 3.6x) and no cut order saves a cycle, so it was set aside. Measure the cells' heights before cutting (a cycle's same-phase cells, 1 and 5, 2 and 6, are one height) and send the walk to ChatGPT when it has room.

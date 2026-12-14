@@ -96,7 +96,14 @@
           "lie": "art/nyamong/hubs/lie.png",
           "hang": "art/nyamong/hubs/hang.png"
         },
-        "clips": {}
+        "clips": {
+          "idle_breath": "art/nyamong/clips/idle_breath.png",
+          "idle_sit": "art/nyamong/clips/idle_sit.png",
+          "sleep_loop": "art/nyamong/clips/sleep_loop.png",
+          "hang_loop": "art/nyamong/clips/hang_loop.png",
+          "sit_down": "art/nyamong/clips/sit_down.png",
+          "stand_up": "art/nyamong/clips/stand_up.png"
+        }
       },
       "head_ruler": {
         "about": "iris colour of Nyamong's amber eyes, as Nyamo's (cheek sparkles are yellower, hue ~40)",
