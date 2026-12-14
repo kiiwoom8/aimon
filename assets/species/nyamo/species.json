@@ -92,6 +92,19 @@
         "reference": "art/nyamong/reference.png",
         "brief": "art/nyamong/brief.md",
         "clips": {}
+      },
+      "head_ruler": {
+        "about": "iris colour of Nyamong's amber eyes, as Nyamo's (cheek sparkles are yellower, hue ~40)",
+        "hue": [
+          18,
+          37
+        ],
+        "sat": 0.55,
+        "val": 0.25,
+        "min_fraction": 0.001,
+        "expression_hubs": [
+          "lie"
+        ]
       }
     },
     {
