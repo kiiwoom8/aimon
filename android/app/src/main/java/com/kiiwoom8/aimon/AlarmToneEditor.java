@@ -40,7 +40,7 @@ final class AlarmToneEditor {
         b.setOnClickListener(v -> step.run());
         final Runnable[] again = {null};
         again[0] = () -> {
-            if (!b.isAttachedToWindow() || !b.isEnabled()) return;   // a dialog dismissed or 확인 pressed with a finger down ends the loop
+            if (!b.isAttachedToWindow() || !b.isEnabled()) { b.setPressed(false); return; }   // a dialog dismissed or 확인 pressed with a finger down ends the loop (a disabled button gets no ACTION_UP)
             step.run();
             main.postDelayed(again[0], 110);
         };
@@ -200,9 +200,17 @@ final class AlarmToneEditor {
                             }};
                             main.post(tick);
                         });
-                        player.seekTo((int) Math.min(Integer.MAX_VALUE, a));
+                        player.seekTo(a, MediaPlayer.SEEK_CLOSEST);   // the exact start (seekTo(int) lands on the sync frame before it); API 26, minSdk is 29
                     });
                     p.setOnCompletionListener(player -> stop.run());
+                    p.setOnErrorListener((player, what, extra) -> {
+                        if (playing[0] != player) return true;
+                        stop.run();
+                        status.setText(Tx.t("CK_TONE_FAILED"));
+                        status.setTextColor(theme.bad);
+                        status.setVisibility(View.VISIBLE);
+                        return true;
+                    });
                     p.prepareAsync();
                 } catch (Exception e) {
                     stop.run();
@@ -218,6 +226,7 @@ final class AlarmToneEditor {
                 }
                 stop.run(); uploading[0] = true;
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);   // a preview would hide 올리는 중…
                 for (Button n : nudges) n.setEnabled(false);
                 status.setText(Tx.t("CK_TONE_UPLOADING"));
                 status.setTextColor(startText.getTextColors());
@@ -237,6 +246,7 @@ final class AlarmToneEditor {
                         if (!uploaded || dismissed[0] || activity.isFinishing() || activity.isDestroyed() || !Account.owns(activity, owner)) {
                             if (dialog.isShowing()) {   // the failure stays in the dialog, where the user is looking
                                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
                                 for (Button n : nudges) n.setEnabled(true);
                                 status.setText(Tx.t("CK_TONE_FAILED"));
                                 status.setTextColor(theme.bad);
