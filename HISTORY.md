@@ -6180,6 +6180,28 @@ a section of a song.
 - Tests: `ClockSheetTest.pageDrawsEveryState` (알람 추가 with no row open, 저장 with one; a tap closes the row and asks for
   no time), `sheetEndsOnStopUnlessThePickerIsOpen`. `tools/android_javac.sh` passes; the picker's return itself is not run
   on a phone or an emulator (it needs the system's picker).
+- **The section editor** (the third request: "selecting custom section of a song"). The part of a sound an alarm rings was
+  already stored and rung (`tone {k, n, s, e}`, 2026-12-12); what a phone lacked was a way in (above) and an editor a thumb
+  can use: the old dialog had two typed `m:ss.d` fields and two sliders of 1000 steps (0.24 s a step on a 4-minute song).
+  Now (`AlarmToneEditor`, `AlarmToneWave`, `AlarmToneRange`): the waveform (64 bins, 96 dp, the bubble's colours) carries
+  two handles to drag (a touch takes the nearer one; the strip is the touch target; 12 dp inset so a handle at 0 or at the
+  end is whole), under it `−0.1` / `+0.1` buttons per handle (held = repeat; the TalkBack path), the line 구간 m:ss.d
+  (최대 3:00), and 미리 듣기 is a play / 정지 toggle with a playhead; a moved handle stops it. The rules are one pure class
+  (`AlarmToneRange`: 0.1 s to 3 min, 0.1 s steps, the last step lands on the file's end exactly, a part over 3 minutes
+  drags the other handle along, a handle pushed onto the other pushes it), so no path can send what the server refuses
+  (`Alarms.TonePart.parse`). 구간 다시 고르기 opens it on the alarm's saved part. 확인 shows 올리는 중…, and a failure stays in
+  the dialog. Storage, the server and the ring path are unchanged: old alarms and the PC need nothing.
+- **CI's first run of this push failed on a test from the day before** (`ClockSheetTest.tabsShareOneHeight`, written on a
+  PC with no emulator and never pushed: "bottom control pinned on tab 0 expected:<376.0> but was:<364.0>"). The layout
+  was right; the test forgot 알람 추가's 12 dp bottom margin. Fixed in the test (`a2a2631`); `publish` waits for `test`, so
+  no phone got a build from the failed run.
+- Checked: `tools/android_javac.sh` (76 files, 21 tests compile), `AlarmToneRangeTest` on the PC's JVM (6 tests: a boundary
+  table and every drag / nudge path over 13 lengths), CI's emulator for the sheet tests. The editor's dialog, the drag and
+  the preview are not run on a phone or an emulator: Kim's phone is the first. A second, independent read of the three
+  files found no crash, leak or way to save a bad part, and four small things, fixed in `cf693c1`: a preview started
+  during the upload hid 올리는 중… (미리 듣기 is off while it runs), the preview began at the sync frame before the chosen
+  start (`seekTo(ms, SEEK_CLOSEST)`), a player error said nothing, a nudge button disabled under a finger kept its
+  pressed look.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -6573,6 +6595,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 353 | c0e65fc, this commit | 12-14 | Aimon | 클립보드 보내기 is no module (Kim: "in send a file, let me choose between send a clipboard and send a file. remove send clipboard from modules tab"): 파일 보내기 always asks; `clip` frozen at 1 on the server, dropped from `MOD_KEYS`, `[modules]`, the 모듈 tab and submenu; the phone's Handoff poll and the PC's whoami run while signed in. |
 | 354 | This commit | 12-14 | Aimon | Nyamong's first clips, 6 of 29 (Kim: "generate nyamong assets. i'm ordering this several times", then a screenshot of Studio at 0/29): `idle_breath`, `idle_sit`, `sleep_loop` and `hang_loop` from her approved hubs (no image), `sit_down` from one Gemini Nano Banana sheet (Antigravity CLI `agy -p`, the ruler canvas attached, white keyed out) and `stand_up` its reverse; `place` moved the sit hub and `idle_sit` 0.115 body heights onto sit_down's planted paws. The anim check passes, head steps 1.5 %. Gemini's walk drew cells 4-8 1.37x the ruler's cell 1 and failed (set aside; docs/ART_TODO.md). No pack yet, so she still plays Nyamo. ChatGPT's allowance was above 90 % used; this order's five Gemini images are spent. |
 | 355 | 3753124, 016627e | 12-15 | Aimon | The phone's 알람 sheet: a picked sound file comes back to the sheet, and the bottom button is 저장 while an alarm is open (Kim: "when i choose default sound -> choose file then choose a wav file, i'm forced to go home screen"; "the bottom button should be save instead of add new alarm"). Cause of the first: `ClockActivity.onStop` ended the sheet under the system's file picker, so its task was empty when the picker closed (the home screen) and the section editor behind the pick was never reached on a phone. `picking` keeps the sheet while the picker is in front (`endsOnStop`), the alarm's id survives the sheet's end under the picker (`onSaveInstanceState`, never the account key). 저장 (`NT_SAVE`) sends the typed name, hides the keyboard and closes the row; changes are still sent as they are made. 알람 소리's menu gains 구간 다시 고르기 (`CK_TONE_PART`) for an alarm with its own sound; 소리를 준비하는 중… while a file is copied and hashed. `ClockSheetTest` (저장 / 알람 추가, `sheetEndsOnStopUnlessThePickerIsOpen`); `tools/android_javac.sh` passes; not run on a phone. | `ClockActivity.java`, `ClockAlarms.java`, `Tx.java`, `ClockSheetTest.java`, docs/ANDROID.md "알람" |
+| 356 | a2a2631, 187bd4e, 0bd1e19, cf693c1 | 12-15 | Aimon | The phone's alarm sound section editor is made for a thumb (Kim: "i want to implement selecting custom section of a song"): the part was already stored and rung (`tone {k, n, s, e}`), the editor was two typed fields and two 1000-step sliders behind a picker that sent the user home (row 355). Now the waveform (64 bins, the bubble's colours) has two drag handles, `−0.1` / `+0.1` buttons per handle (held = repeat), a 구간 m:ss.d (최대 3:00) line and a play / 정지 preview with a playhead; rules in `AlarmToneRange` (0.1 s to 3 min, nothing the server refuses can be produced); it opens on the alarm's saved part (구간 다시 고르기); 올리는 중… and failures stay in the dialog. No server, PC or storage change. Also `ClockSheetTest.tabsShareOneHeight` counts the pinned control's bottom margin (CI's first run of it failed: 376 expected, 364 was; the layout was right). `tools/android_javac.sh`, `AlarmToneRangeTest` on the JVM (6 tests); the dialog itself not run on a device. | `AlarmToneEditor.java`, `AlarmToneWave.java`, `AlarmToneRange.java`, `AlarmToneRangeTest.java`, `Tx.java`, `ClockSheetTest.java`, docs/ANDROID.md "Custom alarm sound" |
 | 338 | dad7a6c | 12-13 | Aimon | Offline means no Aimon on that device (Kim: "When there is no network connection, aimon appears on phone though sync between device ... could be broken"). Phone: `TailmonService.netUp` (default-network callback, an answer to a request sent after the last network event, under one lock); PC: `g_net_down` generation (a transport failure while `InternetGetConnectedState` says no link, two transport failures of one generation in a row since a virtual adapter keeps that call TRUE, a 2 s link watch). 3 s after the loss a holder walks off; the summon orb stays dimmed with 네트워크 연결 필요 and a tap says why and sends nothing; back online the owner renews and teleports in. Arrival only on the device's own grant (owner, `clear`, not parked, `ownAt` > 0, valid lease): `showAhead` / `show_ahead`, the parked fresh resume and every relay-word show are gone; a relay `gone` is never `clear` (연우: it desynced `handTo_`'s `from`). | Offline: no Aimon, orb stays |
 | 337 | This commit | 12-13 | Aimon | Windows capture retries a busy clipboard without blocking and publishes either image format; a newer capture wins. PNG creation requires a free filename, even when every numbered slot is taken. Android keeps the editor open until the selected image is copied. | Default capture copies the image |
 | 336 | This commit | 12-13 | Aimon | The phone's tap-through yield is gone (the owner: "disable transparent aimon while using phone, as it delays using aimon and rather reduce usability of it on mobile"): a tap outside her window no longer makes her window NOT_TOUCHABLE at alpha 0.8 with her body faded to 45% for 1.5 s, so a tap on her is never lost to the fade; `TailmonService.yielding` / `endYield` / `fadeYield` and `RoamPolicy.YIELD_*` / `yielding` / `yieldViewAlpha` are removed, `RoamPolicy.window(gone)` is {0, 1} or {1, 0} (hidden for the keyboard). The 30 s roam hold after an outside tap stays. Tests: `RoamPolicyTest`, `PetYieldTest`. No setting, PC unchanged |
@@ -7897,6 +7920,14 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - **After a failed autostash pop, take one file's changes with `git diff stash@{0}^ stash@{0} -- <file> | git apply --3way`.**
   `git checkout stash@{0} -- <file>` brings the stash's whole file from its old base and silently reverts what the pull
   just brought (2026-12-15, docs/ANDROID.md: two upstream lines, seen in the diff stat before the commit).
+- **A test that no machine has run is a guess, and it fails on the next order's push.** `tabsShareOneHeight` was written
+  where no emulator exists, compiled (`tools/android_javac.sh`) and sat unpushed; CI ran it first inside another change
+  and failed on a margin the author could not see (2026-12-15). Rule: a new emulator test is pushed with its change so
+  CI runs it while its author is still there (a `ci/<name>` branch builds and tests without publishing), and "javac
+  PASS" is reported as "compiles", never as "tests pass".
+- **A size in dp is `Math.round(dp * density)`, never `dp * (int) density`.** The first cut of the section editor cast the
+  density to an int: on a phone at 2.625 every size was 24 % small (a 48 dp button 37 dp, under the touch target), and
+  nothing on a PC shows it. Caught in review (2026-12-15); `ClockUi.px` is the helper where a `ClockUi` is at hand.
 
 ## 6. Behaviour changed on purpose: do not revert
 
@@ -8009,6 +8040,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | No Google Calendar connection: the 달력 is Aimon-only (no sync switch, no 구글 연결) and there is no 일정 알림 module | 2026-12-14 (Kim: "this is a public service planned. if there's no way, just remove the function") | The 달력's Aimon / Google switch (2026-12-12) and 일정 알림 (2026-12-04); bring back only with a verified domain of our own (timeline 2026-12-14) |
 | The phone's 알람 sheet is one height whichever tab shows (`min(room, max(75 % of the screen, 420 dp))`); a tab's list fills it and scrolls inside, the controls under the list stay at the sheet's bottom | 2026-12-14 (Kim: "each tab ... has different height which is inconvenient in ux design in mobile") | The sheet wrapped the shown tab, so it grew and shrank at every tab change |
 | On the phone the 알람 tab's bottom button is 저장 while an alarm's row is open (it sends the typed name and closes the row; every change is already sent as it is made) and 알람 추가 otherwise; a file picker opened from the sheet does not end it | 2026-12-15 (Kim: "the bottom button should be save instead of add new alarm"; "i'm forced to go home screen") | 알람 추가 under an open alarm; the sheet ending under the file picker, which left an empty task |
+| The phone's alarm sound section is chosen on the waveform: two drag handles, `−0.1` / `+0.1` buttons per handle, play / 정지 with a playhead; rules in `AlarmToneRange` | 2026-12-15 (Kim: "i want to implement selecting custom section of a song") | Two typed `m:ss.d` fields and two 1000-step sliders (0.24 s a step on a 4-minute song; nobody could set a part with a thumb) |
 
 ## 7. Open threads
 
