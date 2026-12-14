@@ -48,7 +48,7 @@ final class Alarms {
     private static final int MISSED_NOTE = 7410;
     private static final long UNSKIP_LATE_MS = 30000L;   // 되돌리기 only while the ring is further ahead than this
     private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451;   // clear of the missed cards (7410-7449)
-    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426, RC_UNSKIP = 7428;
+    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426, RC_UNSKIP = 7428, RC_OFF = 7429, RC_ON = 7430;
     static final long NOTICE_EARLY_MS = 60000L;         // a wake this much before the notice time still shows it
     static final long NOTICE_LATE_MS = 30000L;          // a notice is not shown later than this before its ring
 
@@ -63,12 +63,13 @@ final class Alarms {
         int hol, hard, pre = 30;     // hard: 0 normal, 1 rings until stopped, 2 until a problem is solved; pre: minutes of the upcoming notice (0, 15, 30, 60)
         long at, live, skip, snooze; // snooze: the 다시 알림 time (no upcoming notice for it); at: a one-time alarm's time; live: the hard ring still unanswered (0 = none); skip: the ring left out
         double mins;                 // a timer's length
+        long off;                    // 오늘 끄기: the alarms of the account are silent until this server ms (0 = not off); a copy of the view's `off`, so nextRing knows it
         TonePart tone;               // null uses the system alarm sound
 
         Item copy() {
             Item o = new Item();
             o.id = id; o.kind = kind; o.label = label; o.dev = dev; o.t = t; o.on = on; o.rise = rise; o.snz = snz; o.autos = autos;
-            o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.snooze = snooze; o.mins = mins; o.tone = tone;
+            o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.snooze = snooze; o.mins = mins; o.tone = tone; o.off = off;
             return o;
         }
 
@@ -101,6 +102,7 @@ final class Alarms {
 
     static final class View {
         long now, seq;
+        long off;                          // 오늘 끄기: all alarms silent until this server ms (the next local 0:00), 0 = not off
         long offset;                       // the server's clock minus this phone's (ms)
         List<Item> items = new ArrayList<>();
 
@@ -153,6 +155,7 @@ final class Alarms {
         View out = new View();
         out.now = v.optLong("now");
         out.seq = v.optLong("seq");
+        out.off = v.optLong("off") > out.now ? v.optLong("off") : 0;
         out.offset = offset;
         JSONArray a = v.optJSONArray("items");
         for (int i = 0; a != null && i < a.length(); i++) {
@@ -186,6 +189,7 @@ final class Alarms {
                 if (ms > 0) fires[n++] = ms;
             }
             it.fires = java.util.Arrays.copyOf(fires, n);
+            it.off = out.off;
             out.items.add(it);
         }
         return out;
@@ -333,9 +337,9 @@ final class Alarms {
     static long nextRing(Item it, long offset, long localNow) {
         if (!it.on) return 0;
         long serverNow = localNow + offset;
-        for (long f : it.fires) if (f >= serverNow && f != it.skip) return f;
+        for (long f : it.fires) if (f >= serverNow && f != it.skip && !silenced(it, f)) return f;
         if (it.fires.length > 0) return 0;   // the server counted them: none is left
-        if (it.timer() || it.t.length() != 5) return it.at > serverNow ? it.at : 0;
+        if (it.timer() || it.t.length() != 5) return it.at > serverNow && !silenced(it, it.at) ? it.at : 0;
         int h, m;
         try { h = Integer.parseInt(it.t.substring(0, 2)); m = Integer.parseInt(it.t.substring(3)); } catch (NumberFormatException e) { return 0; }
         java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -348,9 +352,58 @@ final class Alarms {
             cal.set(java.util.Calendar.MILLISECOND, 0);
             int dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Monday 0 .. Sunday 6, as the server's `days` bits
             long ms = cal.getTimeInMillis() + offset;
-            if (ms > serverNow && ms != it.skip && (it.days == 0 || (it.days >> dow & 1) != 0)) return ms;
+            if (ms > serverNow && ms != it.skip && !silenced(it, ms) && (it.days == 0 || (it.days >> dow & 1) != 0)) return ms;
         }
         return 0;
+    }
+
+    /** 오늘 끄기 holds this ring back: an alarm (never a timer) whose ring is before the end of the window */
+    private static boolean silenced(Item it, long ms) {
+        return !it.timer() && it.off > 0 && ms < it.off;
+    }
+
+    /** the next local 0:00 as a server ms (the window of 오늘 끄기 ends there; the server works it out the same way from the zone we send) */
+    static long nextMidnight(long localNow, long offset) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(localNow);
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        return cal.getTimeInMillis() + offset;
+    }
+
+    /** until when the alarms are off today (the server's ms), 0 when they are not */
+    static long offUntil(View v, long localNow) {
+        return v != null && v.off > localNow + v.offset ? v.off : 0;
+    }
+
+    /** 오늘 끄기 is offered only for a ring that is today on this phone's clock, and while the alarms are not off already */
+    static boolean offAllowed(View v, long at, long localNow) {
+        if (v == null || offUntil(v, localNow) != 0) return false;
+        java.util.Calendar a = java.util.Calendar.getInstance(), b = java.util.Calendar.getInstance();
+        a.setTimeInMillis(at - v.offset);
+        b.setTimeInMillis(localNow);
+        return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
+    }
+
+    /** What the call `alarmOff` does to a copy of an item, as the server will do it (its answer then replaces the copy): the rings before
+     *  `until` are gone (`until` 0 = back on; the rings left out come back with the server's answer). */
+    static void applyOff(Item it, long until) {
+        if (it.timer()) return;
+        it.off = until;
+        if (until > 0) {
+            long[] keep = new long[it.fires.length];
+            int n = 0;
+            for (long f : it.fires) if (f >= until) keep[n++] = f;
+            it.fires = java.util.Arrays.copyOf(keep, n);
+        }
+    }
+
+    /** the argument of `alarmOff`: `on` 1 = off for today, 0 = back on */
+    static JSONObject offArg(boolean on) throws org.json.JSONException {
+        return new JSONObject().put("req", Notes.newRequest()).put("on", on ? 1 : 0).put("tz", java.util.TimeZone.getDefault().getID());
     }
 
     /** the offset of the server's clock from this phone's (ms) as the last view had it */
@@ -548,6 +601,11 @@ final class Alarms {
                         .setData(noticeData(f.item.id, f.at));   // one intent per alarm: a second notice must not take the first one's button
                 b.addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SKIP, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
             }
+            if (offAllowed(cached(app), f.at, System.currentTimeMillis())) {   // 오늘 끄기: every alarm of the account stays quiet until 0:00
+                Intent off = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.OFF).putExtra("device", Account.device(app))
+                        .setData(android.net.Uri.parse("aimon://alarm-off/" + android.net.Uri.encode(f.item.id) + "/" + f.at));
+                b.addAction(action(app, Tx.t("AL_OFF_TODAY"), PendingIntent.getBroadcast(app, RC_OFF, off, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+            }
             b.addAction(action(app, Tx.t("AL_OPEN"), PendingIntent.getActivity(app, RC_OPEN + 1, noticeOpen(app, f), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
             nm.notify(f.item.id, NOTE_UPCOMING, b.build());   // the alarm's id is the tag: alarms at 7:00, 7:05 and 7:10 each keep their own notice
             shownAdd(app, f.item.id, f.at);
@@ -702,6 +760,54 @@ final class Alarms {
         long server = System.currentTimeMillis() + offsetOf(app);
         postSkipped(app, title, "", retry ? id : null, at, once, retry ? Math.max(8000L, at - server) : 8000L);
         schedule(app);
+    }
+
+    /** what 오늘 끄기 (or its 되돌리기) came to: `ok`, the words for the answer notification and the pet card */
+    static final class OffResult {
+        boolean ok;
+        String title = "", text = "";
+    }
+
+    /** 오늘 끄기 (`on` true) or 다시 켜기 / 되돌리기 (false) on the notice, the pet card or the clock sheet (a worker thread): one `alarmOff`,
+     *  its answer (the whole view, with `off`) kept and set in AlarmManager at once, so the ring, every notice and card go quiet together.
+     *  The answer notification says what is on now and carries the button back (되돌리기 after 오늘 끄기, none after the undo). */
+    static OffResult offToday(Context c, boolean on, String device) {
+        final Context app = c.getApplicationContext();
+        OffResult r = new OffResult();
+        try {
+            Account.Id owner = Account.ensure(app);
+            if (device != null && !device.isEmpty() && !device.equals(owner.device)) throw new IllegalStateException("stale");   // another account since the notice came
+            JSONObject v = call(app, owner, "alarmOff", offArg(on), 8000);
+            store(app, owner, v);
+            if (v.has("stored") && !v.optBoolean("stored", true)) throw new IllegalStateException("stale");
+            View now = cached(app);
+            long until = offUntil(now, System.currentTimeMillis());
+            if (on && until == 0) throw new IllegalStateException("old");   // the server did not answer with the window: it does not know the call yet
+            if (on) shownDrop(app, "");   // every notice of today goes down: the server dropped its rings
+            r.ok = true;
+            r.title = on ? Tx.t("AL_OFF_DONE") : Tx.t("AL_OFF_UNDONE");
+        } catch (Exception e) {
+            r.title = Tx.t("AL_OFF_FAILED");   // the notice stays, its button can be tried again
+        }
+        postOff(app, r.title, r.ok && on);
+        schedule(app);
+        return r;
+    }
+
+    /** the answer notification of 오늘 끄기 (it takes the place of the one of 지금 끄기); `undo` adds 되돌리기 (the call with `on` 0) */
+    private static void postOff(Context app, String title, boolean undo) {
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            upcomingChannel(nm);
+            Notification.Builder b = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
+                    .setContentTitle(title).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(10 * 60000L);
+            if (undo) {
+                Intent un = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.ON).putExtra("device", Account.device(app))
+                        .setData(android.net.Uri.parse("aimon://alarm-on/today"));
+                b.addAction(action(app, Tx.t("AL_UNDO"), PendingIntent.getBroadcast(app, RC_ON, un, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+            }
+            nm.notify(NOTE_SKIPPED, b.build());
+        } catch (RuntimeException ignored) { /* notifications are off */ }
     }
 
     /** Valid shown notices, used by the pet card as well as the notification. */

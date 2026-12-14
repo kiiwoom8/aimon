@@ -36,6 +36,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private final LinearLayout rows;
     private final LinearLayout undoBar;
     private final TextView problem;
+    private final LinearLayout offBar;        // 오늘 끄기 / when the alarms are off: the line and 다시 켜기
+    private long offUntil;                    // the alarms are off until this server ms (0 = not off)
 
     private List<Alarms.Item> items;          // null = not read yet
     private List<String> adding = new ArrayList<>();   // the times sent and not answered: shown as rows that wait
@@ -56,6 +58,13 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         listener = l;
         ui = sheet.ui();
         PetBubble.Theme t = ui.t;
+
+        offBar = new LinearLayout(c);
+        offBar.setOrientation(LinearLayout.HORIZONTAL);
+        offBar.setGravity(Gravity.CENTER_VERTICAL);
+        offBar.setPadding(ui.px(20), ui.px(4), ui.px(12), ui.px(4));
+        offBar.setVisibility(GONE);
+        addView(offBar, ui.fill());
 
         scroll = new ClockUi.MaxScroll(c);
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
@@ -127,10 +136,38 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (!signature().equals(drawn)) render();
     }
 
+    /** 오늘 끄기 is on until this server ms (0 = not): the top bar shows it */
+    void setOff(long until) {
+        offUntil = until;
+    }
+
+    /** the top bar: 오늘 끄기 while some alarm is on; while the alarms are off, the line that says so and 다시 켜기 */
+    private void drawOffBar() {
+        offBar.removeAllViews();
+        boolean any = false;
+        if (items != null) for (Alarms.Item it : items) if (it.on) any = true;
+        if (offUntil == 0 && !any) { offBar.setVisibility(GONE); return; }
+        offBar.setVisibility(VISIBLE);
+        PetBubble.Theme t = ui.t;
+        boolean off = offUntil != 0;
+        TextView line = ui.text(off ? Tx.t("AL_OFF_BAR") : "", 12.5f, t.ink2, false);
+        line.setSingleLine(false);
+        offBar.addView(line, ui.weight(1));
+        TextView chip = ui.chip(off ? Tx.t("AL_OFF_BACK") : Tx.t("AL_OFF_TODAY"), false, v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            listener.offToday(!off);
+        });
+        chip.setMinHeight(ui.px(44));
+        chip.setPadding(ui.px(14), ui.px(6), ui.px(14), ui.px(6));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cp.leftMargin = ui.px(10);
+        offBar.addView(chip, cp);
+    }
+
     /** everything the rows show of the list */
     private String signature() {
         StringBuilder s = new StringBuilder();
-        s.append(loadFailed).append('|').append(openId).append('|').append(deleting == null ? "" : deleting.id).append('|').append(adding);
+        s.append(offUntil).append('|').append(loadFailed).append('|').append(openId).append('|').append(deleting == null ? "" : deleting.id).append('|').append(adding);
         if (items == null) return s.append("|null").toString();
         for (Alarms.Item it : items) {
             s.append('|').append(it.id).append(',').append(it.t).append(',').append(it.days).append(',').append(it.on).append(',').append(it.label)
@@ -282,6 +319,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     }
 
     private void draw() {
+        drawOffBar();
         rows.removeAllViews();
         if (items == null) {
             rows.addView(ui.message(loadFailed ? Tx.t("CK_LOAD_FAIL") : Tx.t("CK_LOADING"), null));

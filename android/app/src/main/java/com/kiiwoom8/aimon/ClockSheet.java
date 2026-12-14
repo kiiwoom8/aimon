@@ -41,6 +41,8 @@ final class ClockSheet extends FrameLayout {
         void patch(Alarms.Item item, JSONObject patch);
         /** after the undo time, or at once when the sheet closes */
         void delete(Alarms.Item item);
+        /** 오늘 끄기 (true) or 다시 켜기 (false) of every alarm of the account: one `alarmOff` */
+        default void offToday(boolean on) { }
         /** the system time picker; its answer comes back through picked() */
         void pickTime(int minuteOfDay);
         /** Select or clear the alarm's custom tone. */

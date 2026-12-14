@@ -383,6 +383,48 @@ public class AlarmTest {
         assertEquals("no later ring listed", 0, Alarms.nextAfter(new long[]{at}, at, 0));
     }
 
+    /* 오늘 끄기: the call, the window in the view, the alarms silent until it ends, a timer untouched */
+    @Test public void offForTodayIsOneCallAndSilencesAlarmsOnly() throws Exception {
+        JSONObject arg = Alarms.offArg(true);
+        assertEquals(1, arg.getInt("on"));
+        assertFalse(arg.getString("req").isEmpty());
+        assertFalse(arg.getString("tz").isEmpty());
+        assertEquals(0, Alarms.offArg(false).getInt("on"));
+
+        long now = System.currentTimeMillis(), until = Alarms.nextMidnight(now, 0);
+        assertTrue("the next 0:00 is ahead, within a day", until > now && until - now <= 25 * 3600000L);
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(until);
+        assertEquals(0, c.get(java.util.Calendar.HOUR_OF_DAY));
+        assertEquals(0, c.get(java.util.Calendar.MINUTE));
+
+        JSONObject alarm = new JSONObject().put("id", "a1").put("kind", "alarm").put("t", "07:00").put("days", 127)
+                .put("fires", new JSONArray().put(until + 3600000L));
+        JSONObject timer = new JSONObject().put("id", "t1").put("kind", "timer").put("mins", 5).put("at", now + 60000L);
+        JSONObject view = new JSONObject().put("now", now).put("seq", 1).put("off", until)
+                .put("items", new JSONArray().put(alarm).put(timer));
+        Alarms.View v = Alarms.parse(view, 0);
+        assertEquals(until, v.off);
+        assertEquals(until, Alarms.offUntil(v, now));
+        assertFalse("not offered while the alarms are off", Alarms.offAllowed(v, now + 60000L, now));
+        assertEquals("the ring after 0:00 stays", until + 3600000L, Alarms.nextRing(v.find("a1"), 0, now));
+        assertEquals("a timer is not an alarm: it still rings", now + 60000L, Alarms.nextRing(v.find("t1"), 0, now));
+
+        Alarms.Item it = v.find("a1").copy();
+        it.fires = new long[]{now + 1000L, until + 1000L};
+        Alarms.applyOff(it, until);
+        assertEquals(1, it.fires.length);
+        assertEquals(until + 1000L, it.fires[0]);
+        Alarms.applyOff(it, 0);
+        assertEquals("back on keeps what is left", 0, it.off);
+
+        assertEquals("an old window is not off", 0, Alarms.offUntil(Alarms.parse(new JSONObject().put("now", now).put("off", now - 1)
+                .put("items", new JSONArray()), 0), now));
+        assertTrue("a ring today is offered", Alarms.offAllowed(Alarms.parse(new JSONObject().put("now", now).put("items", new JSONArray()), 0), now + 1000L, now)
+                || Alarms.nextMidnight(now, 0) - now < 1000L);
+        assertFalse("a ring after 0:00 is not", Alarms.offAllowed(Alarms.parse(new JSONObject().put("now", now).put("items", new JSONArray()), 0), until + 1000L, now));
+    }
+
     @Test public void anAlarmRingsAndStopIsKept() throws Exception {
         long fire = System.currentTimeMillis() + 15000;
         JSONObject item = new JSONObject().put("id", "atest0001").put("kind", "alarm").put("label", "test").put("on", 1).put("t", "00:00")

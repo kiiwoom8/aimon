@@ -24,7 +24,7 @@ import java.util.TimeZone;
 public final class ClockActivity extends Activity implements ClockSheet.Listener {
     /** a change sent and not answered */
     private static final class Op {
-        final String kind;       // "add", "set", "del"
+        final String kind;       // "add", "set", "del", "off" (오늘 끄기: patch {on})
         final String id, text;   // the alarm; the words of a new one (an alarm: its time)
         final JSONObject patch;
         final boolean timer;     // a timer (its page shows it), not an alarm
@@ -187,8 +187,16 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             return;
         }
         List<Alarms.Item> list = new ArrayList<>();
+        final long now = System.currentTimeMillis();
+        long until = Alarms.offUntil(v, now);
+        boolean offOp = false;
+        for (Op op : ops) if (op.kind.equals("off")) {   // 오늘 끄기 on its way shows at once
+            offOp = true;
+            until = op.patch != null && op.patch.optInt("on") != 0 ? Alarms.nextMidnight(now, v.offset) : 0;
+        }
         for (Alarms.Item saved : v.items) {
             Alarms.Item it = saved.copy();
+            if (offOp) Alarms.applyOff(it, until);
             boolean gone = false;
             for (Op op : ops) {
                 if (!it.id.equals(op.id)) continue;
@@ -197,6 +205,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             }
             if (!gone) list.add(it);
         }
+        alarms.setOff(until);
         alarms.setItems(list, addingAlarms, v.offset);
         timers.setItems(list, addingTimers, v.offset);
     }
@@ -277,6 +286,15 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
                 draw();
             });
         } catch (Exception ignored) { }
+    }
+
+    @Override public void offToday(boolean on) {
+        try {
+            JSONObject a = Alarms.offArg(on);
+            send(new Op("off", "", "", new JSONObject().put("on", on ? 1 : 0), false), "alarmOff", a, why -> {
+                if (why != null && alarms != null && !ended) alarms.failed(why);
+            });
+        } catch (Exception ignored) { /* plain values */ }
     }
 
     @Override public void delete(Alarms.Item item) {

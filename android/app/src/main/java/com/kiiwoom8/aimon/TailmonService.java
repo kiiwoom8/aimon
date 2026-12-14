@@ -2626,6 +2626,19 @@ public class TailmonService extends Service {
                                 openClock);
                     });
                 }, "aimon-alarm-skip").start() : openClock,
+                Alarms.offAllowed(Alarms.cached(this), at, System.currentTimeMillis()) ? Tx.t("AL_OFF_TODAY") : "",
+                () -> new Thread(() -> {   // 오늘 끄기: every alarm quiet until 0:00; the card says so, 되돌리기 turns them back on
+                    final Alarms.OffResult r;
+                    try { r = Alarms.offToday(this, true, device); } catch (RuntimeException e) { return; }
+                    main.post(() -> {
+                        if (destroyed) return;
+                        alarmCard = ""; alarmCardText = "";
+                        bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), r.title,
+                                r.ok ? Tx.t("AL_UNDO") : "",
+                                r.ok ? () -> new Thread(() -> Alarms.offToday(this, false, device), "aimon-alarm-on").start() : null,
+                                openClock);
+                    });
+                }, "aimon-alarm-off").start(),
                 openClock);
     }
 

@@ -616,6 +616,12 @@ final class PetBubble {
     /** The same with `body`: a tap on the card itself (not the button) runs it and closes the card, instead of only closing it
      *  (the alarm notice: the button is 지금 끄기, the card opens the alarm page). */
     void showFile(Rect pet, Rect work, String when, String title, String button, Runnable open, Runnable body) {
+        showFile(pet, work, when, title, button, open, null, null, body);
+    }
+
+    /** The same with a second, quieter button under the first (`button2` runs `open2` and closes the card; none for an empty one):
+     *  the alarm notice's 지금 끄기 and 오늘 끄기. */
+    void showFile(Rect pet, Rect work, String when, String title, String button, Runnable open, String button2, Runnable open2, Runnable body) {
         if (this.open) return;   // the bubble is on screen
         if (noteAttached && noteKind == 3 && noteTitle.getText().toString().equals(title)) {   // the same card: only the text changes, in place
             if (!noteWhen.getText().toString().equals(when)) noteWhen.setText(when);
@@ -669,6 +675,21 @@ final class PetBubble {
             op.topMargin = px(4);
             op.leftMargin = px(6);
             note.addView(noteBtn, op);
+            if (button2 != null && !button2.isEmpty()) {
+                TextView second = text(button2, 12, t.acc, false);
+                second.setGravity(Gravity.CENTER);
+                second.setBackground(round(t.accSoft, 8));
+                second.setOnClickListener(v -> {
+                    if (noteBtn == null) return;
+                    v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                    hideNote();
+                    if (open2 != null) open2.run();
+                });
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(px(100), px(24));
+                sp.topMargin = px(4);
+                sp.leftMargin = px(6);
+                note.addView(second, sp);
+            }
         }
         int width = px(W);
         note.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
