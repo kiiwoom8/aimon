@@ -91,6 +91,11 @@
       "art": {
         "reference": "art/nyamong/reference.png",
         "brief": "art/nyamong/brief.md",
+        "hubs": {
+          "sit": "art/nyamong/hubs/sit.png",
+          "lie": "art/nyamong/hubs/lie.png",
+          "hang": "art/nyamong/hubs/hang.png"
+        },
         "clips": {}
       },
       "head_ruler": {
