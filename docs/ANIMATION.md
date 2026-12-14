@@ -357,7 +357,7 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
    designs only (docs/SPECIES.md 1). **Every image is generated with ChatGPT (GPT Image) and Gemini, never drawn
    in code** (Kim, 2026-12-01: "your image generation is terrible. always use chatgpt and gemini for that"): run
    the same prompt in both, Kim picks; no code-drawn guides either (the Nyamo line's `concept/draw.py` vectors were removed 2026-12-03 as
-   bad art, Kim: "mess art"). A form with no approved art has no reference; the check lists it as to do.
+   bad art, Kim: "mess art"). A form with no approved art has no reference; the check lists it as to do, and docs/ART_TODO.md lists what every form still lacks and the command that prepares its next batch.
 2. **Approved render -> reference**: `python tools/aimon_fit_reference.py <render.png> <species.json> <form>` keeps
    the render in `art/<form>/source/` and writes `reference@4x.png` / `reference.png` (stand height and pivot
    fitted). Then set the form's `head_ruler` (section 2). `--hub sit|lie|hang|ready` fits an approved hub pose
