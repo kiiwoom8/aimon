@@ -40,6 +40,8 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     private ClockWorld world;
     private boolean ended;
     private static final int PICK_TONE = 4862;
+    private static final int TONE_PART = 0, TONE_CHOOSE = 1, TONE_SAVED = 2, TONE_DEFAULT = 3;
+    private android.widget.Toast prep;   // "preparing the sound" while a file is copied and hashed
     private boolean picking;   // the file picker for an alarm sound is open
     private String toneAlarmId = "";
     private Account.Id toneOwner;
@@ -71,6 +73,10 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Tx.init(this);
+        if (state != null) {   // the picker was in front and the system ended this sheet meanwhile: its result still belongs to this alarm (the owner is the account now; another one finds no such alarm)
+            toneAlarmId = state.getString("toneAlarmId", "");
+            toneOwner = Account.current(this);
+        }
         if (Account.signedIn(this) && !Alarms.moduleOn(this)) {   // the Alarm module is off: it only hides, nothing is read, written or deleted
             Toast.makeText(getApplicationContext(), Tx.t("CK_MODULE_OFF"), Toast.LENGTH_LONG).show();
             ended = true;
@@ -143,12 +149,22 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         else super.onBackPressed();
     }
 
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("toneAlarmId", toneAlarmId);   // never the account's key
+    }
+
+    /** leaving it ends the sheet, except while the file picker for an alarm sound is in front (that sent the user home) */
+    static boolean endsOnStop(boolean hasSheet, boolean changingConfig, boolean ended, boolean picking) {
+        return hasSheet && !changingConfig && !ended && !picking;
+    }
+
     /* leaving it (home, another app, the screen off) ends it: what waits for its undo or its keyboard key goes now */
     @Override protected void onStop() {
         super.onStop();
         if (sheet == null || isChangingConfigurations() || ended) return;
         sheet.flush();
-        if (picking) return;   // the file picker for an alarm sound is in front: the sheet stays for when it comes back
+        if (!endsOnStop(true, false, false, picking)) return;   // the picker is in front: the sheet stays for when it comes back
         ended = true;
         finish();
     }
@@ -165,6 +181,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     }
 
     @Override protected void onDestroy() {
+        prepared();
         main.removeCallbacks(clockPoll);
         if (Alarms.watching(reload)) Alarms.watch(null);
         if (ClockState.watching(clockReload)) ClockState.watch(null, null);
@@ -329,13 +346,22 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         toneAlarmId = item.id;
         toneOwner = Account.current(this);
         final Account.Id owner = toneOwner;
+        final java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        final java.util.ArrayList<Integer> acts = new java.util.ArrayList<>();
+        if (item.tone != null) { labels.add(Tx.t("CK_TONE_PART")); acts.add(TONE_PART); }
+        labels.add(Tx.t("CK_TONE_CHOOSE")); acts.add(TONE_CHOOSE);
+        labels.add(Tx.t("CK_TONE_SAVED")); acts.add(TONE_SAVED);
+        labels.add(Tx.t("CK_TONE_DEFAULT")); acts.add(TONE_DEFAULT);
         new android.app.AlertDialog.Builder(this).setTitle(Tx.t("CK_TONE"))
-                .setItems(new String[]{Tx.t("CK_TONE_CHOOSE"), Tx.t("CK_TONE_SAVED"), Tx.t("CK_TONE_DEFAULT")}, (dialog, which) -> {
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                     if (!Account.owns(this, owner)) return;
-                    if (which == 2) {
+                    int act = acts.get(which);
+                    if (act == TONE_DEFAULT) {
                         try { patchTone(item, new JSONObject().put("tone", JSONObject.NULL), owner); } catch (Exception ignored) { }
-                    } else if (which == 1) {
+                    } else if (act == TONE_SAVED) {
                         savedTones(item.id, owner);
+                    } else if (act == TONE_PART) {
+                        if (item.tone != null) openSaved(item.id, owner, item.tone.key, item.tone.name);
                     } else {
                         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
                         picking = true;   // the file picker covers the sheet: onStop must not end it (that sent the user home)
@@ -354,12 +380,14 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         final Context app = getApplicationContext();
         final Account.Id owner = toneOwner;
         if (!Account.owns(app, owner)) return;
+        preparing();
         new Thread(() -> {
             AlarmToneUpload.Selected selected = null;
             try {
                 selected = AlarmToneUpload.select(app, uri);
                 final AlarmToneUpload.Selected ready = selected;
                 main.post(() -> {
+                    prepared();
                     Alarms.View view = Alarms.cached(app);
                     Alarms.Item item = view == null ? null : view.find(id);
                     if (ended || isFinishing() || !Account.owns(app, owner) || item == null) { ready.file.delete(); return; }
@@ -367,9 +395,38 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
                 });
             } catch (Exception e) {
                 if (selected != null) selected.file.delete();
-                main.post(() -> { if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); });
+                main.post(() -> { prepared(); if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); });
             }
         }, "aimon-tone-select").start();
+    }
+
+    private void preparing() {
+        prepared();
+        prep = android.widget.Toast.makeText(this, Tx.t("CK_TONE_PREP"), android.widget.Toast.LENGTH_LONG);
+        prep.show();
+    }
+
+    private void prepared() {
+        if (prep != null) prep.cancel();
+        prep = null;
+    }
+
+    /** a saved sound of the account (a name in the list, or the alarm's own) into the section editor */
+    private void openSaved(String id, Account.Id owner, String key, String name) {
+        final Context app = getApplicationContext();
+        preparing();
+        new Thread(() -> {
+            try {
+                AlarmToneUpload.Selected ready = AlarmToneUpload.existing(app, owner, key, name);
+                main.post(() -> {
+                    prepared();
+                    Alarms.View view = Alarms.cached(app);
+                    Alarms.Item item = view == null ? null : view.find(id);
+                    if (ended || isFinishing() || !Account.owns(app, owner) || item == null) { ready.file.delete(); return; }
+                    AlarmToneEditor.show(this, item, ready, owner);
+                });
+            } catch (Exception e) { main.post(() -> { prepared(); if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }); }
+        }, "aimon-tone-saved").start();
     }
 
     private void savedTones(String id, Account.Id owner) {
@@ -388,19 +445,8 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
                     }
                     if (names.isEmpty()) { android.widget.Toast.makeText(this, Tx.t("CK_TONE_EMPTY"), android.widget.Toast.LENGTH_LONG).show(); return; }
                     new android.app.AlertDialog.Builder(this).setTitle(Tx.t("CK_TONE_SAVED"))
-                            .setItems(names.toArray(new String[0]), (dialog, which) -> {
-                                new Thread(() -> {
-                                    try {
-                                        AlarmToneUpload.Selected ready = AlarmToneUpload.existing(app, owner, keys.get(which), names.get(which));
-                                        main.post(() -> {
-                                            Alarms.View view = Alarms.cached(app);
-                                            Alarms.Item item = view == null ? null : view.find(id);
-                                            if (ended || isFinishing() || !Account.owns(app, owner) || item == null) { ready.file.delete(); return; }
-                                            AlarmToneEditor.show(this, item, ready, owner);
-                                        });
-                                    } catch (Exception e) { main.post(() -> { if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }); }
-                                }, "aimon-tone-saved").start();
-                            }).show();
+                            .setItems(names.toArray(new String[0]), (dialog, which) -> openSaved(id, owner, keys.get(which), names.get(which)))
+                            .show();
                 });
             } catch (Exception e) { main.post(() -> { if (!ended && alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }); }
         }, "aimon-tone-list").start();

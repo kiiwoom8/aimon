@@ -47,6 +47,14 @@ public class ClockSheetTest {
         assertFalse(once.on);
     }
 
+    @Test public void sheetEndsOnStopUnlessThePickerIsOpen() {
+        assertTrue("leaving the sheet ends it", ClockActivity.endsOnStop(true, false, false, false));
+        assertFalse("the file picker for an alarm sound is in front", ClockActivity.endsOnStop(true, false, false, true));
+        assertFalse("a rotation", ClockActivity.endsOnStop(true, true, false, false));
+        assertFalse("already ended", ClockActivity.endsOnStop(true, false, true, false));
+        assertFalse("no sheet", ClockActivity.endsOnStop(false, false, false, false));
+    }
+
     @Test public void nextRingFollowsTheDays() {
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.set(java.util.Calendar.HOUR_OF_DAY, 12);
@@ -223,10 +231,12 @@ public class ClockSheetTest {
             assertTrue(shows(s, "gym"));
             assertTrue("an alarm still being saved shows its time", shows(s, "06:00") && shows(s, Tx.t("CK_SAVING")));
             assertEquals("no name field before a row is opened", 0, count(s, EditText.class));
+            assertTrue("no row open: the button adds", shows(s, Tx.t("CK_ADD")) && !shows(s, Tx.t("NT_SAVE")));
 
             tap(s, ClockAlarms.timeText(c, "07:30"));
             layout(s, w, h);
             assertEquals("the open alarm's name field, no more", 1, count(s, EditText.class));
+            assertTrue("a row open: the button saves", shows(s, Tx.t("NT_SAVE")) && !shows(s, Tx.t("CK_ADD")));
             assertFalse("no field has the keyboard by itself", s.findFocus() instanceof EditText);
             assertTrue(shows(s, Tx.t("CK_HARD2")));
             tap(s, Tx.t("CK_HARD2"));
@@ -310,6 +320,14 @@ public class ClockSheetTest {
 
             // 알람 추가: the time picker, one new alarm at the time picked (the open row keeps its own), then its row opens
             page.setItems(l, new ArrayList<>(), 0);
+            layout(s, w, h);
+            calls.clear();
+            assertTrue("the 22:00 row is still open: the button saves", shows(s, Tx.t("NT_SAVE")) && !shows(s, Tx.t("CK_ADD")));
+            tap(s, Tx.t("NT_SAVE"));
+            layout(s, w, h);
+            assertEquals("save closes the row", 0, count(s, EditText.class));
+            for (String call : calls) assertFalse("save asks for no time: " + call, call.startsWith("pick"));
+            assertTrue("closed: the button adds again", shows(s, Tx.t("CK_ADD")) && !shows(s, Tx.t("NT_SAVE")));
             calls.clear();
             tap(s, Tx.t("CK_ADD"));
             assertTrue("the button asks for the time: " + calls, calls.size() == 1 && calls.get(0).matches("pick \\d+"));

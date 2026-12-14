@@ -105,7 +105,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         add = ui.chip(Tx.t("CK_ADD"), true, v -> {
             commitLabel();
             failed("");
-            if (!openId.isEmpty()) { closeEditor(); render(); return; }
+            if (!openId.isEmpty()) { hideKeyboard(); closeEditor(); render(); return; }
             pickingNew = true;
             listener.pickTime((Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24 * 60);
         });
