@@ -26,8 +26,8 @@ public final class ClipActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Tx.init(this);
-        if (!Account.signedIn(this) || !Handoff.moduleOn(this, "clip")) {
-            Toast.makeText(getApplicationContext(), Account.signedIn(this) ? Tx.t("CLIP_OFF") : Tx.t("A_LOGIN"), Toast.LENGTH_LONG).show();
+        if (!Account.signedIn(this)) {   // 클립보드 보내기 is part of 파일 보내기 since 2026-12-14, no module switch
+            Toast.makeText(getApplicationContext(), Tx.t("A_LOGIN"), Toast.LENGTH_LONG).show();
             done = true;
             finish();
             return;

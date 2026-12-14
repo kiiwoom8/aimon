@@ -539,10 +539,12 @@ default; the web page's 모듈 tab, the tray's 모듈 submenu, `[modules]`). Sma
 "Parcels"). Code: PC `aimon_handoff.c` (clip, link, notif, find, battery; pure helpers in `aimon_handoff.h`), `aimon_snap.c` (screen
 send, the clipboard <-> PNG helpers); phone `Handoff.java`, `NotifyMirror.java` (notification listener), `NotifyActivity.java`,
 `ClipActivity.java`.
-- **Modules** (`MODULE_DEFAULTS_`): `clip` 0/1, `clip_hotkey` (default `none`; else Ctrl, Alt or Win inside), `clip_link` 0/1 (default 1),
+- **Modules** (`MODULE_DEFAULTS_`): `clip_hotkey` (default `none`; else Ctrl, Alt or Win inside), `clip_link` 0/1 (default 1),
   `notif` 0/1, `find` 0/1, `battery` 0/1, `snap` 0/1, `snap_hotkey` (default `Alt+Shift+S`). The PC merges them like the others
   (`zsync.c`, `MOD_KEYS` 20: a registry record of 12 or fewer numbers is still read); an old PC's whole-document `put` leaves them out
-  and `modulesKeep_` keeps the stored ones.
+  and `modulesKeep_` keeps the stored ones. `clip` (클립보드 보내기) is no switch since 2026-12-14 (Kim: "remove send clipboard from modules
+  tab because it belongs to send a file"): `modules_` always answers 1, so a build from before still has it on, and `moduleGone_` drops a
+  write of it (a stored 0 included); the PC reads an old 33-number record (`MOD_KEYS_V10`) without it.
 - **Relay message types** (new `t` values of "Relay"; every message also carries `by`, the sending device, and `k`, its nonce; `to` is
   the receiving device, omitted for "every device"; an application type has no `seq`; all <= 512 bytes counted as UTF-8 of the compact
   JSON (`web/relay.py` counts bytes now, not `\u` escapes), the senders keep messages <= 508; a receiver ignores one older than 30 s,
@@ -557,15 +559,15 @@ send, the clipboard <-> PNG helpers); phone `Handoff.java`, `NotifyMirror.java` 
   | `found` | phone -> the asker | | someone stopped the alarm on the phone: the PC's item is 폰 찾기 again |
 
   A relay message is never stored: it sits in the relay's memory for up to 60 s, unencrypted (the privacy pages say so). Nothing is sent
-  on every copy: `clip` goes out only on a press (the 메모 panel's button, `clip_hotkey`, the phone's 메모 sheet tool, its share target; the bubble item `clip` went 2026-12-12 and `BUBBLE_RETIRED_` drops it from a stored layout).
+  on every copy: `clip` goes out only on a press (the 파일 보내기 card's 클립보드 보내기, `clip_hotkey`, the phone's share target; the bubble item `clip` went 2026-12-12 and `BUBBLE_RETIRED_` drops it from a stored layout).
 - **Phone state for the PC:** `whoami`'s `devices[]` now carries `online` (called the server within 90 s: a phone with its screen off does
   not) and `bat` (`{p: percent, c: 1 while charging}` from the device's menu document `m-<device>`, else `null`). The phone writes
   `bat` into that document (`TailmonService.publishMenu`, `Handoff.battery`) on a change of 5 points or plugging, at most every 5
   minutes, also with the screen off; the PC asks `whoami` when its long poll sees an `m-android-*` document change and every 3 minutes
-  while `find`, `battery` or `clip` is on. The PC's 폰 찾기 item shows while a phone is `online` or was seen within a day (a lost phone's
+  while signed in. The PC's 폰 찾기 item shows while a phone is `online` or was seen within a day (a lost phone's
   screen is off; the `finding` answer tells whether it heard). The web page's device list shows `menu.bat` while `battery` is on.
 - **Listening:** the PC's relay thread always runs; the phone's `Handoff` runs its own long poll (the presence one runs only while the
-  screen is on) while `clip` or `find` is on and the pet service runs. Android may pause the network of a dark, idle phone (Doze): 폰
+  screen is on) while signed in and the pet service runs. Android may pause the network of a dark, idle phone (Doze): 폰
   찾기 is best effort there.
 - **Cards:** one at a time beside her, after the schedule card, never with the bubble open; a card that waits 30 s, or she is away,
   becomes a tray balloon (PC) / a notification (phone). PC `handoff_on_timer` (the 3-second presence timer), phone the parcel cards'
@@ -889,18 +891,28 @@ Alarm items also carry `hard` (0 normal, 1 until stopped, 2 mission) and `pre` (
 
 `clock` reads the account clock; `clockSet {req, cities?, sw?}` patches only the supplied fields. `cities` holds up to 20 distinct IANA time zones (or UTC); `sw` is `{on,start,acc,laps}` with times in milliseconds and at most 99 laps. Stopwatch writes include `baseSwRev` from the view. A stale revision returns `stored:false` and the current state; clients reapply the action and retry. Cities changes do not change `swrev`. Request IDs make retries idempotent.
 
-Server document `alarms` `{tz, items, reqs}`, written only by the calls below (`server/Alarms.js`); `status.alarmsSeq` is its `seq`. The server
-alone works out when an alarm rings (repeat days, time zone, holidays, a skipped day, 다시 알림); a device rings the times it is given.
+Server document `alarms` `{tz, items, reqs, off}`, written only by the calls below (`server/Alarms.js`); `status.alarmsSeq` is its `seq`. The server
+alone works out when an alarm rings (repeat days, time zone, holidays, a skipped day, 다시 알림, 오늘 끄기); a device rings the times it is given.
 
 - **Item:** `id` (`a` + 8 hex), `kind` `alarm` / `timer`, `label` (0-60), `on`, `t` `HH:MM`, `days` (bit 0 Monday .. bit 6 Sunday, 0 = once), `at` (ms,
   once and timers), `mins` (a timer's length), `dev` `auto` / `phone` / `pc` / `all`, `rise` (grows louder), `hol` (a repeating one rests on public holidays), `snz`
   (다시 알림, 5-30 minutes), `skip` (the one ring left out), `rev` (document `seq` of the last add or edit); kept by the server: `since`, `ack`, `act`, `org`, `snooze`, `autos`.
   At most 30. `tz` is the zone of the device that last added or edited (default `Asia/Seoul`; `UTC` and `Etc/…` are ignored).
-- **View** (`alarms` and every change): `{now, seq, tz, max, phone, armed, items: [… + fires]}`. `fires`: the next 16 rings in ms, after those of the last hour
+- **View** (`alarms` and every change): `{now, seq, tz, max, phone, armed, off, items: [… + fires]}`. `off`: 오늘 끄기 is on until that ms (the next local 0:00), 0 = not. `fires`: the next 16 rings in ms, after those of the last hour
   that nobody answered. `phone` 1 = the account has an Android device; `armed` = the highest `alarmSeq` a phone published in its `m-…` document.
 - **Calls** take one object: `alarmAdd {req, text, tz}` or `{req, alarm: {kind, t, days, at, mins, label, dev, rise, hol, snz}}` (+ `id` in the answer); `alarmSet {req, id,
   patch}` (any of those but `kind`, and `on`, `skipNext`); `alarmDel {req, id}`; `alarmParse {text, tz}` -> `{kind, t, days, at, mins, label, hol, next, now}`;
-  `alarmDone {req, id, at, act, w?}`, `act` `stop` / `snooze` / `auto` (rang out) / `missed`, `w` the time it was pressed when the answer was kept offline.
+  `alarmDone {req, id, at, act, w?}`, `act` `stop` / `snooze` / `auto` (rang out) / `missed`, `w` the time it was pressed when the answer was kept offline;
+  `alarmOff {req, on, tz}` (`on` the number 1 = 오늘 끄기, 0 = 다시 켜기).
+- **오늘 끄기** (2026-12-14; Kim: "add turn off for today in aimon alarm on both notification and its core"): one switch for the account, not one per
+  alarm (지금 끄기 is that). `off` holds windows `{from, until}`: on 1 opens one from now to the next 0:00 in `tz` (the pressing device's zone; unlike an edit's it is not stored, so pressing it on a
+  trip never moves the account's alarm times), on 0
+  ends the open one now; a second on 1 while one is open changes nothing (no write). Every `alarm` fire inside a window is left out of `fires` and `live`
+  (timers ring), so each device's ring, upcoming notice and card go quiet with no logic of their own, and at 0:00 the window simply ends (no write). A
+  window stays an hour past its end, as long as a late fire is listed, so 다시 켜기 brings back no ring it left out; when a write drops it, every
+  alarm's `since` takes its end, so a hard alarm's `live` (no time limit) never finds a silenced ring. A ring between 다시 켜기 and a new 오늘 끄기 is not
+  in either window (a hard alarm that rang meanwhile rings on). At most 8 windows. A one-time alarm inside the window stays on and silent, and the
+  settling turns it off an hour after its time as for any unanswered one-time alarm.
 - **A change of when it rings** starts it afresh: nothing at or before that moment rings and a pending 다시 알림 goes. `on` = 1 of a past one-time alarm = the next time of `t`; of a timer = again
   with `mins`. A change of `t`, `days` or `hol` clears `skip`.
 - **Two devices answering one ring:** stop > snooze > auto = missed; a higher one replaces a lower (a stop ends the other device's 다시 알림), a lower or equal one changes nothing. `stop` may name

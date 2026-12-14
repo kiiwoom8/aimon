@@ -161,12 +161,16 @@ eq(web('status').modules.shortcut_tips, 1, 'a new PC switches it on');
   web('setModules', { note: 1, shortcuts: 1, alarm: 1, alarm_wake: 0 });
 }
 
-// PC <-> phone tools (clip, notif, find, battery, snap): off by default, the hotkeys checked, an old PC's put keeps them
+// PC <-> phone tools (notif, find, battery, snap): off by default, the hotkeys checked, an old PC's put keeps them. `clip` is no
+// switch since 2026-12-14 (클립보드 보내기 is part of 파일 보내기): always 1 for an old build, a write of it is dropped quietly
 m = web('status').modules;
-eq([m.clip, m.clip_hotkey, m.clip_link, m.notif, m.find, m.battery, m.snap, m.snap_hotkey], [0, 'none', 1, 0, 0, 0, 0, 'Alt+Shift+S'], 'handoff module defaults');
-m = web('setModules', { clip: 1, clip_hotkey: 'Ctrl+Alt+V', snap: 1, snap_hotkey: 'Alt+Shift+D', clip_link: 0 }).modules;
-eq([m.clip, m.clip_hotkey, m.snap, m.snap_hotkey, m.clip_link], [1, 'Ctrl+Alt+V', 1, 'Alt+Shift+D', 0], 'setModules handoff');
-for (const bad of [{ clip_hotkey: 'V' }, { snap_hotkey: 'Shift+S' }, { clip: 2 }, { notif: 'x' }, { find: 3 }, { battery: -1 }, { snap_hotkey: '' }]) {
+eq([m.clip, m.clip_hotkey, m.clip_link, m.notif, m.find, m.battery, m.snap, m.snap_hotkey], [1, 'none', 1, 0, 0, 0, 0, 'Alt+Shift+S'], 'handoff module defaults');
+m = web('setModules', { clip: 0, clip_hotkey: 'Ctrl+Alt+V', snap: 1, snap_hotkey: 'Alt+Shift+D', clip_link: 0 }).modules;
+eq([m.clip, m.clip_hotkey, m.snap, m.snap_hotkey, m.clip_link], [1, 'Ctrl+Alt+V', 1, 'Alt+Shift+D', 0], 'setModules handoff (clip: 0 dropped)');
+ok(page('setModules', { clip: 2 }).ok && web('status').modules.clip === 1, 'an old page sending only clip is no error');
+env.API_.put(me, 'modules', Object.assign({}, web('status').modules, { clip: 0, by: 'PC' }));
+ok(web('status').modules.clip === 1 && env.read_(env.docKey_(me.account, 'modules')).value.clip === undefined, 'an old PC writing clip: 0 is dropped, still on');
+for (const bad of [{ clip_hotkey: 'V' }, { snap_hotkey: 'Shift+S' }, { notif: 'x' }, { find: 3 }, { battery: -1 }, { snap_hotkey: '' }]) {
   const r = page('setModules', bad);
   ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
 }

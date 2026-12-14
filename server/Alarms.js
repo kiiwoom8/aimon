@@ -383,8 +383,9 @@ function alarmOffUntil_(off, now) {
   off.forEach(function (w) { if (w.from <= now && w.until > now) until = Math.max(until, w.until); });
   return until;
 }
-function alarmOffSet_(doc, on, now) {
-  var day = alarmDay_(now, 1, doc.tz), until = alarmMs_(day.y, day.m, day.d, 0, 0, doc.tz), live = null;
+/* tz: the pressing device's zone (its 0:00 ends it); it is not stored, so 오늘 끄기 on a trip never moves the account's alarms */
+function alarmOffSet_(doc, on, now, tz) {
+  var day = alarmDay_(now, 1, tz), until = alarmMs_(day.y, day.m, day.d, 0, 0, tz), live = null;
   doc.off.forEach(function (w) { if (w.from <= now && w.until > now) live = w; });
   if (!on) {
     if (!live) return false;
@@ -421,10 +422,10 @@ function alarmDo_(aid, by, op, a) {
     var now = Date.now(), doc = alarmsDoc_(aid), it = null, view;
     if (doc.reqs.indexOf(req) >= 0) { view = alarmsView_(aid); view.repeat = true; return view; }
     doc.items = alarmSettle_(doc.items, now);
-    if (op === 'add' || op === 'set' || op === 'off') doc.tz = alarmTz_(a.tz) || doc.tz;
+    if (op === 'add' || op === 'set') doc.tz = alarmTz_(a.tz) || doc.tz;
     if (op === 'off') {
       if ([0, 1].indexOf(a.on) < 0) throw alarmErr_('invalid_argument', 'patch');
-      if (!alarmOffSet_(doc, a.on, now)) return alarmsView_(aid);
+      if (!alarmOffSet_(doc, a.on, now, alarmTz_(a.tz) || doc.tz)) return alarmsView_(aid);
     } else if (op === 'add') {
       if (doc.items.length >= ALARMS_.MAX) throw alarmErr_('busy', 'full');
       var p = a.alarm && typeof a.alarm === 'object' ? a.alarm : alarmParse_(a.text, now, doc.tz), timer = p.kind === 'timer', q = {}, id;

@@ -471,5 +471,10 @@ const ny = account('offny', 'offny@example.com');
 setNow(RealDate.UTC(2026, 11, 14, 15, 0));   // 10:00 in New York
 dev(ny.pc, 'alarmAdd', { req: req(), alarm: { t: '11:00', days: 127 }, tz: 'America/New_York' });
 eq(off(1, ny, 'America/New_York').off, RealDate.UTC(2026, 11, 15, 5, 0), 'New York\'s 0:00');
+// a device on a trip (Seoul, where it is 0:00 of 12-15): its own next 0:00 ends it, and the account's zone (every alarm's time) stays
+off(0, ny, 'America/New_York');
+ov = off(1, ny, 'Asia/Seoul');
+eq([ov.off, ov.tz, item(ov, ov.items[0].id).fires[0]], [RealDate.UTC(2026, 11, 15, 15, 0), 'America/New_York',
+  RealDate.UTC(2026, 11, 15, 16, 0)], 'Seoul\'s 0:00, the zone kept, 11:00 New York still the time');
 
 console.log('alarms test: ' + checks + ' checks passed');

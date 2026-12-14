@@ -1706,10 +1706,12 @@ var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R'
   /* 날씨 기분 (web/agenda.py serves its data; off until switched on): weather_city = the city the user typed (no automatic location),
      weather_line = the weather in the bubble's header */
   weather: 0, weather_city: '', weather_line: 1,
-  /* PC <-> phone tools carried by the relay and the parcels (docs/SERVER.md "Handoff"; all off until switched on): clip =
-     클립보드 보내기 (clip_hotkey, clip_link = 링크는 바로 열기), notif = 알림 보기, find = 폰 찾기, battery = 폰 배터리,
-     snap = 화면 보내기 (snap_hotkey) */
-  clip: 0, clip_hotkey: 'none', clip_link: 1, notif: 0, find: 0, battery: 0, snap: 0, snap_hotkey: 'Alt+Shift+S',
+  /* PC <-> phone tools carried by the relay and the parcels (docs/SERVER.md "Handoff"; all off until switched on): notif = 알림 보기,
+     find = 폰 찾기, battery = 폰 배터리, snap = 화면 보내기 (snap_hotkey). 클립보드 보내기 is no module since 2026-12-14 (Kim: "remove
+     send clipboard from modules tab because it belongs to send a file"): always on inside 파일 보내기, its settings clip_hotkey and
+     clip_link (링크는 바로 열기) stay; `clip` is read as 1 always (no value is accepted, `moduleGone_`), so a build from before that
+     still finds it on */
+  clip: 1, clip_hotkey: 'none', clip_link: 1, notif: 0, find: 0, battery: 0, snap: 0, snap_hotkey: 'Alt+Shift+S',
   /* 바로가기 추천 (PC only, aimon_notes.c; default on): a card, at most one a week, offers a shortcut for an app used on 5 of the last 7 days */
   shortcut_tips: 1,
   /* 메모, 바로가기, 알람 (Kim 2026-12-11): off only hides them; `notes`, `slots` and `alarms` are never changed by the switch.
@@ -1733,7 +1735,7 @@ var SNIP_MODES_ = { rect: 1, free: 1, window: 1, screen: 1 };
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
   if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' ||
-      k === 'weather' || k === 'weather_line' || k === 'clip' || k === 'clip_link' || k === 'notif' || k === 'find' ||
+      k === 'weather' || k === 'weather_line' || k === 'clip_link' || k === 'notif' || k === 'find' ||
       k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide' || k === 'note_cal' || k === 'snip_save' ||
       k === 'record_mic' || k === 'record_mic_ns') {
     if (v === true || v === 1 || v === '1') return 1;
@@ -1768,16 +1770,16 @@ function moduleValue_(k, v) {
   throw new Error('invalid_argument: bad value for ' + k);
 }
 
-function moduleGone_(k) { return /^calendar(_|$)/.test(k); }   // 일정 알림's keys: the module is gone, a write that carries them is no error
+function moduleGone_(k) { return /^calendar(_|$)/.test(k) || k === 'clip'; }   // 일정 알림's keys and the clip switch: gone, a write that carries them is no error
 
 /* A device's `put` of `modules` (the PC's merge writes the whole document): a build from before a key was added
    leaves it out, so the stored one stays; the city is set by the web page only (setModules checks it), a device's
-   value never replaces it. The keys of 일정 알림 (`calendar*`) are gone since 2026-12-14 (Google Calendar): a build that
-   still writes them is dropped quietly. */
+   value never replaces it. The keys of 일정 알림 (`calendar*`) are gone since 2026-12-14 (Google Calendar), and so is the `clip`
+   switch (클립보드 보내기 is part of 파일 보내기): a build that still writes them is dropped quietly. */
 function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
-  ['weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
+  ['weather', 'weather_line', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
     'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide', 'note_cal', 'snip_hotkey', 'snip_mode', 'snip_save',
     'record_mic', 'record_mic_gain', 'record_audio_kbps', 'record_tracks', 'record_mic_ns'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
