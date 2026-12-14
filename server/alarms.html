@@ -2,6 +2,8 @@
   /* 알람 (모듈 → 알람; docs/SERVER.md "알람", "The web page") */
   .al-add input { flex:1; min-width:0; }
   .al-hint { min-height:20px; margin:6px 2px var(--sp-2); }
+  .al-off { display:flex; align-items:center; justify-content:flex-end; gap:var(--sp-2); min-height:36px; margin:0 0 10px; }
+  .al-off .al-off-t { flex:1; min-width:0; color:var(--ink-2); font-size:var(--fs-sm); overflow-wrap:anywhere; }
   .al-new { display:flex; width:100%; margin:0 0 10px; justify-content:center; }
   .al-quick { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
   .al-list { list-style:none; margin:14px 0 0; padding:0; }
@@ -111,6 +113,18 @@ function alSub(i, now) {
   return parts.join(' · ');
 }
 
+/* 오늘 끄기: view.off is the ms the account's alarms stay silent until (the next 0:00 of the zone it was switched off in), 0 = on; timers ring */
+function alOffUntil(now) { var o = al.v ? Number(al.v.off) || 0 : 0; return o > now ? o : 0; }
+function alOffBar(now) {
+  var bar = $('alarmOff');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'alarmOff'; bar.className = 'al-off'; $('alarmNew').parentNode.insertBefore(bar, $('alarmNew')); }
+  bar.hidden = !al.v;
+  if (!al.v) return;
+  var off = alOffUntil(now), html = off
+    ? '<span class="al-off-t" role="status">' + esc(t('오늘은 알람이 꺼져 있어요 · 0:00에 다시 켜져요')) + '</span><button type="button" class="btn sm" data-al-off="0">' + esc(t('다시 켜기')) + '</button>'
+    : '<button type="button" class="btn sm ghost" data-al-off="1">' + esc(t('오늘 끄기')) + '</button>';
+  if (bar._rendered !== html) { bar._rendered = html; bar.innerHTML = html; }
+}
 function alReq(key) { return al.reqs[key] || (al.reqs[key] = requestId()); }
 function alView(v) {
   if (!v || !v.items) return;
@@ -148,6 +162,7 @@ function alPhone() { try { if (window.AimonApp && typeof AimonApp.alarmsChanged 
 function alFix() {
   var box = $('alarmList');
   box._rendered = null;
+  if ($('alarmOff')) $('alarmOff')._rendered = null;   // its button is enabled again
   Array.prototype.forEach.call(box.querySelectorAll('li[data-al]'), function (li) { li._rendered = null; });   // a row drawn the same as before still gets a fresh switch (the open editor keeps the other rows drawn one by one)
   alDraw();
 }
@@ -168,6 +183,7 @@ function alClear() {
   al.v = null; al.reqs = {}; al.lost = {}; al.gone = {}; al.editing = ''; al.form = null; al.shown = false; al.loading = al.adding = false;
   if (typeof ckClear === 'function') ckClear();
   $('alarmHint').hidden = true;
+  if ($('alarmOff')) { $('alarmOff').hidden = true; $('alarmOff')._rendered = null; }
   $('alarmList').innerHTML = ''; $('alarmList')._rendered = null;
 }
 function alDraw(force) {
@@ -191,6 +207,7 @@ function alDraw(force) {
     chip.className = 'chip' + (ok ? ' acc' : '');
     chip.innerHTML = icon(ok ? 'mobile_friendly' : 'phonelink_erase') + esc(ok ? t('폰에 예약됨') : t('폰이 아직 받지 못했어요'));
   }
+  alOffBar(now);
 }
 function alList(items, now) {
   var h = al.editing === 'new' ? '<li>' + alEditHtml(null) + '</li>' : '';
@@ -589,6 +606,11 @@ $('alarmCard').addEventListener('click', function (e) {
   else if (d.alCancel) alEndEdit();
   else if (d.alReload) { al.readAt = 0; alLoad(); alDraw(true); }
   else if (d.alSkip) { b.disabled = true; alSet(d.alId, { skipNext: Number(d.alSkip) }); }
+  else if (d.alOff) {   // 오늘 끄기 / 다시 켜기 of every alarm (not the timers); the answer is the whole list, with off
+    var on = Number(d.alOff);
+    b.disabled = true;
+    alCall('alarmOff', 'off ' + on, { on: on, tz: AL_TZ }, function () { say(on ? t('오늘은 알람이 모두 꺼졌어요 · 0:00에 다시 울려요') : t('알람이 다시 켜졌어요')); });
+  }
   else if (d.alDone) { b.disabled = true; alCall('alarmDone', 'done ' + d.alId + d.alAt + d.alDone, { id: d.alId, at: Number(d.alAt), act: d.alDone, w: alNow() }); }
   else if (d.alTonePreview) alTonePreview();
   else if (d.alDay) {
@@ -631,7 +653,7 @@ setInterval(function () {
   if (!al.shown || document.hidden || !token || selectedView !== 'community') return;
   if (!al.loading && Date.now() - al.readAt > AL_READ) alLoad();
   if (!al.v) return;
-  var now = alNow(), ring = alItems().map(function (i) { return i.id + alRinging(i, now); }).join();
+  var now = alNow(), ring = alItems().map(function (i) { return i.id + alRinging(i, now); }).join() + (alOffUntil(now) ? '|off' : '');   // 0:00 ends it
   if (al.ring !== ring) { al.ring = ring; alDraw(); }
   alItems().forEach(function (i) {
     var big = document.querySelector('[data-al-big="' + i.id + '"]'), sub = document.querySelector('[data-al-sub="' + i.id + '"]'), text;

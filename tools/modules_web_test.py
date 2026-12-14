@@ -30,12 +30,14 @@ window.__alarms = [
 window.__armed = 4;
 var base = Date.now();
 window.__view = function () { return {now: Date.now(), seq: 5, tz: 'Asia/Seoul', phone: 1, armed: __armed,
+  off: window.__offUntil || 0,
   items: __alarms.map(function (i) { var o = Object.assign({}, i); o.fires = i.on && i.in !== undefined ? [base + i.in] : []; return o; })}; };
 window.call = function (fn, args, done, refused, lost) {
   __calls.push({fn: fn, args: JSON.parse(JSON.stringify(args))});
   var o = args[0];
   if (window.__lose) { if (lost) lost(); return; }
   if (fn === 'alarmSet') { __alarms.forEach(function (i) { if (i.id === o.id) Object.assign(i, o.patch); }); }
+  if (fn === 'alarmOff') window.__offUntil = o.on ? Date.now() + 6 * 3600000 : 0;
   if (fn === 'alarmDel') __alarms = __alarms.filter(function (i) { return i.id !== o.id; });
   if (fn === 'alarmAdd') __alarms.push(Object.assign({id: 'a' + __calls.length, kind: 'alarm', label: '', on: 1, t: '', days: 0, dev: 'auto', rise: 1, hol: 0, skip: 0, snz: 5, rev: 4, in: 60000}, o.alarm || {t: '07:30', label: o.text}));
   if (/^alarm/.test(fn)) done(__view());
@@ -202,6 +204,18 @@ def alarms(browser):
     check(calls(pg, 'alarmSet')[-1]['args'][0]['patch'] == {'skipNext': 1}, 'skip the next')
     pg.click('[data-al=a00000003] .sw')
     check(calls(pg, 'alarmSet')[-1]['args'][0]['patch'] == {'on': 1}, 'the switch')
+    # 오늘 끄기: one bar above the list; pressing it asks the server (zone and request id), the answer's off shows the line and 다시 켜기
+    check(pg.locator('#alarmOff [data-al-off="1"]').count() == 1 and pg.locator('#alarmOff [data-al-off="0"]').count() == 0, 'the off-for-today button')
+    pg.click('#alarmOff [data-al-off="1"]')
+    d = calls(pg, 'alarmOff')[-1]['args'][0]
+    check(d['on'] == 1 and d['tz'] and d['req'], 'off for today is one account call with the zone: %s' % d)
+    check(pg.locator('#alarmOff [data-al-off="0"]').count() == 1 and '0:00' in pg.inner_text('#alarmOff') and pg.locator('#alarmOff [data-al-off="1"]').count() == 0, 'while off: the line and 다시 켜기')
+    pg.click('#alarmOff [data-al-off="0"]')
+    check(calls(pg, 'alarmOff')[-1]['args'][0]['on'] == 0 and pg.locator('#alarmOff [data-al-off="1"]').count() == 1, 'turned on again: the button is back')
+    pg.evaluate("__offUntil = Date.now() + 1500; alLoad()")
+    check(pg.locator('#alarmOff [data-al-off="0"]').count() == 1, 'the page shows an off made on another device')
+    pg.wait_for_timeout(2300)
+    check(pg.locator('#alarmOff [data-al-off="1"]').count() == 1, 'the day ends by itself: the button is back with no call')
     # the editor sends only what changed, keeps what is typed, Esc closes it and not the page
     pg.click('[data-al-edit=a00000001]')
     pg.fill('#alLabel', '출근')

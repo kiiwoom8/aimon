@@ -225,7 +225,7 @@ static void apply_done(const Job *j)
     int i, k, n = 0;
 
     if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "onday") == 0) {   // 오늘 끄기 / 다시 켜기: no alarm of the account, not a timer, rings until j->at
-        if (strcmp(j->act, "onday") == 0) { g_today_off = 0; return; }   // the rings it left out stay left out (as the server does)
+        if (strcmp(j->act, "onday") == 0) { g_today_off = 0; return; }   // the server's on:0 ends the window at now: the rings after now are back in the answered view; until it arrives they stay dropped here
         g_today_off = j->at;
         for (k = 0; k < g_n; ++k) {
             Alarm *x = &g_al[k];
