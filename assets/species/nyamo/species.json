@@ -47,7 +47,11 @@
       "art": {
         "reference": "art/nyamo-egg/reference.png",
         "brief": "art/nyamo-egg/brief.md",
-        "clips": {}
+        "clips": {
+          "egg_idle": "art/nyamo-egg/clips/egg_idle.png",
+          "egg_wobble": "art/nyamo-egg/clips/egg_wobble.png",
+          "egg_hatch": "art/nyamo-egg/clips/egg_hatch.png"
+        }
       }
     },
     {
