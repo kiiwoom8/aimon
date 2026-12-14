@@ -52,12 +52,13 @@
    ],
    "first": "stand",
    "anchor": "sheet",
-   "scale": "ruler",
+   "scale": "first",
    "ms": "200",
    "action": "HATCHING (cute, gentle)",
    "detail": "1 exactly as cell 1. 2 a small zigzag crack appears along the edge of the cream crescent. 3 a shake to the left, the crack longer. 4 the crack runs all round the shell at mid height. 5 soft pale gold light shows in the crack (flat pale colour on the shell, no glow outside it). 6 the top half lifts a little, straight up. 7 the top half tilts back to the right, its left edge still on the rim. 8 the top half tilts further and starts to slide down behind the right side of the bottom half. 9 the top half has slid half way down behind the bottom half: only its upper half shows above the right side of the rim. 10 the top half has slid almost all the way down behind the bottom half: only a small dark curve of it shows above the right side of the rim. 11 the open bottom half alone, pale light inside. 12 the bottom half alone with a pale silhouette of a tiny kitten rising from it (a solid pale gold shape, no glow). The top half never leaves the cell and never floats: it slides down behind the bottom half, a little more each cell.",
    "refine_max_step": 0.2,
-   "note": "RIFE at 0.2, as Dambi Egg's: the burst cell 12 jumps in size; finer steps make the pop worse. Cells 7-11 hide the top half behind the bottom half bit by bit: the first Gemini sheet lifted it high and dropped it in one cell (pop 4.33, limit 3.5)"
+   "order": "2,3,4,5,6,7,8,9,10,11,12",
+   "note": "RIFE at 0.2, as Dambi Egg's: the burst cell 12 jumps in size; finer steps make the pop worse. Cells 7-11 hide the top half behind the bottom half bit by bit: the first Gemini sheet lifted it high and dropped it in one cell (pop 4.33, limit 3.5). The second sheet (2026-12-14) drew cells 2-12 1.34x larger than its cell 1, so cell 1 is left out and cell 2 (the whole egg, one hairline crack) is scaled to the stand (scale first, order 2-12)"
   }
  ],
  "note_grids": "Plan sheets as 2x2, 3x2 or 4x3 (ChatGPT returns at most 12 drawings in a 3:2 image).",
