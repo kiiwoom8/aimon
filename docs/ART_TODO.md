@@ -4,12 +4,11 @@ What each form lacks before it can ship (`assets/species/packs.list`), in the or
 that prepares each batch. Rules: docs/ANIMATION.md 1, 2 and 8 (ruler sheets, `--scale ruler`, head fit, checks);
 images come from ChatGPT web or Gemini only (CLAUDE.md). Update this file in the commit that ships or adds art.
 
-Status 2026-12-14 (after the Gemini batch of that day: Nyamo Egg's three sheets and Nyamong's hub sheet).
+Status 2026-12-14 (after the Gemini batch of that day: Nyamo Egg shipped, Nyamong got her hubs; five images).
 
 | Line | Form | Stage | Has | Missing | Images |
 |---|---|---|---|---|---|
-| Nyamo | nyamo-egg | 0 | reference, plan, 3 sheets (Gemini 2026-12-14) | ships once the sheets pass the checks | 0 |
-| Nyamo | nyamong | 1 | reference, plan (22 sheets, from Damkong's), hub sheet (Gemini 2026-12-14) | 22 clip sheets + `blink-sheet` | 23 |
+| Nyamo | nyamong | 1 | reference, hubs sit / lie / hang and `head_ruler` (Gemini 2026-12-14), plan (22 sheets, from Damkong's) | 22 clip sheets + `blink-sheet` | 23 |
 | Nyamo | dalmaru, byeolnyang | 3 | brief | reference (design: Kim picks), then hubs `ready`, `lie` and the battle + evolve clips | 2 + ~30 |
 | Nyamo | dalbawi, eunhanyang | 4 | brief | as stage 3 | 2 + ~30 |
 | Nyamo | wolgung, byeolbada | 5 | brief | as stage 3 | 2 + ~30 |
@@ -18,7 +17,7 @@ Status 2026-12-14 (after the Gemini batch of that day: Nyamo Egg's three sheets 
 | Cogi | cogi-egg | 0 | reference, plan | 3 egg sheets | 3 |
 | Cogi | kokong | 1 | reference, plan | hub sheet (sit, lie, hang), then 22 clip sheets + `blink-sheet` | 24 |
 
-Dambi's three forms, and Nyamo, Porong and Cogi, ship already. The battle forms (stages 3-5) need no pack until the
+Dambi's three forms, Nyamo, Nyamo Egg, Porong and Cogi ship already. The battle forms (stages 3-5) need no pack until the
 replay view uses them (docs/SPECIES.md 8, "Next"), so they come last.
 
 ## Next batch (ChatGPT Plus makes about 75 images a day)
@@ -31,7 +30,8 @@ replay view uses them (docs/SPECIES.md 8, "Next"), so they come last.
 2. **Baby hubs, 2 images**: one 2x2 sheet each for Pokong and Kokong, cell 1 the stand at its size (as Nyamong's
    `04-hubs` job of 2026-12-14: a ruler canvas from `tools/aimon_sheet_canvas.py` with a one-clip plan `hubs`
    2x2), cut into `source/sit.png`, `lie.png`, `hang.png` (crop only), each fitted with
-   `tools/aimon_fit_reference.py <png> <species.json> <form> --hub sit|lie|hang`, then `head_ruler`.
+   `tools/aimon_fit_reference.py <png> <species.json> <form> --hub sit|lie|hang`, then `head_ruler`. The lie's eyes
+   are closed: give it the sit's factor with `--k` (one image, one scale; HISTORY section 5).
 3. **Baby clips, 69 images over two days**: `tools/aimon_sheet_jobs.py ... nyamong|pokong|kokong <jobs>`. Walk
    first (the gait bridges need its cycle), then the clips that start on a hub.
 4. **Battle-form designs, 6 images**: `python -X utf8 <me>/tools/chatgpt_images.py
@@ -41,4 +41,5 @@ replay view uses them (docs/SPECIES.md 8, "Next"), so they come last.
 
 Gemini (Antigravity's Nano Banana) works the same way, but its sheets come back on white: ask for "plain flat pure
 white background (#FFFFFF), no checkerboard" and run `tools/aimon_key_white.py` before cutting (Nyamo Egg's plan
-template does).
+template does). It may also draw cells 2-12 at another size than cell 1 (Nyamo Egg's hatch: 1.34x): measure before
+cutting, and cut from cell 2 when they differ (`"scale": "first"`, `"order": "2,3,..."`).

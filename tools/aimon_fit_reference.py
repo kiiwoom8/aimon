@@ -2,7 +2,7 @@
 
   python tools/aimon_fit_reference.py <render.png> assets/species/<line>/species.json <form> [--source-name NAME]
   python tools/aimon_fit_reference.py <render.png> <species.json> <form> --hub sit|lie|hang|ready|bag [--stand NAME]
-                                     [--like OLD_HUB@4x.png]
+                                     [--like OLD_HUB@4x.png | --k FACTOR]
 
 Keeps the render unchanged as art/<form>/source/<NAME>.png and writes
   art/<form>/reference@4x.png  the render scaled so the stand pose is body_height tall (x4), feet on the pivot
@@ -12,6 +12,8 @@ the character stays one size; it stands on the pivot (hang: its top at the stand
 written to art/<form>/hubs/<hub>@4x.png and <hub>.png.
 --like fits a hub whose eyes do not measure (lie: closed) by an earlier approved drawing of the same pose that the
 render is an edit of: the width of the lowest third of the silhouette (body, folded legs, tail) is matched.
+--k FACTOR scales the render by that factor as given: a hub drawn in the same image as an already fitted hub takes
+that hub's factor (one image, one scale; Nyamong's lie took the sit's x1.076, 2026-12-14).
 The render must have a transparent background (ask the image tool for one).
 """
 

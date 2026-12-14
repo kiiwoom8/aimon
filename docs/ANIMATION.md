@@ -363,7 +363,8 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
    fitted). Then set the form's `head_ruler` (section 2). `--hub sit|lie|hang|ready` fits an approved hub pose
    (`art/<form>/hubs/`): by eye height to the reference when its eyes are open and neutral, otherwise at the stand
    render's scale until `aimon_head_scale.py fit` chains it through its clips. `--like OLD_HUB@4x.png` fits a
-   closed-eye hub that is an edit of an earlier approved drawing by the width of its lower body. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
+   closed-eye hub that is an edit of an earlier approved drawing by the width of its lower body; `--k FACTOR` takes the
+   factor of a hub drawn in the same image (Nyamong's lie, 2026-12-14: the sit's, since one image keeps one scale). First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
    better").
 3. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
    transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per
