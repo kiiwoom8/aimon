@@ -40,6 +40,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     private ClockWorld world;
     private boolean ended;
     private static final int PICK_TONE = 4862;
+    private boolean picking;   // the file picker for an alarm sound is open
     private String toneAlarmId = "";
     private Account.Id toneOwner;
     private final List<Op> ops = new ArrayList<>();
@@ -147,6 +148,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         super.onStop();
         if (sheet == null || isChangingConfigurations() || ended) return;
         sheet.flush();
+        if (picking) return;   // the file picker for an alarm sound is in front: the sheet stays for when it comes back
         ended = true;
         finish();
     }
@@ -336,14 +338,16 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
                         savedTones(item.id, owner);
                     } else {
                         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+                        picking = true;   // the file picker covers the sheet: onStop must not end it (that sent the user home)
                         try { startActivityForResult(pick, PICK_TONE); }
-                        catch (RuntimeException e) { if (alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }
+                        catch (RuntimeException e) { picking = false; if (alarms != null) alarms.failed(Tx.t("CK_TONE_FAILED")); }
                     }
                 }).show();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_TONE) picking = false;
         if (request != PICK_TONE || result != RESULT_OK || data == null || data.getData() == null || toneAlarmId.isEmpty()) return;
         final String id = toneAlarmId;
         final android.net.Uri uri = data.getData();

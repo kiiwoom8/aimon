@@ -44,6 +44,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private long offset;
     private boolean loadFailed;
     private String openId = "";               // the alarm shown open
+    private TextView add;                     // the bottom button: Add alarm, or Save while an alarm is open
     private EditText labelField;              // the open alarm's name field, kept while its row is redrawn
     private String labelId = "", labelSent = "";
     private Alarms.Item deleting;             // gone from the list, sent when the undo time runs out
@@ -100,9 +101,11 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         problem.setPadding(ui.px(20), ui.px(8), ui.px(20), 0);
         problem.setVisibility(GONE);
         addView(problem, ui.fill());
-        TextView add = ui.chip(Tx.t("CK_ADD"), true, v -> {
+        // with an alarm open the button saves it (every change is already sent; this sends the name and closes the row)
+        add = ui.chip(Tx.t("CK_ADD"), true, v -> {
             commitLabel();
             failed("");
+            if (!openId.isEmpty()) { closeEditor(); render(); return; }
             pickingNew = true;
             listener.pickTime((Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24 * 60);
         });
@@ -319,6 +322,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     }
 
     private void draw() {
+        if (add != null) add.setText(Tx.t(openId.isEmpty() ? "CK_ADD" : "NT_SAVE"));
         drawOffBar();
         rows.removeAllViews();
         if (items == null) {
