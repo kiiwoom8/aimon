@@ -5,90 +5,171 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
-import android.widget.EditText;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
-/** Local preview and selected range; server calls run off the UI thread. */
+/**
+ * The alarm sound's section editor: the waveform with two handles to drag, 0.1 s nudge buttons under it, a play / stop
+ * preview of the part with a playhead, and 확인 that uploads and saves. The part's rules are AlarmToneRange; this class owns
+ * the one (start, end) pair and tells the waveform. Server calls run off the UI thread.
+ */
 final class AlarmToneEditor {
     private static String time(long ms) { return String.format(Locale.ROOT, "%d:%02d.%d", ms / 60000, (ms / 1000) % 60, (ms / 100) % 10); }
-    private static long parse(String value) {
-        try {
-            String[] parts = value.trim().split(":", -1);
-            if (parts.length != 2) return -1;
-            long minutes = Long.parseLong(parts[0]);
-            double seconds = Double.parseDouble(parts[1]);
-            if (minutes < 0 || seconds < 0 || seconds >= 60 || !Double.isFinite(seconds) || minutes > 1000000) return -1;
-            return minutes * 60000L + Math.round(seconds * 1000);
-        } catch (RuntimeException e) { return -1; }
+
+    /** a nudge button: one step on a touch, repeating while it is held; a TalkBack click is one step (the touch listener never sees it) */
+    private static Button nudge(android.content.Context c, String text, String description, Handler main, Runnable step) {
+        Button b = new Button(c);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setContentDescription(description);
+        int dp = (int) c.getResources().getDisplayMetrics().density;
+        b.setMinWidth(64 * dp);
+        b.setMinimumWidth(64 * dp);
+        b.setMinHeight(48 * dp);
+        b.setMinimumHeight(48 * dp);
+        b.setOnClickListener(v -> step.run());
+        final Runnable[] again = {null};
+        again[0] = () -> { step.run(); main.postDelayed(again[0], 110); };
+        b.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setPressed(true);
+                    step.run();
+                    main.removeCallbacks(again[0]);
+                    main.postDelayed(again[0], 450);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setPressed(false);
+                    main.removeCallbacks(again[0]);
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        return b;
     }
 
     static void show(ClockActivity activity, Alarms.Item item, AlarmToneUpload.Selected selected, Account.Id owner) {
-        Handler main = new Handler(Looper.getMainLooper());
+        if (selected.duration <= 0) {   // a sound with no length has no part to pick (and nothing to divide by)
+            selected.file.delete();
+            android.widget.Toast.makeText(activity, Tx.t("CK_TONE_FAILED"), android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        final long duration = selected.duration;
+        final Handler main = new Handler(Looper.getMainLooper());
+        final PetBubble.Theme theme = PetBubble.themeOf(activity);
+        final int dp = (int) activity.getResources().getDisplayMetrics().density;
+        final boolean same = item != null && item.tone != null && item.tone.key.equals(selected.key);
+        final long[] part = AlarmToneRange.initial(duration, same ? item.tone.start : -1, same ? item.tone.end : -1, same);
+
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad, pad, 0);
+        root.setPadding(16 * dp, 16 * dp, 16 * dp, 0);
         TextView name = new TextView(activity);
         name.setText(selected.name);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         root.addView(name);
-        root.addView(new AlarmToneWave(activity, selected.file, selected.duration), new LinearLayout.LayoutParams(-1, pad * 3));
-        EditText start = new EditText(activity), end = new EditText(activity);
-        start.setSingleLine(true); end.setSingleLine(true);
-        start.setInputType(InputType.TYPE_CLASS_TEXT); end.setInputType(InputType.TYPE_CLASS_TEXT);
-        start.setHint(Tx.t("CK_TONE_START")); end.setHint(Tx.t("CK_TONE_END"));
-        start.setText(time(0)); end.setText(time(Math.min(selected.duration, 180000L)));
-        root.addView(start); root.addView(end);
-        SeekBar first = new SeekBar(activity), last = new SeekBar(activity);
-        first.setMax(1000); last.setMax(1000);
-        last.setProgress((int) Math.min(1000, 1000L * Math.min(selected.duration, 180000L) / selected.duration));
-        first.setContentDescription(Tx.t("CK_TONE_START")); last.setContentDescription(Tx.t("CK_TONE_END"));
-        root.addView(first); root.addView(last);
-        first.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                long a = selected.duration * progress / 1000L, b = parse(end.getText().toString());
-                start.setText(time(a));
-                if (b >= 0 && b - a > 180000L) {   // a part is at most three minutes: the other handle follows
-                    end.setText(time(a + 180000L));
-                    last.setProgress((int) Math.min(1000L, (a + 180000L) * 1000L / selected.duration));
-                }
-            }
-            public void onStartTrackingTouch(SeekBar bar) { }
-            public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        last.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                long b = selected.duration * progress / 1000L, a = parse(start.getText().toString());
-                end.setText(time(b));
-                if (a >= 0 && b - a > 180000L) {
-                    start.setText(time(b - 180000L));
-                    first.setProgress((int) Math.max(0L, (b - 180000L) * 1000L / selected.duration));
-                }
-            }
-            public void onStartTrackingTouch(SeekBar bar) { }
-            public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        final MediaPlayer[] playing = {null};
+
+        AlarmToneWave wave = new AlarmToneWave(activity, selected.file, duration, theme);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, 96 * dp);
+        wl.setMargins(0, 8 * dp, 0, 8 * dp);
+        root.addView(wave, wl);
+
+        TextView span = new TextView(activity);
+        span.setGravity(Gravity.CENTER);
+        span.setTextSize(15);
+        root.addView(span);
+        TextView startText = new TextView(activity), endText = new TextView(activity);
+        final List<Button> nudges = new ArrayList<>();
         final boolean[] uploading = {false}, dismissed = {false};
+        final MediaPlayer[] playing = {null};
+        final AlertDialog[] box = {null};
+        final TextView status = new TextView(activity);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, 8 * dp, 0, 0);
+        status.setVisibility(View.GONE);
+
         Runnable stop = () -> {
             if (playing[0] != null) { playing[0].release(); playing[0] = null; }
+            wave.setPlayhead(-1);
+            if (box[0] != null && box[0].getButton(AlertDialog.BUTTON_NEUTRAL) != null)
+                box[0].getButton(AlertDialog.BUTTON_NEUTRAL).setText(Tx.t("CK_TONE_PREVIEW"));
         };
+        Runnable draw = () -> {
+            wave.setPart(part[0], part[1]);
+            startText.setText(time(part[0]));
+            endText.setText(time(part[1]));
+            span.setText(Tx.t("CK_TONE_SPAN", time(part[1] - part[0])));
+        };
+        /** every move of a handle (drag or nudge) comes here: the new part, the preview stopped */
+        java.util.function.Consumer<long[]> apply = r -> {
+            stop.run();
+            part[0] = r[0];
+            part[1] = r[1];
+            draw.run();
+        };
+        draw.run();
+        wave.setListener(new AlarmToneWave.Listener() {
+            public void onGrab() { stop.run(); }
+            public void onMove(boolean start, long ms) {
+                if (uploading[0]) return;
+                apply.accept(start ? AlarmToneRange.moveStart(duration, part[0], part[1], ms) : AlarmToneRange.moveEnd(duration, part[0], part[1], ms));
+            }
+        });
+
+        String[][] rows = {{"CK_TONE_FROM", "start"}, {"CK_TONE_TO", "end"}};
+        for (String[] row : rows) {
+            final boolean isStart = row[1].equals("start");
+            TextView label = new TextView(activity);
+            label.setText(Tx.t(row[0]));
+            label.setMinWidth(48 * dp);
+            TextView value = isStart ? startText : endText;
+            value.setGravity(Gravity.CENTER);
+            value.setTextSize(18);
+            LinearLayout line = new LinearLayout(activity);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            Button less = nudge(activity, "\u22120.1", Tx.t(row[0]) + " \u22120.1 s", main, () -> {
+                if (!uploading[0]) apply.accept(isStart ? AlarmToneRange.nudgeStart(duration, part[0], part[1], -1) : AlarmToneRange.nudgeEnd(duration, part[0], part[1], -1));
+            });
+            Button more = nudge(activity, "+0.1", Tx.t(row[0]) + " +0.1 s", main, () -> {
+                if (!uploading[0]) apply.accept(isStart ? AlarmToneRange.nudgeStart(duration, part[0], part[1], 1) : AlarmToneRange.nudgeEnd(duration, part[0], part[1], 1));
+            });
+            nudges.add(less);
+            nudges.add(more);
+            line.addView(label);
+            line.addView(less);
+            line.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
+            line.addView(more);
+            root.addView(line);
+        }
+        root.addView(status, new LinearLayout.LayoutParams(-1, -2));
+
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(Tx.t("CK_TONE"))
                 .setView(root).setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(Tx.t("CK_TONE_PREVIEW"), null).setPositiveButton(android.R.string.ok, null).create();
+        box[0] = dialog;
         dialog.setOnDismissListener(d -> { dismissed[0] = true; stop.run(); if (!uploading[0]) selected.file.delete(); });
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                long a = parse(start.getText().toString()), b = parse(end.getText().toString());
-                if (a < 0 || b <= a || b > selected.duration || b - a > 180000 || AlarmRing.ringing()) {
+                if (playing[0] != null) { stop.run(); return; }   // the button is 정지 while it plays
+                final long a = part[0], b = part[1];
+                if (!AlarmToneRange.valid(duration, a, b)) {
+                    android.widget.Toast.makeText(activity, Tx.t("CK_TONE_RANGE"), android.widget.Toast.LENGTH_LONG).show(); return;
+                }
+                if (AlarmRing.ringing()) {   // a ringing alarm is never played over
                     android.widget.Toast.makeText(activity, Tx.t("CK_TONE_RANGE"), android.widget.Toast.LENGTH_LONG).show(); return;
                 }
                 stop.run();
@@ -100,29 +181,42 @@ final class AlarmToneEditor {
                     p.setOnPreparedListener(player -> {
                         if (playing[0] != player || AlarmRing.ringing()) { stop.run(); return; }
                         player.setOnSeekCompleteListener(seeked -> {
-                        if (playing[0] != seeked || AlarmRing.ringing()) { stop.run(); return; }
-                        seeked.start();
-                        final long deadline = android.os.SystemClock.elapsedRealtime() + b - a;
-                        Runnable guard = new Runnable() { public void run() {
-                            if (playing[0] != player) return;
-                            if (AlarmRing.ringing() || android.os.SystemClock.elapsedRealtime() >= deadline || !player.isPlaying()) { stop.run(); return; }
-                            main.postDelayed(this, 100);
-                        }};
-                        main.postDelayed(guard, 100);
+                            if (playing[0] != seeked || AlarmRing.ringing()) { stop.run(); return; }
+                            seeked.start();
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setText(Tx.t("CK_TONE_STOP"));
+                            final long deadline = android.os.SystemClock.elapsedRealtime() + b - a;
+                            Runnable tick = new Runnable() { public void run() {
+                                if (playing[0] != player) return;
+                                long at;
+                                try { at = player.getCurrentPosition(); } catch (RuntimeException e) { stop.run(); return; }
+                                if (AlarmRing.ringing() || android.os.SystemClock.elapsedRealtime() >= deadline || at >= b || !player.isPlaying()) { stop.run(); return; }
+                                wave.setPlayhead(at);
+                                main.postDelayed(this, 50);
+                            }};
+                            main.post(tick);
                         });
                         player.seekTo((int) Math.min(Integer.MAX_VALUE, a));
                     });
                     p.setOnCompletionListener(player -> stop.run());
                     p.prepareAsync();
-                } catch (Exception e) { stop.run(); android.widget.Toast.makeText(activity, Tx.t("CK_TONE_FAILED"), android.widget.Toast.LENGTH_LONG).show(); }
+                } catch (Exception e) {
+                    stop.run();
+                    status.setText(Tx.t("CK_TONE_FAILED"));
+                    status.setTextColor(0xffd32f2f);
+                    status.setVisibility(View.VISIBLE);
+                }
             });
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                long a = parse(start.getText().toString()), b = parse(end.getText().toString());
-                if (a < 0 || b <= a || b > selected.duration || b - a > 180000) {
+                final long a = part[0], b = part[1];
+                if (!AlarmToneRange.valid(duration, a, b)) {
                     android.widget.Toast.makeText(activity, Tx.t("CK_TONE_RANGE"), android.widget.Toast.LENGTH_LONG).show(); return;
                 }
                 stop.run(); uploading[0] = true;
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                for (Button n : nudges) n.setEnabled(false);
+                status.setText(Tx.t("CK_TONE_UPLOADING"));
+                status.setTextColor(startText.getTextColors());
+                status.setVisibility(View.VISIBLE);
                 new Thread(() -> {
                     boolean ok = false;
                     String stored = selected.name;
@@ -136,8 +230,13 @@ final class AlarmToneEditor {
                     main.post(() -> {
                         uploading[0] = false;
                         if (!uploaded || dismissed[0] || activity.isFinishing() || activity.isDestroyed() || !Account.owns(activity, owner)) {
-                            if (dialog.isShowing()) { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true); android.widget.Toast.makeText(activity, Tx.t("CK_TONE_FAILED"), android.widget.Toast.LENGTH_LONG).show(); }
-                            else selected.file.delete();
+                            if (dialog.isShowing()) {   // the failure stays in the dialog, where the user is looking
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                                for (Button n : nudges) n.setEnabled(true);
+                                status.setText(Tx.t("CK_TONE_FAILED"));
+                                status.setTextColor(0xffd32f2f);
+                                status.setVisibility(View.VISIBLE);
+                            } else selected.file.delete();
                             return;
                         }
                         try {
