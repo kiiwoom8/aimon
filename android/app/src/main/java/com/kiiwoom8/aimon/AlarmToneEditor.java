@@ -133,11 +133,11 @@ final class AlarmToneEditor {
             }
         });
 
-        String[][] rows = {{"CK_TONE_FROM", "start"}, {"CK_TONE_TO", "end"}};
+        String[][] rows = {{Tx.t("CK_TONE_FROM"), "start"}, {Tx.t("CK_TONE_TO"), "end"}};   // Tx.t with the literal id: tools/i18n_test.mjs finds a row's use that way
         for (String[] row : rows) {
             final boolean isStart = row[1].equals("start");
             TextView label = new TextView(activity);
-            label.setText(Tx.t(row[0]));
+            label.setText(row[0]);
             label.setMinWidth(Math.round(48 * density));
             TextView value = isStart ? startText : endText;
             value.setGravity(Gravity.CENTER);
@@ -145,10 +145,10 @@ final class AlarmToneEditor {
             LinearLayout line = new LinearLayout(activity);
             line.setOrientation(LinearLayout.HORIZONTAL);
             line.setGravity(Gravity.CENTER_VERTICAL);
-            Button less = nudge(activity, "\u22120.1", Tx.t(row[0]) + " \u22120.1 s", main, () -> {
+            Button less = nudge(activity, "\u22120.1", row[0] + " \u22120.1 s", main, () -> {
                 if (!uploading[0]) apply.accept(isStart ? AlarmToneRange.nudgeStart(duration, part[0], part[1], -1) : AlarmToneRange.nudgeEnd(duration, part[0], part[1], -1));
             });
-            Button more = nudge(activity, "+0.1", Tx.t(row[0]) + " +0.1 s", main, () -> {
+            Button more = nudge(activity, "+0.1", row[0] + " +0.1 s", main, () -> {
                 if (!uploading[0]) apply.accept(isStart ? AlarmToneRange.nudgeStart(duration, part[0], part[1], 1) : AlarmToneRange.nudgeEnd(duration, part[0], part[1], 1));
             });
             nudges.add(less);

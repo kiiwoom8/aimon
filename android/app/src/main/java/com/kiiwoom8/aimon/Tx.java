@@ -1258,8 +1258,6 @@ final class Tx {
         {"CK_TONE_SAVED", "저장한 소리", "Saved sounds", "保存した音"},
         {"CK_TONE_EMPTY", "저장한 소리가 없어요.", "No saved sounds.", "保存した音はありません。"},
         {"CK_TONE_CHOOSE", "파일 선택", "Choose file", "ファイルを選択"},
-        {"CK_TONE_START", "시작 (분:초)", "Start (m:ss.s)", "開始 (分:秒)"},
-        {"CK_TONE_END", "끝 (분:초)", "End (m:ss.s)", "終了 (分:秒)"},
         {"CK_TONE_PREVIEW", "미리 듣기", "Preview", "試聴"},
         {"CK_TONE_RANGE", "3분 이하 구간을 선택하세요.", "Choose a segment up to 3 minutes.", "3分以内の範囲を選んでください。"},
         {"CK_TONE_FAILED", "소리를 불러오지 못했어요.", "Could not load the sound.", "音を読み込めませんでした。"},
