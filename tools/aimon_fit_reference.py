@@ -67,6 +67,7 @@ def main():
     ap.add_argument("--hub", choices=["sit", "lie", "hang", "ready", "bag"])
     ap.add_argument("--stand", default=None, help="the stand render's name in source/ (default: the only *stand*.png)")
     ap.add_argument("--like", default=None, help="an earlier approved 4x drawing of this hub that the render edits")
+    ap.add_argument("--k", type=float, default=None, help="scale factor to use as is (a hub drawn in the same image as an already fitted hub: that hub's factor)")
     args = ap.parse_args()
     sp_path = Path(args.species)
     sp = json.loads(sp_path.read_text(encoding="utf-8"))
@@ -95,7 +96,10 @@ def main():
         ruler = ruler_of(form)
         ref_eye = eye_height(np.asarray(Image.open(out / "reference@4x.png").convert("RGBA")), ruler)
         eye = eye_height(np.asarray(src), ruler)
-        if args.like:
+        if args.k:
+            k = args.k
+            print(f"{args.hub}: scaled by x{k:.3f} as given")
+        elif args.like:
             k = low_width(Image.open(args.like).convert("RGBA")) / low_width(src)
             print(f"{args.hub}: fitted by its lower body to {args.like} (x{k:.3f})")
         elif ref_eye and eye and args.hub not in ruler["expression_hubs"] and args.hub != "lie":
