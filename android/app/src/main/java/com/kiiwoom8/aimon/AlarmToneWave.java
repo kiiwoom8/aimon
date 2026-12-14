@@ -79,9 +79,14 @@ final class AlarmToneWave extends View {
         invalidate();
     }
 
-    private float x(long ms) { return getWidth() * Math.max(0, Math.min(duration, ms)) / (float) duration; }
+    /* ms <-> x over [inset, width - inset]: a part that starts at 0 or ends at the duration keeps its handle whole and grabbable */
+    private float inset() { return 12 * dp; }
 
-    private long ms(float x) { return Math.round(duration * Math.max(0f, Math.min(1f, x / Math.max(1, getWidth())))); }
+    private float span() { return Math.max(1f, getWidth() - 2 * inset()); }
+
+    private float x(long ms) { return inset() + span() * Math.max(0, Math.min(duration, ms)) / (float) duration; }
+
+    private long ms(float x) { return Math.round(duration * Math.max(0f, Math.min(1f, (x - inset()) / span()))); }
 
     @Override protected void onDetachedFromWindow() { stopped = true; super.onDetachedFromWindow(); }
 
@@ -120,10 +125,10 @@ final class AlarmToneWave extends View {
         float xs = x(start), xe = x(end), middle = h / 2f;
         paint.setColor(theme.accSoft);   // the chosen part
         canvas.drawRect(xs, 0, xe, h, paint);
-        paint.setStrokeWidth(Math.max(1f, w / (float) BINS * 0.55f));
+        paint.setStrokeWidth(Math.max(1f, span() / BINS * 0.55f));
         paint.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < BINS; i++) {
-            float bx = (i + 0.5f) * w / BINS;
+            float bx = inset() + (i + 0.5f) * span() / BINS;
             float y = Math.max(1.5f * dp, peaks[i] * (middle - 12 * dp));
             paint.setColor(bx >= xs && bx <= xe ? theme.acc : (theme.ink3 & 0x00ffffff) | 0x99000000);
             canvas.drawLine(bx, middle - y, bx, middle + y, paint);

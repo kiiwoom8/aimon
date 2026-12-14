@@ -32,14 +32,18 @@ final class AlarmToneEditor {
         b.setText(text);
         b.setAllCaps(false);
         b.setContentDescription(description);
-        int dp = (int) c.getResources().getDisplayMetrics().density;
-        b.setMinWidth(64 * dp);
-        b.setMinimumWidth(64 * dp);
-        b.setMinHeight(48 * dp);
-        b.setMinimumHeight(48 * dp);
+        float density = c.getResources().getDisplayMetrics().density;   // 2.625 on many phones: round each size, never the density
+        b.setMinWidth(Math.round(64 * density));
+        b.setMinimumWidth(Math.round(64 * density));
+        b.setMinHeight(Math.round(48 * density));
+        b.setMinimumHeight(Math.round(48 * density));
         b.setOnClickListener(v -> step.run());
         final Runnable[] again = {null};
-        again[0] = () -> { step.run(); main.postDelayed(again[0], 110); };
+        again[0] = () -> {
+            if (!b.isAttachedToWindow() || !b.isEnabled()) return;   // a dialog dismissed or 확인 pressed with a finger down ends the loop
+            step.run();
+            main.postDelayed(again[0], 110);
+        };
         b.setOnTouchListener((v, ev) -> {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -69,13 +73,13 @@ final class AlarmToneEditor {
         final long duration = selected.duration;
         final Handler main = new Handler(Looper.getMainLooper());
         final PetBubble.Theme theme = PetBubble.themeOf(activity);
-        final int dp = (int) activity.getResources().getDisplayMetrics().density;
+        final float density = activity.getResources().getDisplayMetrics().density;
         final boolean same = item != null && item.tone != null && item.tone.key.equals(selected.key);
         final long[] part = AlarmToneRange.initial(duration, same ? item.tone.start : -1, same ? item.tone.end : -1, same);
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(16 * dp, 16 * dp, 16 * dp, 0);
+        root.setPadding(Math.round(16 * density), Math.round(16 * density), Math.round(16 * density), 0);
         TextView name = new TextView(activity);
         name.setText(selected.name);
         name.setSingleLine(true);
@@ -83,8 +87,8 @@ final class AlarmToneEditor {
         root.addView(name);
 
         AlarmToneWave wave = new AlarmToneWave(activity, selected.file, duration, theme);
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, 96 * dp);
-        wl.setMargins(0, 8 * dp, 0, 8 * dp);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, Math.round(96 * density));
+        wl.setMargins(0, Math.round(8 * density), 0, Math.round(8 * density));
         root.addView(wave, wl);
 
         TextView span = new TextView(activity);
@@ -98,7 +102,7 @@ final class AlarmToneEditor {
         final AlertDialog[] box = {null};
         final TextView status = new TextView(activity);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(0, 8 * dp, 0, 0);
+        status.setPadding(0, Math.round(8 * density), 0, 0);
         status.setVisibility(View.GONE);
 
         Runnable stop = () -> {
@@ -134,7 +138,7 @@ final class AlarmToneEditor {
             final boolean isStart = row[1].equals("start");
             TextView label = new TextView(activity);
             label.setText(Tx.t(row[0]));
-            label.setMinWidth(48 * dp);
+            label.setMinWidth(Math.round(48 * density));
             TextView value = isStart ? startText : endText;
             value.setGravity(Gravity.CENTER);
             value.setTextSize(18);
@@ -173,6 +177,7 @@ final class AlarmToneEditor {
                     android.widget.Toast.makeText(activity, Tx.t("CK_TONE_RANGE"), android.widget.Toast.LENGTH_LONG).show(); return;
                 }
                 stop.run();
+                status.setVisibility(View.GONE);   // an old failure must not stay over a preview that plays
                 try {
                     MediaPlayer p = new MediaPlayer();
                     playing[0] = p;
@@ -202,7 +207,7 @@ final class AlarmToneEditor {
                 } catch (Exception e) {
                     stop.run();
                     status.setText(Tx.t("CK_TONE_FAILED"));
-                    status.setTextColor(0xffd32f2f);
+                    status.setTextColor(theme.bad);
                     status.setVisibility(View.VISIBLE);
                 }
             });
@@ -234,7 +239,7 @@ final class AlarmToneEditor {
                                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                                 for (Button n : nudges) n.setEnabled(true);
                                 status.setText(Tx.t("CK_TONE_FAILED"));
-                                status.setTextColor(0xffd32f2f);
+                                status.setTextColor(theme.bad);
                                 status.setVisibility(View.VISIBLE);
                             } else selected.file.delete();
                             return;
