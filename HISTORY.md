@@ -6224,6 +6224,12 @@ a section of a song.
   (2) The menu path clears it when no popup is open, so the same window opening again is a new menu. (3) `s_click_root`: a left click
   remembers the front top-level window; a popup over another window afterwards is one the click did not open, so it is steered
   (as when mouse mode comes on over a menu) instead of ending mouse mode. Right, middle click and leaving mouse mode clear it.
+  Review by 원영 (read-only) found three things, fixed in the same change: a popup that took the foreground is its own root
+  (`GetAncestor(GA_ROOT)` stops at an owned window), so `menu_host` steps to its owner's root before comparing, except for a window
+  that is the click's own root; the steer applies only to the window the click brought to the front (`s_click_to`, the first other
+  window the keys after the click meet), and any other front change (a third window, back to the first, an Alt / Ctrl / Win chord,
+  a real mouse click in `mouse_proc`) forgets the click, so a menu opened by other means is never steered by it; a key mouse mode
+  has no use for, and Esc, steer nothing (they were logged as steered and as ended in one key).
 - **The log:** the line "mouse mode: off, a key went to the open menu: ..." (mouse mode ended) and, new, "mouse mode: stays, a popup over the window a left click brought to the front is steered: ..." now always carry the window's class,
   styles, owner and the foreground's menu-mode flags and capture (it was logged only with `log = 1` and named no window). The hook
   reads them into `s_menu_log` and posts `WM_INPUT_LOG_MENU`; the input thread writes the file, never the hook.
@@ -6231,7 +6237,8 @@ a section of a song.
   process's windows above it with `popup_kind`'s verdict. If the window turns up in `vim.log`, add it as a `popup_test.c` case.
 - **Checked:** `mingw32-make` (-Werror), `menu-steer-test` (`tools/menu_steer_test.c`, input.c's key handling with `popup_open` and
   the front window stubbed: a double click over a steered popup, over a window the click brought to the front, right click then `v`,
-  a new popup over the same window, a steered window that closed, a move key; 16 checks, and it fails with either part of the fix
+  a new popup over the same window, a steered window that closed, a move key, an activating popup, a third window, back to the first,
+  a chord, an unbound key, Esc; 26 checks, and it fails with either part of the fix
   taken out), `lock-test` (38), `popup-test`. Not run on a live KakaoTalk chat; Kim's PC is the first.
 
 ## 4. Complete commit log (non-merge, oldest first)

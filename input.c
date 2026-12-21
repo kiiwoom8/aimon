@@ -196,12 +196,12 @@ UINT WINAPI timeEndPeriod(UINT uPeriod);
 #define WM_INPUT_CENTER      (WM_APP + 28)  // key_center twice: pointer to the middle
 #define WM_INPUT_FOCUS_ANSWER (WM_APP + 29) // uia_focus_notify: a focus answer arrived
 #define WM_INPUT_TOUCH_EDGE  (WM_APP + 30)  // mouse_proc: a touch at the top was blocked
+                                            // (wParam 1) or one began elsewhere (0, log);
+                                            // lParam = its point (MAKELPARAM)
 #define WM_INPUT_FG_CHECK    (WM_APP + 34)  // input_own_window_front: look at the foreground now
 #define WM_INPUT_TAB_MOVE    (WM_APP + 35)  // > > / < <: wParam 1 = right, 0 = left; lParam = window
 #define WM_INPUT_PING        (WM_APP + 41)  // input_watchdog_tick: wParam = the ping's number, stored as the answer
 #define WM_INPUT_LOG_MENU    (WM_APP + 98)  // kb_proc: log the window that ended mouse mode as a menu (s_menu_log)
-                                            // (wParam 1) or one began elsewhere (0, log);
-                                            // lParam = its point (MAKELPARAM)
 
 // Touch-made mouse messages carry MI_WP_SIGNATURE with this bit set (pen
 // ones without it).
@@ -335,6 +335,9 @@ static HWND s_menu_steer = NULL;
 // The top-level window in front when the last left click was made (NULL after a right or middle click, or leaving mouse
 // mode): a popup over another window afterwards is not a menu that click opened.
 static HWND s_click_root = NULL;
+// The window the click brought to the front: the first other top-level window the keys after the click meet (menu_host).
+// Only a popup over this one is steered. A third window, a modifier chord or a real mouse click drops both.
+static HWND s_click_to = NULL;
 static volatile LONG s_move_flags = 0;
 static volatile LONG s_scroll_flags = 0;
 // Alt scrolling aims at the nearest scrollable area: the movement thread
@@ -519,6 +522,7 @@ static BOOL s_test_popup_on = FALSE;
 static BOOL s_test_popup_value = FALSE;
 static HWND s_test_popup_hwnd = NULL;   // the popup popup_open reports in `which`
 static HWND s_test_fg_root = NULL;      // fg_root()
+static HWND s_test_owner_root = NULL;   // menu_host(): the root of the activating popup's owner
 #endif
 
 static void indicator_schedule(void);
@@ -885,6 +889,7 @@ static void leave_mouse_mode(void)
     s_drag_latched = FALSE;
     s_menu_steer = NULL;
     s_click_root = NULL;
+    s_click_to = NULL;
 }
 
 // leave_mouse_mode, and when it was on for good (not a held CapsLock) a notice that says why and how to come back.
@@ -1110,6 +1115,29 @@ static HWND fg_root(void)
     HWND fg = GetForegroundWindow();
 
     return fg ? GetAncestor(fg, GA_ROOT) : NULL;
+}
+
+// The top-level window a menu belongs to. An owned popup that took the foreground is its own root (GetAncestor(GA_ROOT)
+// stops at an owned window), so it is its owner's root that says which window it is over (a KakaoTalk chat is an owned
+// popup too, which is why fg_root itself does not look at owners).
+static HWND menu_host(HWND menu)
+{
+    HWND r = fg_root();
+    HWND own;
+
+    if (menu && r == menu && r != s_click_root) {
+#ifdef INPUT_TEST
+        if (s_test_popup_on)
+            return s_test_owner_root ? s_test_owner_root : r;
+#endif
+        // A window in menu mode after a click in itself (r == s_click_root, above) is not stepped to its owner.
+        if (!window_is_popup(menu))
+            return r;
+        own = GetWindow(menu, GW_OWNER);
+        if (own)
+            r = GetAncestor(own, GA_ROOT);
+    }
+    return r;
 }
 
 // which (may be NULL) gets the window that counts as open: the popup, or the
@@ -1636,16 +1664,17 @@ static void apply_action_down(int act)
         // The click picks from a steered menu and the menu may stay (a double click's second a): popup_open names it
         // again and it stays steered; a menu the click opens is another window, so its keys still win.
         s_click_root = fg_root();
+        s_click_to = NULL;
         left_press_key();
         break;
     case ACT_CLICK_RIGHT:
         s_menu_steer = NULL;
-        s_click_root = NULL;
+        s_click_root = s_click_to = NULL;
         click_button(BTN_RIGHT);
         break;
     case ACT_CLICK_MIDDLE:
         s_menu_steer = NULL;
-        s_click_root = NULL;
+        s_click_root = s_click_to = NULL;
         click_button(BTN_MIDDLE);
         break;
     case ACT_TOGGLE:
@@ -2821,6 +2850,7 @@ static BOOL handle_down(UINT vk)
     }
     if (flag_get(&s_mouse_mode)) {
         if (mods & (KMOD_CTRL | KMOD_ALT | KMOD_WIN)) {
+            s_click_root = s_click_to = NULL;   // Alt+Tab, Win+number: the front window changes not by the click
             s_owner[vk] = OWN_PASS;
             focus_key_passed(vk, mods);
             ahead_key_passed();
@@ -2837,12 +2867,22 @@ static BOOL handle_down(UINT vk)
         if (!s_caps_held && (vk == VK_ESCAPE || is_typing_key(vk))) {
             HWND menu = NULL;
 
-            if (popup_open(TRUE, &menu)) {
+            BOOL open = popup_open(TRUE, &menu);
+            HWND host = open ? menu_host(menu) : fg_root();
+
+            // After a left click the first other window the keys find in front is the one the click brought there; a
+            // third one (not the click's doing) forgets the click, so a menu of a window the user went to by other
+            // means is no one the click opened over.
+            if (s_click_to && host != s_click_to)
+                s_click_root = s_click_to = NULL;
+            else if (s_click_root && host != s_click_root)
+                s_click_to = host;
+            if (open) {
                 int mact = vk == VK_ESCAPE ? ACT_NONE : binding_action(vk);
 
                 if (mact >= ACT_MOVE_LEFT && mact <= ACT_MOVE_RIGHT)
                     s_menu_steer = menu;
-                else if (menu != s_menu_steer && s_click_root && fg_root() != s_click_root) {
+                else if (mact != ACT_NONE && vk != VK_ESCAPE && menu != s_menu_steer && s_click_to && host == s_click_to) {
                     // A left click brought another window to the front (a double click opened KakaoTalk's chat) and
                     // a popup is over it: not a menu the click opened, so it is steered as when mouse mode comes on
                     // over a menu.
@@ -3564,6 +3604,10 @@ static LRESULT CALLBACK mouse_proc(int nCode, WPARAM wParam, LPARAM lParam)
             } else if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN ||
                        wParam == WM_MBUTTONDOWN || wParam == WM_XBUTTONDOWN) {
                 InterlockedExchange(&s_tap_clicked, 1);
+                // A real button (ours are injected) ends what the keys knew of the last click of ours: the mouse hook and
+                // the keyboard hook run on the input thread, so no lock.
+                if (!(m->flags & LLMHF_INJECTED))
+                    s_click_root = s_click_to = NULL;
             }
         } else if ((m->dwExtraInfo & MI_WP_TOUCH) &&
                    !(m->flags & LLMHF_INJECTED)) {

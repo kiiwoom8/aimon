@@ -66,6 +66,7 @@ static void world(HWND popup, HWND root)
     s_test_popup_value = popup != NULL;
     s_test_popup_hwnd = popup;
     s_test_fg_root = root;
+    s_test_owner_root = NULL;
 }
 
 // A CapsLock tap: mouse mode on and latched (over an open menu it is steered there at once).
@@ -93,7 +94,7 @@ static void fresh(void)
 int main(void)
 {
     HWND W = (HWND)0x1001, W2 = (HWND)0x1002, M = (HWND)0x1003, N = (HWND)0x1004;
-    HWND R1 = (HWND)0x2001, R2 = (HWND)0x2002;
+    HWND R1 = (HWND)0x2001, R2 = (HWND)0x2002, R3 = (HWND)0x2003;
     BOOL e;
 
     config_set_defaults(&g_cfg);
@@ -174,6 +175,76 @@ int main(void)
     world(N, R1);
     e = tap('D');
     CHECK(!e && !mouse_on(), L"(g) another popup after a click is not the steered one");
+
+    // (h) an activating popup (its own root; GetAncestor stops at an owned window) opened by a click on R1: not steered
+    fresh();
+    world(NULL, R1);
+    tap_caps();
+    tap('A');
+    world(M, M);
+    s_test_owner_root = R1;
+    e = tap('D');
+    CHECK(!e && !mouse_on(), L"(h) a popup over R1 that took the foreground gets its keys, it is R1's");
+
+    // (i) the front window changed twice, the second not by the click: the click is forgotten
+    fresh();
+    world(NULL, R1);
+    tap_caps();
+    tap('A');
+    world(NULL, R2);
+    tap('J');
+    CHECK(s_click_to == R2, L"(i) the window after the click is learned");
+    world(NULL, R3);
+    tap('J');
+    CHECK(s_click_root == NULL && s_click_to == NULL, L"(i) a third window forgets the click");
+    world(W, R3);
+    e = tap('D');
+    CHECK(!e && !mouse_on(), L"(i) a menu there is a new menu");
+
+    // (m) back to the first window: also not the click's doing
+    fresh();
+    world(NULL, R1);
+    tap_caps();
+    tap('A');
+    world(NULL, R2);
+    tap('J');
+    world(NULL, R1);
+    tap('J');
+    world(W2, R2);
+    e = tap('D');
+    CHECK(!e && !mouse_on(), L"(m) R1, R2, R1 forgets the click: a menu over R2 is a new menu");
+
+    // (j) a chord with Ctrl, Alt or Win (Alt+Tab) forgets the click
+    fresh();
+    world(NULL, R1);
+    tap_caps();
+    tap('A');
+    s_test_mods_value = KMOD_ALT;
+    tap('C');
+    s_test_mods_value = 0;
+    CHECK(s_click_root == NULL && s_click_to == NULL, L"(j) a chord forgets the click");
+    world(W2, R2);
+    e = tap('D');
+    CHECK(!e && !mouse_on(), L"(j) a popup over the window the chord brought is a menu");
+
+    // (k) a key mouse mode has no use for over the steered-to window ends it, no steer
+    fresh();
+    world(NULL, R1);
+    tap_caps();
+    tap('A');
+    world(W2, R2);
+    CHECK(binding_action('Q') == ACT_NONE, L"(k) q is unbound");
+    e = tap('Q');
+    CHECK(!e && !mouse_on() && s_menu_steer != W2, L"(k) an unbound key ends mouse mode and steers nothing");
+
+    // (l) Esc over it: passed to close the popup, mouse mode stays, nothing steered
+    fresh();
+    world(NULL, R1);
+    tap_caps();
+    tap('A');
+    world(W2, R2);
+    e = tap(VK_ESCAPE);
+    CHECK(!e && mouse_on() && s_menu_steer != W2, L"(l) Esc closes the popup, mouse mode stays, nothing is steered");
 
     fresh();
     wprintf(L"%d checks, %d failed\n", g_checks, g_fail);
