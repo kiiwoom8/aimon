@@ -6224,7 +6224,7 @@ a section of a song.
   (2) The menu path clears it when no popup is open, so the same window opening again is a new menu. (3) `s_click_root`: a left click
   remembers the front top-level window; a popup over another window afterwards is one the click did not open, so it is steered
   (as when mouse mode comes on over a menu) instead of ending mouse mode. Right, middle click and leaving mouse mode clear it.
-- **The log:** the line "mouse mode: ended|steered, a key went to the open menu: ..." now always carries the window's class,
+- **The log:** the line "mouse mode: off, a key went to the open menu: ..." (mouse mode ended) and, new, "mouse mode: stays, a popup over the window a left click brought to the front is steered: ..." now always carry the window's class,
   styles, owner and the foreground's menu-mode flags and capture (it was logged only with `log = 1` and named no window). The hook
   reads them into `s_menu_log` and posts `WM_INPUT_LOG_MENU`; the input thread writes the file, never the hook.
   `popup_test --watch <pid> <ms>` prints every 20 ms each change of the foreground window, its menu-mode flags, capture and the

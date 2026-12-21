@@ -1060,13 +1060,17 @@ static void log_menu_window(HWND menu, const WCHAR *why)
 // Input thread: writes what log_menu_window read.
 static void log_menu_window_write(void)
 {
+    // ended keeps the old text, so a grep of an old vim.log still matches.
+    BOOL ended = s_menu_log.why && wcscmp(s_menu_log.why, L"ended") == 0;
+    const WCHAR *text = ended ? L"mouse mode: off, a key went to the open menu"
+                              : L"mouse mode: stays, a popup over the window a left click brought to the front is steered";
+
     if (!s_menu_log.menu) {
-        app_log(L"mouse mode: %ls, a key went to the open menu (no window)", s_menu_log.why);
+        app_log(L"%ls (no window)", text);
         return;
     }
-    app_log(L"mouse mode: %ls, a key went to the open menu: %p %ls style %08lx ex %08lx %ls%ls, foreground %p, "
-            L"menu-mode flags %lx, capture %p",
-            s_menu_log.why, (void *)s_menu_log.menu, s_menu_log.cls, s_menu_log.style, s_menu_log.exstyle,
+    app_log(L"%ls: %p %ls style %08lx ex %08lx %ls%ls, foreground %p, menu-mode flags %lx, capture %p",
+            text, (void *)s_menu_log.menu, s_menu_log.cls, s_menu_log.style, s_menu_log.exstyle,
             s_menu_log.owned ? L"owned" : L"unowned",
             s_menu_log.menu == s_menu_log.fg ? L", is the foreground" : L"", (void *)s_menu_log.fg,
             s_menu_log.flags, (void *)s_menu_log.capture);
