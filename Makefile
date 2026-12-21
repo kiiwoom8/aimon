@@ -227,6 +227,13 @@ lock-test: tools/lock_test.exe
 tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/lock_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# Mouse mode over an open menu or a popup, the same way (tools/menu_steer_test.c)
+menu-steer-test: tools/menu_steer_test.exe
+	tools/menu_steer_test.exe
+
+tools/menu_steer_test.exe: tools/menu_steer_test.c input.c $(LOCK_TEST_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/menu_steer_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # The 메모 panel (aimon_notes.c) in its states as PNGs, drawn by the real window: tools/notes_preview.exe <folder> [ko|en|ja]
 NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))
 notes-preview: tools/notes_preview.exe
@@ -297,7 +304,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test menu-steer-test visscan-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

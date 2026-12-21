@@ -6208,20 +6208,31 @@ a section of a song.
   (`Tx.t(row[0])`) where the test looks for `Tx.t("ID"`. No PC build was lost (the push changed nothing of the PC's;
   `latest` kept the build before). Fixed in `c09be7f`: the two old rows removed, the two new ones read with their ids.
 
-### 2026-12-21: mouse mode ended by a double click in KakaoTalk: not reproduced, the log names the window (`input.c`, `tools/popup_test.c`)
+### 2026-12-21: a left click kept a steered menu no more: the second `a` of a double click in KakaoTalk ended mouse mode (`input.c`, `tools/menu_steer_test.c`, `tools/popup_test.c`)
 
-- Kim: "when double click kakaotalk chat room using capslock on (aa) with aimon vim, caps lock gets off". "Caps lock" here is mouse mode
-  (a CapsLock tap; the real CapsLock state stays off by `capslock_off`). Mouse mode on, `a a` opens a chat room and mouse mode ends.
-- Read from source: after `a` clears `s_menu_steer`, the next typing key asks `popup_open`; if it answers TRUE, mouse mode ends with
-  NOTICE_MOUSE_MENU and the key types into the chat. So some window of KakaoTalk (or its menu-mode flags / capture) counted as an open menu
-  right after the chat opened. Every KakaoTalk window listed with `popup_test --live` (banner, chat, main, dialogs) reads as part of the
-  window or not a popup, so the culprit is a window that exists only for a moment.
-- **Not reproduced:** KakaoTalk on the dev PC was logged out ("logged in on another device") and logging in would end Kim's session, so no
-  chat room could be opened. Two additions instead, no change of behaviour: `popup_test --watch <pid> <ms>` prints every 20 ms each change
-  of the foreground window, its menu-mode flags and capture, and the process's windows above it with `popup_kind`'s verdict; and the log line
-  "mouse mode: off, a key went to the open menu" now always carries the window's class, styles, owner and the foreground's flags (the hook reads them into a struct and posts `WM_INPUT_LOG_MENU`; the input thread writes the file, never the hook) (it was
-  only logged with `log = 1`, with no window named). Next: the next time it happens, read that line in `vim.log` and add the window's
-  class and styles as a `popup_test.c` case with the right verdict in `popupkind.h`.
+- Kim: "when double click kakaotalk chat room using capslock on (aa) with aimon vim, caps lock gets off". "Caps lock" here is mouse
+  mode (a CapsLock tap; the real CapsLock state stays off by `capslock_off`). Mouse mode on, `a a` opens a chat room, mouse mode ends.
+- **Cause, from the source (not reproduced live: KakaoTalk on the dev PC was logged out, "logged in on another device", and logging in
+  would end Kim's session):** any window `popup_open` takes for an open menu is adopted as `s_menu_steer` when mouse mode comes on
+  over it (`caps_key_up`) or a move key runs. `ACT_LEFT` then cleared `s_menu_steer` ("the click picks from it"), so the second `a`
+  of a double click found the window unsteered, took it for a new menu, ended mouse mode with NOTICE_MOUSE_MENU and typed the `a`
+  into the app: no double click. The same end came when the double click opened a chat window with a popup over it, on the next
+  key that is not a move key. Every KakaoTalk window listed with `popup_test --live` reads as part of the window or not a popup, so
+  the window that counts as a menu is one that exists only for a moment; the log (below) names it the next time.
+- **Fix:** (1) a left click keeps `s_menu_steer` while `popup_open` names the same window afterwards; a menu the click opens is
+  another window, so its keys still win; right and middle click still clear it (`s` then `v` picks "Save image as", 2026-12-05).
+  (2) The menu path clears it when no popup is open, so the same window opening again is a new menu. (3) `s_click_root`: a left click
+  remembers the front top-level window; a popup over another window afterwards is one the click did not open, so it is steered
+  (as when mouse mode comes on over a menu) instead of ending mouse mode. Right, middle click and leaving mouse mode clear it.
+- **The log:** the line "mouse mode: ended|steered, a key went to the open menu: ..." now always carries the window's class,
+  styles, owner and the foreground's menu-mode flags and capture (it was logged only with `log = 1` and named no window). The hook
+  reads them into `s_menu_log` and posts `WM_INPUT_LOG_MENU`; the input thread writes the file, never the hook.
+  `popup_test --watch <pid> <ms>` prints every 20 ms each change of the foreground window, its menu-mode flags, capture and the
+  process's windows above it with `popup_kind`'s verdict. If the window turns up in `vim.log`, add it as a `popup_test.c` case.
+- **Checked:** `mingw32-make` (-Werror), `menu-steer-test` (`tools/menu_steer_test.c`, input.c's key handling with `popup_open` and
+  the front window stubbed: a double click over a steered popup, over a window the click brought to the front, right click then `v`,
+  a new popup over the same window, a steered window that closed, a move key; 16 checks, and it fails with either part of the fix
+  taken out), `lock-test` (38), `popup-test`. Not run on a live KakaoTalk chat; Kim's PC is the first.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -7950,6 +7961,10 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   parts) are checked by Release's server logic tests, a workflow nobody thinks of for an Android-only change. The
   section editor's push failed Release on four rows (2026-12-15); the test takes 2 seconds on the PC. A row's id is
   never passed through a variable: the test cannot see that use.
+- **A state a click resets must check whether the click changed what the state describes.** `s_menu_steer` was dropped by every left
+  click on the idea that the click picks from the menu and a menu it opens is a new one; a double click's second `a` found the
+  steer gone while the same window stayed open, and ended mouse mode (KakaoTalk, 2026-12-21). Rule: reset on what changed (the
+  window closed, another window in front, a right or middle click), not on the click itself, and test the second event of a pair.
 - **A size in dp is `Math.round(dp * density)`, never `dp * (int) density`.** The first cut of the section editor cast the
   density to an int: on a phone at 2.625 every size was 24 % small (a 48 dp button 37 dp, under the touch target), and
   nothing on a PC shows it. Caught in review (2026-12-15); `ClockUi.px` is the helper where a `ClockUi` is at hand.
@@ -7966,7 +7981,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | The bubble's rows reorder by drag (PC: a mouse press and move, or a finger's hold and move; phone: a long press and move; Alt+Up / Down on the PC); a mouse drag on a row is a carry, not a scroll, unless letters are typed | 2026-12-08 (Kim: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly") | Only the web editor reordered; a mouse drag scrolled the list |
 | The shortcut bubble (PC, phone) and the web page's 내 순서 show the account's shortcuts in one order (pinned, folder, `ord`, id; apps and programs among the web links), a row's number is its place (no gaps) and the PC's keys 1-9 follow it; every row moves by drag as a `linkMove` | 2026-12-12 (Kim: "Shortcut sequence not applied ... Automatic reasigning numbers too on both mobile and pc"); 2026-12-05 ("on shortcut wiki is on the first, not second") | Pinned, then slot number (sticky, with gaps), apps and programs after every web link; before that by use count |
 | In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
-| In mouse mode the move keys always steer; a menu or dropdown steered in (a move key there, or mouse mode turned on over it) takes every mouse-mode key until a click | 2026-12-08 (Kim: "when i'm selecting options in a box ... i cannot move mouse using capslock on") | Every typing key, `h j k l` too, went to the open menu and ended mouse mode |
+| In mouse mode the move keys always steer; a menu or dropdown steered in (a move key there, or mouse mode turned on over it) takes every mouse-mode key until a right or middle click or the menu closes (a left click keeps it while the window stays open, and a popup over a window the click brought to the front is steered: a double click in KakaoTalk keeps mouse mode) | 2026-12-08, 2026-12-21 (Kim: "when i'm selecting options in a box ... i cannot move mouse using capslock on") | Every typing key, `h j k l` too, went to the open menu and ended mouse mode; until 2026-12-21 any click dropped the steer, so the second `a` of a double click over a window taken for a menu ended mouse mode |
 | The touchpad stays on by default; `Alt+T` turns it off while vim mouse runs, and on again (`touchpad_off = 1` restores the old way) | 2026-12-08 (Kim: "set trackpad on as default for vim unlike the current") | Off the whole time vim mouse ran; `Alt+T` turned it on |
 | Every switch of mouse mode, drag, pause, lock, touchpad and the Vim module shows a notice that names the key back; keys that seem to do nothing (locked, paused, Shift+CapsLock) say why (`notices = 0` restores) | 2026-12-08 (Kim: "if alt+t pressed, give feedback that they have to alt+t again ... same with capslock on, or other functions") | Only the lock had a balloon; everything else changed silently |
 | A notice is at full strength on its first frame: no fade-in or rise; cards seen before are kept and only shown; the first cards are drawn soon after start | 2026-12-08 (Kim: "vim user feedback is too slow. make vim 5 times faster") | A 110 ms fade-in with an 8 px rise: 122-165 ms to full strength, more on a busy PC |

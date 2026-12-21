@@ -316,8 +316,10 @@ there instead of starting a drag; `Esc` closes the menu and mouse mode stays.
 The move keys (`h j k l`) always steer, menu or not: one of them in an open menu or
 dropdown (a `<select>` box's list, a model picker), or mouse mode turned on while one
 is open, makes it a menu you steer in, and there every key of the table works (`a`
-picks the entry under the pointer, `u` / `d` scroll a long list) until a click; keys
-the table does not use still go to it. So after `s`, `v` still picks "Save image as",
+picks the entry under the pointer, `u` / `d` scroll a long list) until a right or middle click
+or the menu closes; a left click keeps it while it stays open, and over a window a left click
+brought to the front (a KakaoTalk chat a double click opened) the keys steer; keys the table
+does not use still go to it. So after `s`, `v` still picks "Save image as",
 while `j` moves into the menu and then `a` clicks (Chrome's `k` accelerator, "Save
 link as", is a move key now).
 Keys pressed while CapsLock is held never type. Enter, Tab, Backspace, Delete,

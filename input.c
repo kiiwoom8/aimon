@@ -327,8 +327,14 @@ static BOOL s_drag_latched = FALSE;
 static DWORD s_lock_told, s_pause_told, s_caps_told;   // the reminders' last notices
 static volatile LONG s_key_tick = 0;                   // the last real key press (input_last_key_tick)
 // The open menu or dropdown the move keys steer in: mouse mode's keys work there instead of going to it as letters.
-// Set by a move key in it or by mouse mode coming on over it; a click or leaving mouse mode drops it.
+// Set by a move key in it or by mouse mode coming on over it (or over a window a left click brought to the front,
+// s_click_root); a right or middle click, the menu closing or leaving mouse mode drops it. A left click keeps it while
+// the same window stays open: the second a of a double click found it dropped, took the window for a new menu and ended
+// mouse mode (Kim 2026-12-21: KakaoTalk).
 static HWND s_menu_steer = NULL;
+// The top-level window in front when the last left click was made (NULL after a right or middle click, or leaving mouse
+// mode): a popup over another window afterwards is not a menu that click opened.
+static HWND s_click_root = NULL;
 static volatile LONG s_move_flags = 0;
 static volatile LONG s_scroll_flags = 0;
 // Alt scrolling aims at the nearest scrollable area: the movement thread
@@ -511,6 +517,8 @@ static BOOL s_test_mods_on = FALSE;
 static UINT s_test_mods_value = 0;
 static BOOL s_test_popup_on = FALSE;
 static BOOL s_test_popup_value = FALSE;
+static HWND s_test_popup_hwnd = NULL;   // the popup popup_open reports in `which`
+static HWND s_test_fg_root = NULL;      // fg_root()
 #endif
 
 static void indicator_schedule(void);
@@ -876,6 +884,7 @@ static void leave_mouse_mode(void)
     InterlockedExchange(&s_mouse_latched, 0);
     s_drag_latched = FALSE;
     s_menu_steer = NULL;
+    s_click_root = NULL;
 }
 
 // leave_mouse_mode, and when it was on for good (not a held CapsLock) a notice that says why and how to come back.
@@ -1018,9 +1027,10 @@ static struct {
     unsigned long style, exstyle, flags;
     HWND         capture;
     BOOL         owned;
+    const WCHAR *why;       // ended: mouse mode ended; steered: the popup was taken as a menu to steer in
 } s_menu_log;
 
-static void log_menu_window(HWND menu)
+static void log_menu_window(HWND menu, const WCHAR *why)
 {
     GUITHREADINFO gti;
     DWORD tid;
@@ -1028,6 +1038,7 @@ static void log_menu_window(HWND menu)
 
     ZeroMemory(&s_menu_log, sizeof(s_menu_log));
     s_menu_log.menu = menu;
+    s_menu_log.why = why;
     s_menu_log.fg = fg;
     if (menu) {
         GetClassNameW(menu, s_menu_log.cls, 64);
@@ -1050,12 +1061,12 @@ static void log_menu_window(HWND menu)
 static void log_menu_window_write(void)
 {
     if (!s_menu_log.menu) {
-        app_log(L"mouse mode: off, a key went to the open menu (no window)");
+        app_log(L"mouse mode: %ls, a key went to the open menu (no window)", s_menu_log.why);
         return;
     }
-    app_log(L"mouse mode: off, a key went to the open menu: %p %ls style %08lx ex %08lx %ls%ls, foreground %p, "
+    app_log(L"mouse mode: %ls, a key went to the open menu: %p %ls style %08lx ex %08lx %ls%ls, foreground %p, "
             L"menu-mode flags %lx, capture %p",
-            (void *)s_menu_log.menu, s_menu_log.cls, s_menu_log.style, s_menu_log.exstyle,
+            s_menu_log.why, (void *)s_menu_log.menu, s_menu_log.cls, s_menu_log.style, s_menu_log.exstyle,
             s_menu_log.owned ? L"owned" : L"unowned",
             s_menu_log.menu == s_menu_log.fg ? L", is the foreground" : L"", (void *)s_menu_log.fg,
             s_menu_log.flags, (void *)s_menu_log.capture);
@@ -1085,6 +1096,18 @@ static BOOL window_cloaked(HWND hwnd)
 
 BOOL input_window_cloaked(HWND hwnd) { return window_cloaked(hwnd); }
 
+// The top-level window in front.
+static HWND fg_root(void)
+{
+#ifdef INPUT_TEST
+    if (s_test_popup_on)
+        return s_test_fg_root;
+#endif
+    HWND fg = GetForegroundWindow();
+
+    return fg ? GetAncestor(fg, GA_ROOT) : NULL;
+}
+
 // which (may be NULL) gets the window that counts as open: the popup, or the
 // foreground window while it is in menu mode. With skip_panels, Chrome's panels
 // (downloads, extensions, permission prompts) do not count, neither as the
@@ -1093,8 +1116,11 @@ BOOL input_window_cloaked(HWND hwnd) { return window_cloaked(hwnd); }
 static BOOL popup_open(BOOL skip_panels, HWND *which)
 {
 #ifdef INPUT_TEST
-    if (s_test_popup_on)
+    if (s_test_popup_on) {
+        if (which)
+            *which = s_test_popup_value ? s_test_popup_hwnd : NULL;
         return s_test_popup_value;
+    }
 #endif
     HWND fg;
     HWND root;
@@ -1603,15 +1629,19 @@ static void apply_action_down(int act)
         scroll_press(act, FALSE, FALSE);
         break;
     case ACT_LEFT:
-        s_menu_steer = NULL;   // the click picks from it; a menu it opens is a new one
+        // The click picks from a steered menu and the menu may stay (a double click's second a): popup_open names it
+        // again and it stays steered; a menu the click opens is another window, so its keys still win.
+        s_click_root = fg_root();
         left_press_key();
         break;
     case ACT_CLICK_RIGHT:
         s_menu_steer = NULL;
+        s_click_root = NULL;
         click_button(BTN_RIGHT);
         break;
     case ACT_CLICK_MIDDLE:
         s_menu_steer = NULL;
+        s_click_root = NULL;
         click_button(BTN_MIDDLE);
         break;
     case ACT_TOGGLE:
@@ -2808,18 +2838,27 @@ static BOOL handle_down(UINT vk)
 
                 if (mact >= ACT_MOVE_LEFT && mact <= ACT_MOVE_RIGHT)
                     s_menu_steer = menu;
+                else if (menu != s_menu_steer && s_click_root && fg_root() != s_click_root) {
+                    // A left click brought another window to the front (a double click opened KakaoTalk's chat) and
+                    // a popup is over it: not a menu the click opened, so it is steered as when mouse mode comes on
+                    // over a menu.
+                    s_menu_steer = menu;
+                    log_menu_window(menu, L"steered");
+                }
                 if (mact == ACT_NONE || menu != s_menu_steer) {
                     if (vk != VK_ESCAPE) {
                         leave_mouse_mode_why(NOTICE_MOUSE_MENU);
                         // Always logged (it is once per ended mode): a window taken for a menu that is none ended
                         // mouse mode after a double click in KakaoTalk (2026-12-21); its class and styles name it.
-                        log_menu_window(menu);
+                        log_menu_window(menu, L"ended");
                     }
                     s_owner[vk] = OWN_PASS;
                     focus_key_passed(vk, mods);
                     ahead_key_passed();
                     return FALSE;
                 }
+            } else {
+                s_menu_steer = NULL;   // nothing is open: the next menu is a new one
             }
         }
         if (vk == VK_ESCAPE) {
