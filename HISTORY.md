@@ -7972,6 +7972,11 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   click on the idea that the click picks from the menu and a menu it opens is a new one; a double click's second `a` found the
   steer gone while the same window stayed open, and ended mouse mode (KakaoTalk, 2026-12-21). Rule: reset on what changed (the
   window closed, another window in front, a right or middle click), not on the click itself, and test the second event of a pair.
+- **A rule on "the window in front changed" reads an owned popup's owner and asks who changed it.** The first spec of that fix
+  compared `GetAncestor(fg, GA_ROOT)` with the window of the last left click: an owned popup that takes the foreground (WinForms,
+  Qt menus) is its own root, so a menu the click opened looked like another window, and a switch by Alt+Tab or the real mouse
+  looked like the click's doing; both would have kept a real menu from its keys. Caught in review (2026-12-21). Rule: step an
+  activating popup to its owner's root, and forget the click on any front change it did not make (`menu_host`, `s_click_to`).
 - **A size in dp is `Math.round(dp * density)`, never `dp * (int) density`.** The first cut of the section editor cast the
   density to an int: on a phone at 2.625 every size was 24 % small (a 48 dp button 37 dp, under the touch target), and
   nothing on a PC shows it. Caught in review (2026-12-15); `ClockUi.px` is the helper where a `ClockUi` is at hand.
