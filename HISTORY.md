@@ -6208,6 +6208,21 @@ a section of a song.
   (`Tx.t(row[0])`) where the test looks for `Tx.t("ID"`. No PC build was lost (the push changed nothing of the PC's;
   `latest` kept the build before). Fixed in `c09be7f`: the two old rows removed, the two new ones read with their ids.
 
+### 2026-12-21: mouse mode ended by a double click in KakaoTalk: not reproduced, the log names the window (`input.c`, `tools/popup_test.c`)
+
+- Kim: "when double click kakaotalk chat room using capslock on (aa) with aimon vim, caps lock gets off". "Caps lock" here is mouse mode
+  (a CapsLock tap; the real CapsLock state stays off by `capslock_off`). Mouse mode on, `a a` opens a chat room and mouse mode ends.
+- Read from source: after `a` clears `s_menu_steer`, the next typing key asks `popup_open`; if it answers TRUE, mouse mode ends with
+  NOTICE_MOUSE_MENU and the key types into the chat. So some window of KakaoTalk (or its menu-mode flags / capture) counted as an open menu
+  right after the chat opened. Every KakaoTalk window listed with `popup_test --live` (banner, chat, main, dialogs) reads as part of the
+  window or not a popup, so the culprit is a window that exists only for a moment.
+- **Not reproduced:** KakaoTalk on the dev PC was logged out ("logged in on another device") and logging in would end Kim's session, so no
+  chat room could be opened. Two additions instead, no change of behaviour: `popup_test --watch <pid> <ms>` prints every 20 ms each change
+  of the foreground window, its menu-mode flags and capture, and the process's windows above it with `popup_kind`'s verdict; and the log line
+  "mouse mode: off, a key went to the open menu" now always carries the window's class, styles, owner and the foreground's flags (the hook reads them into a struct and posts `WM_INPUT_LOG_MENU`; the input thread writes the file, never the hook) (it was
+  only logged with `log = 1`, with no window named). Next: the next time it happens, read that line in `vim.log` and add the window's
+  class and styles as a `popup_test.c` case with the right verdict in `popupkind.h`.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)

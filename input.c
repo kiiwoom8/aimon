@@ -199,6 +199,7 @@ UINT WINAPI timeEndPeriod(UINT uPeriod);
 #define WM_INPUT_FG_CHECK    (WM_APP + 34)  // input_own_window_front: look at the foreground now
 #define WM_INPUT_TAB_MOVE    (WM_APP + 35)  // > > / < <: wParam 1 = right, 0 = left; lParam = window
 #define WM_INPUT_PING        (WM_APP + 41)  // input_watchdog_tick: wParam = the ping's number, stored as the answer
+#define WM_INPUT_LOG_MENU    (WM_APP + 98)  // kb_proc: log the window that ended mouse mode as a menu (s_menu_log)
                                             // (wParam 1) or one began elsewhere (0, log);
                                             // lParam = its point (MAKELPARAM)
 
@@ -1005,6 +1006,59 @@ static BOOL window_is_popup(HWND hwnd)
     return popup_kind(style, exstyle, owned, cls,
                       popup_kind_needs_capture(style, exstyle, owned, cls) &&
                           window_holds_capture(hwnd)) == PK_MENU;
+}
+
+// The window popup_open took for an open menu, for the log. The hook only reads it (a few cheap calls, as popup_open
+// does) into s_menu_log and posts WM_INPUT_LOG_MENU: app_log writes the file, which a hook must never wait for. The hook
+// and the input loop run on one thread, so the struct needs no lock; a second post before the first is written
+// overwrites it, which loses nothing that matters.
+static struct {
+    HWND         menu, fg;
+    WCHAR        cls[64];
+    unsigned long style, exstyle, flags;
+    HWND         capture;
+    BOOL         owned;
+} s_menu_log;
+
+static void log_menu_window(HWND menu)
+{
+    GUITHREADINFO gti;
+    DWORD tid;
+    HWND fg = GetForegroundWindow();
+
+    ZeroMemory(&s_menu_log, sizeof(s_menu_log));
+    s_menu_log.menu = menu;
+    s_menu_log.fg = fg;
+    if (menu) {
+        GetClassNameW(menu, s_menu_log.cls, 64);
+        ZeroMemory(&gti, sizeof(gti));
+        gti.cbSize = sizeof(gti);
+        tid = GetWindowThreadProcessId(fg ? fg : menu, NULL);
+        if (tid)
+            GetGUIThreadInfo(tid, &gti);
+        s_menu_log.style = (unsigned long)GetWindowLongW(menu, GWL_STYLE);
+        s_menu_log.exstyle = (unsigned long)GetWindowLongW(menu, GWL_EXSTYLE);
+        s_menu_log.owned = GetWindow(menu, GW_OWNER) != NULL;
+        s_menu_log.flags = (unsigned long)(gti.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE));
+        s_menu_log.capture = gti.hwndCapture;
+    }
+    if (s_input_tid)
+        PostThreadMessageW(s_input_tid, WM_INPUT_LOG_MENU, 0, 0);
+}
+
+// Input thread: writes what log_menu_window read.
+static void log_menu_window_write(void)
+{
+    if (!s_menu_log.menu) {
+        app_log(L"mouse mode: off, a key went to the open menu (no window)");
+        return;
+    }
+    app_log(L"mouse mode: off, a key went to the open menu: %p %ls style %08lx ex %08lx %ls%ls, foreground %p, "
+            L"menu-mode flags %lx, capture %p",
+            (void *)s_menu_log.menu, s_menu_log.cls, s_menu_log.style, s_menu_log.exstyle,
+            s_menu_log.owned ? L"owned" : L"unowned",
+            s_menu_log.menu == s_menu_log.fg ? L", is the foreground" : L"", (void *)s_menu_log.fg,
+            s_menu_log.flags, (void *)s_menu_log.capture);
 }
 
 static BOOL window_cloaked(HWND hwnd)
@@ -2757,8 +2811,9 @@ static BOOL handle_down(UINT vk)
                 if (mact == ACT_NONE || menu != s_menu_steer) {
                     if (vk != VK_ESCAPE) {
                         leave_mouse_mode_why(NOTICE_MOUSE_MENU);
-                        if (g_cfg.log)
-                            app_log(L"mouse mode: off, a key went to the open menu");
+                        // Always logged (it is once per ended mode): a window taken for a menu that is none ended
+                        // mouse mode after a double click in KakaoTalk (2026-12-21); its class and styles name it.
+                        log_menu_window(menu);
                     }
                     s_owner[vk] = OWN_PASS;
                     focus_key_passed(vk, mods);
@@ -5698,6 +5753,10 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
             }
             if (msg.message == WM_INPUT_FG_CHECK) {
                 raw_keyboard_follow(GetForegroundWindow());
+                continue;
+            }
+            if (msg.message == WM_INPUT_LOG_MENU) {
+                log_menu_window_write();
                 continue;
             }
             if (msg.message == WM_INPUT_PING) {

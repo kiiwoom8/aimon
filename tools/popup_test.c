@@ -4,6 +4,11 @@
 //   popup_test --live [pid]    Windows: every owned popup of the process (the
 //                              foreground window's when no pid is given) with
 //                              its styles and the verdict, read-only
+//   popup_test --watch pid ms  Windows: for ms milliseconds, every 20 ms, print each
+//                              change of the foreground window (hwnd, class, pid,
+//                              menu-mode flags, capture) and of the process's visible
+//                              windows above its foreground root with their verdict
+//                              (the walk of input.c popup_open), read-only
 // make popup-test
 #include "popupkind.h"
 
@@ -136,6 +141,76 @@ static int run_live(const char *arg)
     EnumWindows(list_one, 0);
     return 0;
 }
+
+// --watch: what input.c popup_open sees, sampled, to find which window ends mouse mode
+// after a click that opens a window (KakaoTalk's chat room, 2026-12-21).
+static void watch_line(char *out, size_t cap, DWORD pid)
+{
+    static const char *names[] = { "none", "MENU", "furniture" };
+    HWND fg = GetForegroundWindow(), root, w;
+    GUITHREADINFO gti;
+    DWORD fpid = 0, tid, wpid;
+    WCHAR cls[64];
+    size_t n = 0;
+    int steps = 0;
+
+    out[0] = 0;
+    if (!fg) {
+        snprintf(out, cap, "fg none");
+        return;
+    }
+    tid = GetWindowThreadProcessId(fg, &fpid);
+    if (!GetClassNameW(fg, cls, 64))
+        cls[0] = 0;
+    ZeroMemory(&gti, sizeof(gti));
+    gti.cbSize = sizeof(gti);
+    if (tid)
+        GetGUIThreadInfo(tid, &gti);
+    n += (size_t)snprintf(out + n, cap - n, "fg %p %ls pid %lu menumode %lx capture %p",
+                          (void *)fg, cls, (unsigned long)fpid,
+                          (unsigned long)(gti.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE)),
+                          (void *)gti.hwndCapture);
+    root = GetAncestor(fg, GA_ROOT);
+    for (w = GetTopWindow(NULL); w && steps < 256 && n + 200 < cap; w = GetWindow(w, GW_HWNDNEXT), steps++) {
+        unsigned long style, exstyle;
+        int owned, kind;
+
+        if (w == root)
+            break;
+        if (!IsWindowVisible(w))
+            continue;
+        GetWindowThreadProcessId(w, &wpid);
+        if (wpid != pid)
+            continue;
+        style = (unsigned long)GetWindowLongW(w, GWL_STYLE);
+        exstyle = (unsigned long)GetWindowLongW(w, GWL_EXSTYLE);
+        owned = GetWindow(w, GW_OWNER) != NULL;
+        if (!GetClassNameW(w, cls, 64))
+            cls[0] = 0;
+        kind = (style & WS_POPUP) ? popup_kind(style, exstyle, owned, cls, holds_capture(w)) : PK_NONE;
+        n += (size_t)snprintf(out + n, cap - n, " | above %p %ls style %08lx ex %08lx %s -> %s",
+                              (void *)w, cls, style, exstyle, owned ? "owned" : "unowned", names[kind]);
+    }
+}
+
+static int run_watch(const char *pidarg, const char *msarg)
+{
+    DWORD pid = (DWORD)strtoul(pidarg, NULL, 10);
+    DWORD ms = (DWORD)strtoul(msarg, NULL, 10), start = GetTickCount();
+    char cur[4096], last[4096];
+
+    last[0] = 0;
+    while ((DWORD)(GetTickCount() - start) < ms) {
+        watch_line(cur, sizeof(cur), pid);
+        if (strcmp(cur, last) != 0) {
+            printf("%6lu ms  %s\n", (unsigned long)(GetTickCount() - start), cur);
+            fflush(stdout);
+            strcpy(last, cur);
+        }
+        Sleep(20);
+    }
+    return 0;
+}
 #endif
 
 int main(int argc, char **argv)
@@ -143,6 +218,8 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     if (argc > 1 && strcmp(argv[1], "--live") == 0)
         return run_live(argc > 2 ? argv[2] : NULL);
+    if (argc > 3 && strcmp(argv[1], "--watch") == 0)
+        return run_watch(argv[2], argv[3]);
 #else
     (void)argv;
 #endif
