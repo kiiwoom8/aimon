@@ -18,6 +18,12 @@
   .al-sub { display:block; color:var(--ink-2); font-size:var(--fs-sm); font-variant-numeric:tabular-nums; }
   .al-acts { display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-top:var(--sp-2); align-items:center; }
   .al-edit { display:flex; flex-direction:column; gap:var(--sp-3); }
+  /* 저장 and 취소 stay on screen while the editor is taller than the view (above the phone's tab bar) */
+  .al-edit .al-foot { position:sticky; bottom:0; z-index:2; margin:0; padding:var(--sp-2) 0; background:var(--surface); border-top:1px solid var(--line); }
+  @media (max-width:759px) { .al-edit .al-foot { bottom:calc(var(--tabbar) + env(safe-area-inset-bottom)); } }
+  .al-edit input, .al-edit select, .al-edit summary, .al-edit details { scroll-margin-bottom:64px; }
+  .al-tone > summary { cursor:pointer; min-height:36px; display:list-item; align-content:center; font-weight:650; }
+  .al-tone > :not(summary) { margin-top:var(--sp-2); }
   .al-edit .al-two { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; }
   .al-edit .al-two > label { min-width:0; }
   .al-edit input[type="time"] { font-size:var(--fs-title); font-weight:600; }
@@ -269,15 +275,15 @@ function alEditHtml(i) {
   if (f.kind !== 'timer') h += '<div class="al-two"><label class="field">' + esc(t('알람 방식')) + '<select id="alHard">' + opt(0, t('일반'), f.hard) + opt(1, t('끌 때까지 울리기'), f.hard) + opt(2, t('문제 풀고 끌기'), f.hard) + '</select></label>' +
     '<label class="field">' + esc(t('미리 알림')) + '<select id="alPre">' + opt(0, t('끄기'), f.pre) + [15, 30, 60].map(function (n) { return opt(n, t('{n}분 전에', { n: n }), f.pre); }).join('') + '</select></label></div>';
   if (f.kind !== 'timer') h += '<label class="al-opt" id="alHolBox"' + (f.days ? '' : ' hidden') + '><span>' + esc(t('공휴일에는 울리지 않기')) + '</span><span class="sw"><input type="checkbox" id="alHol"' + (f.hol ? ' checked' : '') + '><span></span></span></label>';
-  h += '<fieldset class="field" id="alToneBox"><legend>' + esc(t('알람 음악')) + '</legend>' +
+  h += '<details class="field al-tone" id="alToneBox"' + (f.tone ? ' open' : '') + '><summary>' + esc(t('알람 음악')) + '</summary>' +
     '<label class="field">' + esc(t('음악 파일')) + '<input type="file" id="alToneFile" accept=".mp3,.m4a,.aac,.wav,.flac"></label>' +
     '<span class="al-sub">' + esc(t('40 MB 이하 · 한 번에 최대 3분')) + '</span>' +
     '<label class="field">' + esc(t('쓸 음악')) + '<select id="alToneUsed"><option value="">' + esc(t('기본 소리')) + '</option></select></label>' +
     '<canvas id="alToneWave" width="480" height="64" style="width:100%;height:64px" role="img" aria-label="' + esc(t('음악 파형')) + '"></canvas>' +
     '<div class="al-two"><label class="field">' + esc(t('시작')) + '<input id="alToneStart" inputmode="decimal" placeholder="0:00.0" disabled><input type="range" id="alToneStartRange" min="0" value="0" step="0.1" disabled></label>' +
     '<label class="field">' + esc(t('끝')) + '<input id="alToneEnd" inputmode="decimal" placeholder="0:00.0" disabled><input type="range" id="alToneEndRange" min="0" value="0" step="0.1" disabled></label></div>' +
-    '<button type="button" class="btn sm" data-al-tone-preview="1" disabled>' + esc(t('미리 듣기')) + '</button> <span id="alToneStatus" role="status"></span></fieldset>';
-  return h + '<div class="row"><button type="submit" class="btn sm p">' + esc(t('저장')) + '</button><button type="button" class="btn sm ghost" data-al-cancel="1">' + esc(t('취소')) + '</button>' +
+    '<button type="button" class="btn sm" data-al-tone-preview="1" disabled>' + esc(t('미리 듣기')) + '</button> <span id="alToneStatus" role="status"></span></details>';
+  return h + '<div class="row al-foot"><button type="submit" class="btn sm p">' + esc(t('저장')) + '</button><button type="button" class="btn sm ghost" data-al-cancel="1">' + esc(t('취소')) + '</button>' +
     '<span class="grow"></span>' + (i ? '<button type="button" class="btn sm ghost icon" data-al-del="' + esc(i.id) + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>' : '') + '</div></form>';
 }
 function alEdit(id) {
@@ -292,7 +298,8 @@ function alEdit(id) {
   alDraw(true);
   alToneInit();
   var f = $('alEdit');
-  if (f) { f.scrollIntoView({ block: 'nearest' }); var first = f.querySelector('input'); if (!PHONE && first) first.focus({ preventScroll: true }); }
+  // taller than the view: its top under the header; else the least scroll that shows it whole (web.html's scroll padding)
+  if (f) { f.scrollIntoView({ block: f.offsetHeight > window.innerHeight - 140 ? 'start' : 'nearest' }); var first = f.querySelector('input'); if (!PHONE && first) first.focus({ preventScroll: true }); }
 }
 function alEndEdit() {
   var id = al.editing;
@@ -308,7 +315,7 @@ function alSave() {
   if (!f || al.adding) return;
   if (alToneState.busy) { say(t('음악을 올리는 중이에요. 끝나면 저장해 주세요.')); return; }
   var chosen = alToneSelection();
-  if (chosen === false) return;
+  if (chosen === false) { $('alToneBox').open = true; $('alToneBox').scrollIntoView({ block: 'nearest' }); return; }   // the reason is inside the fold
   n.tone = chosen;
   if (f.kind === 'timer') {
     var secs = Math.floor(Number($('alMins').value)) * 60 + Math.floor(Number($('alSecs').value));
@@ -618,6 +625,10 @@ $('alarmCard').addEventListener('click', function (e) {
     var any = !!$('alEdit').querySelector('[data-al-day][aria-pressed="true"]');
     $('alDateBox').hidden = any; $('alHolBox').hidden = !any;
   }
+});
+$('alarmCard').addEventListener('click', function (e) {   // 알람 음악 opened by hand: what came out of the fold is shown
+  if (!e.target.closest('#alToneBox > summary')) return;
+  setTimeout(function () { var box = $('alToneBox'); if (box && box.open) { alToneDraw(null); box.scrollIntoView({ block: 'nearest' }); } }, 0);
 });
 $('alarmCard').addEventListener('change', function (e) {
   var id = e.target.dataset.alOn, tid = e.target.id;

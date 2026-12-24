@@ -116,6 +116,7 @@ static int g_font_ts = -1;
 static ClItem g_rows[CL_MAX + CL_JOBS];       // what the window shows: the view with the queue applied, minus the row waiting to be deleted
 static int g_nrows;
 static char g_open_id[16];                    // the row opened for editing ("" none)
+static char g_reveal[16];                     // a row just opened: the next layout() scrolls it into view
 static char g_gone_id[16];                    // the row hidden by 삭제 and not yet deleted (되돌리기)
 static char g_ed_id[16];                      // the row an inline edit belongs to
 static int g_ed_what;                         // 0 none, PM_T or PM_LABEL
@@ -1500,6 +1501,7 @@ static void layout(void)
     }
     L.nvis = 0;
     y = L.list_t + S(4) - g_scroll;
+    int rtop = -1, rbot = 0;   // the just-opened row, in content pixels
     if (g_tab == TAB_ALARM) {
         RECT bar = R(side, L.H - S(12) - S(AT_BTN_H), L.W - side, L.H - S(12));
         if (g_new_on) {
@@ -1526,6 +1528,7 @@ static void layout(void)
         RECT card = R(side, y, L.W - side, y + h);
         int ty = y + S(AT_ROW_PAD);
         hit_add(H_ROW, i, 0, card);
+        if (open && g_reveal[0] && strcmp(a->id, g_reveal) == 0) { rtop = y + g_scroll - L.list_t; rbot = rtop + h; }
         hit_add(H_TIME, i, 0, R(card.left + S(AT_ROW_PAD), ty, card.left + S(132), ty + ST(48)));
         hit_add(H_LABEL, i, 0, R(card.left + S(136), ty, card.right - (a->timer ? ST(76) + S(AT_ROW_PAD) + S(8) : S(78)), ty + ST(26)));
         if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(AT_ROW_PAD) - ST(76), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));   // 취소: 캔슬 in Japanese is the longest
@@ -1577,6 +1580,14 @@ static void layout(void)
     L.scroll_max = L.content_h - (L.list_b - L.list_t);
     if (L.scroll_max < 0) L.scroll_max = 0;
     if (g_scroll > L.scroll_max) { g_scroll = L.scroll_max; layout(); return; }
+    g_reveal[0] = 0;
+    if (rtop >= 0) {   // the least scroll that shows it whole; taller than the list: its top
+        int view = L.list_b - L.list_t, want = g_scroll;
+        if (rbot - want > view) want = rbot - view;
+        if (rtop - want < 0) want = rtop;
+        if (want > L.scroll_max) want = L.scroll_max;
+        if (want != g_scroll) { g_scroll = want; layout(); return; }
+    }
     if (L.undo_on) hit_add(H_UNDO, 0, 0, L.undo);
     if (has_field()) hit_add(H_SEND, 0, 0, L.send);
     place_children();
@@ -2613,11 +2624,12 @@ static void activate(const Hit *h)
         if (g_ed_what) edit_end(TRUE);
         if (a->timer) return;   // a timer has nothing to open
         if (strcmp(g_open_id, a->id) == 0) g_open_id[0] = 0;
-        else snprintf(g_open_id, sizeof(g_open_id), "%s", a->id);
+        else { snprintf(g_open_id, sizeof(g_open_id), "%s", a->id); snprintf(g_reveal, sizeof(g_reveal), "%s", a->id); }
         g_problem[0] = 0;
         break;
     case H_TIME: case H_LABEL:
         if (a->timer && h->k == H_TIME) return;
+        if (!a->timer && strcmp(g_open_id, a->id) != 0) snprintf(g_reveal, sizeof(g_reveal), "%s", a->id);
         if (!a->timer) snprintf(g_open_id, sizeof(g_open_id), "%s", a->id);
         layout();
         {   // the rects moved with the row opening: take the same control again

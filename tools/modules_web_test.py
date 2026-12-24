@@ -577,6 +577,33 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def alarm_reveal(browser):
+    # an editor opened from a row low on a long list is on screen with its 저장, on a phone and in a wide window (no manual scroll)
+    for width, height in ((390, 760), (900, 900)):
+        ctx, pg = open_page(browser, width)
+        pg.set_viewport_size({'width': width, 'height': height})
+        pg.evaluate("showSection('alarm')")
+        pg.evaluate("for (var k = 0; k < 9; k++) __alarms.push({id: 'b0000000' + k, kind: 'alarm', label: '', on: 1, t: '0' + k + ':15', days: 127, at: 0, dev: 'auto', rise: 1, hol: 0, skip: 0, snz: 5, rev: 3, in: (k + 10) * 3600000}); alLoad()")
+        at = ("(function () { var f = document.getElementById('alEdit').getBoundingClientRect(), s = document.querySelector('#alEdit button[type=submit]').getBoundingClientRect(),"
+              " h = document.querySelector('header').getBoundingClientRect(), n = document.querySelector('nav.tabs'), low = getComputedStyle(n).position === 'fixed' ? n.getBoundingClientRect().top : innerHeight;"
+              " return {top: f.top, head: h.bottom, saveTop: s.top, save: s.bottom, low: low}; })()")
+        for pick in ('[data-al-edit=b00000008]', '#alarmNew'):
+            pg.evaluate("al.editing && alEndEdit()")
+            pg.evaluate("document.querySelector('%s').scrollIntoView({block: 'end'})" % pick)
+            pg.click(pick)
+            pg.wait_for_timeout(300)
+            r = pg.evaluate(at)
+            check(r['top'] >= r['head'] - 1, '%d %s: the editor starts under the header: %s' % (width, pick, r))
+            check(r['saveTop'] >= r['head'] and r['save'] <= r['low'] + 1, '%d %s: 저장 is on screen: %s' % (width, pick, r))
+        check(not pg.evaluate("document.getElementById('alToneFile').checkVisibility()"), '알람 음악 is folded on an alarm without its own tone')
+        pg.click('#alToneBox > summary')
+        pg.wait_for_timeout(200)
+        r = pg.evaluate(at)
+        shown = pg.evaluate("document.getElementById('alToneFile').getBoundingClientRect().top")
+        check(pg.evaluate("document.getElementById('alToneFile').checkVisibility()") and r['head'] <= shown < r['low'], '%d: opened, the music fields are on screen: %s %s' % (width, shown, r))
+        ctx.close()
+
+
 def main():
     global URL
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(WEB)))
@@ -585,7 +612,7 @@ def main():
     URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for f in (modules, links, alarms, clocks, real, icons, looks, snip):
+        for f in (modules, links, alarms, alarm_reveal, clocks, real, icons, looks, snip):
             f(browser)
         browser.close()
     srv.shutdown()

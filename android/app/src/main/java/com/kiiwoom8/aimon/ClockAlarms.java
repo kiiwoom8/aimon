@@ -44,6 +44,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private long offset;
     private boolean loadFailed;
     private String openId = "";               // the alarm shown open
+    private String revealId = "";             // the row just opened: scrolled into view when it is laid out
     private TextView add;                     // the bottom button: Add alarm, or Save while an alarm is open
     private EditText labelField;              // the open alarm's name field, kept while its row is redrawn
     private String labelId = "", labelSent = "";
@@ -76,6 +77,12 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         scroll.addView(rows, new android.widget.ScrollView.LayoutParams(android.widget.ScrollView.LayoutParams.MATCH_PARENT,
                 android.widget.ScrollView.LayoutParams.WRAP_CONTENT));
         addView(scroll, ui.fill());
+        // the keyboard came up and the list got shorter: the name being typed stays above it
+        scroll.addOnLayoutChangeListener((v, left, top, right, b, ol, ot, or, ob) -> {
+            if (b - top < ob - ot && labelField != null && labelField.isFocused()) v.post(() -> {
+                if (labelField != null) labelField.requestRectangleOnScreen(new android.graphics.Rect(0, 0, labelField.getWidth(), labelField.getHeight() + ui.px(8)), true);
+            });
+        });
         flex = scroll;
         minFlex = ui.px(64);
 
@@ -131,7 +138,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             if (was != null && !newTime.isEmpty()) for (Alarms.Item it : items) {
                 if (!it.t.equals(newTime) || has(was, it.id)) continue;
                 newTime = "";
-                if (openId.isEmpty()) openId = it.id;
+                if (openId.isEmpty()) openId = revealId = it.id;
                 break;
             }
             if (!openId.isEmpty() && find(openId) == null) closeEditor();   // gone elsewhere
@@ -257,7 +264,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private void toggleOpen(Alarms.Item it) {
         commitLabel();
         if (openId.equals(it.id)) closeEditor();
-        else { closeEditor(); openId = it.id; }
+        else { closeEditor(); openId = revealId = it.id; }
         render();
     }
 
@@ -355,11 +362,27 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
                 rl.rightMargin = ui.px(16);
                 rows.addView(rule, rl);
             }
-            rows.addView(row(it, off, now));
+            View box = row(it, off, now);
+            rows.addView(box);
+            if (it.id.equals(revealId)) reveal(box);
             shown++;
         }
         if (shown == 0) rows.addView(ui.empty("empty_alarms", Tx.t("CK_EMPTY"), Tx.t("CK_EMPTY_HINT")));
         sheet.setCount(this, on == 0 ? (shown == 0 ? "" : Tx.t("CK_ALL_OFF")) : Tx.t("CK_ON_COUNT", on));
+    }
+
+    /** once the opened row is laid out: the least scroll that shows it whole, or its top when it is taller than the list */
+    private void reveal(View box) {
+        box.addOnLayoutChangeListener(new OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                revealId = "";   // only now: a row drawn again before its layout is revealed too
+                int y = scroll.getScrollY();
+                if (b - y > scroll.getHeight()) y = b - scroll.getHeight();
+                if (t < y) y = t;
+                scroll.scrollTo(0, y);   // during this layout pass: the ScrollView keeps it
+            }
+        });
     }
 
     private View waitingRow(String text) {

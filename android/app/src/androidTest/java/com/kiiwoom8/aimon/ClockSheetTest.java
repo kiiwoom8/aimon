@@ -356,6 +356,47 @@ public class ClockSheetTest {
         return null;
     }
 
+    /* a row opened low in a long list is scrolled into view: its editor is not left below the fold */
+    @Test public void openedRowIsScrolledIntoView() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            ClockSheet.Listener listener = new ClockSheet.Listener() {
+                @Override public void addAlarm(String hhmm) { }
+                @Override public void add(String text) { }
+                @Override public void patch(Alarms.Item item, JSONObject patch) { }
+                @Override public void delete(Alarms.Item item) { }
+                @Override public void pickTime(int m) { }
+                @Override public void addTimer(double minutes) { }
+                @Override public void stopwatch(String press) { }
+                @Override public void cities(List<String> cities) { }
+                @Override public void openWeb() { }
+                @Override public void closed() { }
+            };
+            ClockSheet s = new ClockSheet(c, listener);
+            ClockAlarms page = new ClockAlarms(c, s, listener);
+            s.addTab("alarm", "alarm", page);
+            s.showSaved("alarm");
+            List<Alarms.Item> l = new ArrayList<>();
+            for (int i = 0; i < 15; i++) l.add(item("a" + i, String.format(java.util.Locale.US, "%02d:00", 6 + i), 31, true));
+            page.setItems(l, new ArrayList<>(), 0);
+            layout(s, 1080, 1600);
+            android.widget.ScrollView scroll = null;
+            for (int i = 0; i < page.getChildCount(); i++) if (page.getChildAt(i) instanceof android.widget.ScrollView) scroll = (android.widget.ScrollView) page.getChildAt(i);
+            assertNotNull(scroll);
+            assertEquals(0, scroll.getScrollY());
+            String last = ClockAlarms.timeText(c, "20:00");
+            tap(s, last);
+            layout(s, 1080, 1600);
+            View box = find(s, last);
+            while (box.getParent() != scroll.getChildAt(0)) box = (View) box.getParent();
+            assertTrue("scrolled to the opened row", scroll.getScrollY() > 0);
+            assertTrue("the row's top is in view", box.getTop() >= scroll.getScrollY());
+            assertTrue("the whole row, or its top when it is taller than the list", box.getTop() == scroll.getScrollY()
+                    || box.getBottom() <= scroll.getScrollY() + scroll.getHeight());
+        });
+    }
+
     /* every tab of the sheet has the one height, and its bottom control sits on the page's bottom edge */
     @Test public void tabsShareOneHeight() {
         final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();

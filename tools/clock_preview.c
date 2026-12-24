@@ -497,6 +497,22 @@ static void behaviour(void)
     save(L"light-100-thirty-end");
     CHECK(g_scroll > 0 && g_scroll <= L.scroll_max, "scroll is clamped to the content");
 
+    // a row opened at the bottom edge is scrolled to: its editor is not left below the window
+    g_scroll = 0;
+    g_open_id[0] = 0;
+    relayout();
+    {
+        char low[16] = "";
+        int i, top = -1, bot = 0;
+        for (i = 0; i < g_nh && !low[0]; ++i)
+            if (g_h[i].k == H_ROW && g_h[i].r.bottom > L.list_b) snprintf(low, sizeof(low), "%s", g_rows[g_h[i].i].id);
+        CHECK(low[0] && click_hit(H_ROW, low, 0) && strcmp(g_open_id, low) == 0, "open a row at the bottom edge");
+        for (i = 0; i < g_nh; ++i)
+            if (g_h[i].k == H_ROW && strcmp(g_rows[g_h[i].i].id, low) == 0) { top = g_h[i].r.top; bot = g_h[i].r.bottom; }
+        CHECK(g_scroll > 0 && top >= L.list_t && (bot <= L.list_b || top == L.list_t), "the opened row is scrolled into view");
+    }
+    g_open_id[0] = 0;
+
     // closed: x closes; the window state is gone
     feed();
     rows_rebuild();
