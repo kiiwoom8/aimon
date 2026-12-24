@@ -683,7 +683,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
 
     /** "7시간 12분 뒤에 울려요" from the server's next ring; null when it will not ring (off, a timer, 오늘 끄기) */
     static String ringsIn(Alarms.Item it, long offset, long localNow) {
-        long now = localNow + offset, next = it.on && !it.timer() ? Alarms.nextAfter(it.fires, now, it.skip) : 0;
+        long now = localNow + offset, next = 0;
+        if (it.on && !it.timer())   // not nextAfter: its SAME_MS would pass over a ring a few seconds away
+            for (long f : it.fires) if (f > now && f != it.skip && (next == 0 || f < next)) next = f;
         if (next == 0 || next < it.off) return null;
         long m = Math.max(1, (next - now + 59999) / 60000), d = m / 1440, h = m / 60 % 24;
         m %= 60;

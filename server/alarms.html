@@ -24,8 +24,8 @@
   .al-edit .al-foot { position:sticky; bottom:0; z-index:2; margin:0; padding:var(--sp-2) 0; background:var(--surface); border-top:1px solid var(--line); }
   @media (max-width:759px) { .al-edit .al-foot { bottom:calc(var(--tabbar) + env(safe-area-inset-bottom)); } }
   .al-edit input, .al-edit select, .al-edit summary, .al-edit details, .al-edit button:not([type="submit"]) { scroll-margin-bottom:64px; }
-  @media (max-width:759px), (pointer:coarse) { .al-tone > summary { min-height:44px; } }
   .al-tone > summary { cursor:pointer; min-height:36px; display:list-item; align-content:center; font-weight:650; }
+  @media (max-width:759px), (pointer:coarse) { .al-tone > summary { min-height:44px; } }
   .al-tone > :not(summary) { margin-top:var(--sp-2); }
   .al-edit .al-two { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; }
   .al-edit .al-two > label { min-width:0; }

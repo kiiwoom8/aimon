@@ -121,7 +121,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
                 Alarms.fetch(app, 20000);
                 Alarms.schedule(app);
             } catch (Exception e) {
-                runOnUiThread(() -> { if (alarms != null && !ended) alarms.loadFailed(); });   // says so only when nothing is saved
+                runOnUiThread(() -> { if (ended) return; if (alarms != null) alarms.loadFailed(); if (timers != null) timers.loadFailed(); });   // says so only when nothing is saved
             }
         }, "aimon-alarms").start();
         new Thread(() -> {
@@ -263,9 +263,12 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("tz", zone())
                     .put("alarm", new JSONObject().put("kind", "alarm").put("t", hhmm));
+            final java.util.Set<String> before = new java.util.HashSet<>();   // the new alarm is the one not here yet: others may ring at its time
+            Alarms.View had = Alarms.cached(this);
+            if (had != null) for (Alarms.Item it : had.items) before.add(it.id);
             send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
                 if (why != null && alarms != null && !ended) alarms.addFailed(why);
-                if (why == null) sayRing(null, hhmm);
+                if (why == null) sayRing(null, hhmm, before);
             });
         } catch (Exception ignored) { /* plain values */ }
     }
@@ -295,7 +298,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id).put("patch", patch).put("tz", zone());
             send(new Op("set", item.id, "", patch, item.timer()), "alarmSet", a, why -> {
                 failedItem(item, why);
-                if (why == null && (patch.has("t") || patch.has("days") || patch.optInt("on") == 1)) sayRing(item.id, null);
+                if (why == null && (patch.has("t") || patch.has("days") || patch.optInt("on") == 1)) sayRing(item.id, null, null);
             });
         } catch (Exception ignored) { /* plain values */ }
     }
@@ -333,12 +336,12 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     }
 
     /** after a new time or days, or a switch on: when the server says that alarm rings next (`id`, or a new one by its time) */
-    private void sayRing(String id, String hhmm) {
+    private void sayRing(String id, String hhmm, java.util.Set<String> before) {
         Alarms.View v = ended ? null : Alarms.cached(this);
         if (v == null) return;
         long now = System.currentTimeMillis();
         for (Alarms.Item it : v.items) {
-            if (id != null ? !it.id.equals(id) : !it.t.equals(hhmm)) continue;
+            if (id != null ? !it.id.equals(id) : !it.t.equals(hhmm) || before.contains(it.id)) continue;
             String words = ClockAlarms.ringsIn(it, v.offset, now);
             if (words == null) continue;
             Toast.makeText(getApplicationContext(), words, Toast.LENGTH_SHORT).show();
