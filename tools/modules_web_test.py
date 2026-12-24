@@ -604,6 +604,36 @@ def alarm_reveal(browser):
         ctx.close()
 
 
+def alarm_keep(browser):
+    # tapping elsewhere keeps what was changed (only 취소 / Esc drop it), says when it rings, and shows where the row went
+    ctx, pg = open_page(browser, 390)
+    pg.evaluate("showSection('alarm')")
+    pg.click('[data-al-edit=a00000001]')
+    n = len(calls(pg, 'alarmSet'))
+    pg.click('#alarmNew')
+    check(len(calls(pg, 'alarmSet')) == n and pg.evaluate("al.editing") == 'new', 'an untouched editor is left without a save')
+    pg.click('[data-al-edit=a00000001]')
+    check(not calls(pg, 'alarmAdd') and pg.evaluate("al.editing") == 'a00000001', 'an untouched new alarm is not made')
+    pg.fill('#alTime', '')
+    pg.click('#alarmNew')
+    check(pg.evaluate("al.editing") == 'a00000001' and len(calls(pg, 'alarmSet')) == n, 'no time: the editor stays')
+    pg.fill('#alTime', '06:40')
+    pg.click('#alarmNew')
+    pg.wait_for_timeout(200)
+    sent = calls(pg, 'alarmSet')[n:]
+    check(len(sent) == 1 and sent[0]['args'][0]['patch'] == {'t': '06:40'} and pg.evaluate("al.editing") == 'new', 'a changed time is saved, then the tapped editor opens: %s' % sent)
+    pg.fill('#alLabel', '버림')
+    pg.press('#alLabel', 'Escape')
+    check(not calls(pg, 'alarmAdd') and not vis(pg, '#alEdit'), 'Esc drops it')
+    check('울려요' in pg.inner_text('body'), 'says when it rings')
+    pg.click('[data-al-edit=a00000001]')
+    pg.fill('#alLabel', '아침')
+    pg.click('#alEdit button[type=submit]')
+    pg.wait_for_timeout(200)
+    check(pg.locator('[data-al=a00000001].al-flash').count() == 1, 'the saved row is flashed')
+    ctx.close()
+
+
 def main():
     global URL
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(WEB)))
@@ -612,7 +642,7 @@ def main():
     URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for f in (modules, links, alarms, alarm_reveal, clocks, real, icons, looks, snip):
+        for f in (modules, links, alarms, alarm_reveal, alarm_keep, clocks, real, icons, looks, snip):
             f(browser)
         browser.close()
     srv.shutdown()
