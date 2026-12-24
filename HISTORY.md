@@ -6303,7 +6303,52 @@ a section of a song.
   checks where it ran 332: section 5, "A fix that changes how many checks a test runs".
 - **Checked:** `modules_web_test` 175, `overflow_web_test` 156, `node tools/i18n_test.mjs` 5563, `mingw32-make clock-test`
   355 checks and 0 problems, `mingw32-make` (-Werror), `tools/android_javac.sh` compiles; the new `ClockSheetTest` cases run
-  on CI's emulator.
+  on CI's emulator (Aimon Android passed on that push, f8569c8).
+
+### 2026-12-24: notes and 달력 keep a changed edit, 저장 stays on screen and the edited row stays in view: web, phone and PC (`server/notes.html`, `NoteSheet.java`, `CalView.java`, `aimon_notes.c`, `aimon_cal.c`)
+
+- The notes half of the same order ("in aimon alarm and note, subtle inconveniences occur ... find them all and fix"),
+  read against the same ten points as the alarms.
+- **Measured on the page (Playwright, a to-do just above the tab bar, 고치기):** at 390x760 (tab bar from 696) the panel
+  opened at 622..885, all of it under the tab bar or below the screen, 저장 at 825. At 900x900 the last row's panel ran
+  769..922 with 저장 at 912. Now 417..688 with 저장 at 628, and 739..900 with 저장 at 890.
+- **Cause:** the panel is drawn under its row and nothing scrolled but the browser's own focus scroll, which goes as far as
+  the text field and never as far as 저장. The 달력 editor (850 px on the page, over 600 dp on the phone) had 저장 at its end.
+- **What opens is shown, 저장 is in reach:** web `ntReveal` (the least scroll; a panel taller than the view from its top;
+  the page's scroll padding from the alarm work clears the header and the tab bar), the 저장 / 취소 row is sticky
+  (`.nt-edit > .nt-edit-bar:last-child`, above the tab bar on a phone) and a focused field clears it
+  (`scroll-margin-bottom`). A phone does not put the caret in a field by itself: the keyboard would cover the panel that
+  was just shown. 달력: the phone's `CalView.pin` holds the buttons at the bottom of the scrolling view while the editor
+  reaches below it, the PC draws 삭제 / 취소 / 저장 at the panel's bottom outside the list (`editor_foot`). Phone notes:
+  `reveal` / `revealNow` / `revealY` keep the edited or just saved row whole in view while the keyboard comes up, and no
+  longer pull a visible row to the top. PC notes: `ensure_visible` in `start_edit`.
+- **Nothing typed is lost:** another note's pencil, the same pencil again, a tab, a day or month, the search, a label,
+  보관함, 맨 위로, Back and closing all dropped a changed edit without a word. They now save as 저장 does: web `ntCommit`,
+  `clEdCommit` and `ntLeave` (from `web.html` `modShow`, when the 메모 page is left), phone `commitEditing` and
+  `CalView.commit`, PC `commit_edit`, `editor_commit` and `cal_pane_leave`. An emptied note saves nothing. A change that
+  cannot be saved (too long, a time in the past, no title) keeps the editor open with its reason. 취소 and Esc are the only
+  ways to discard, and Esc works from anywhere in the page's panel. A redraw from the server neither saves nor closes: what
+  was typed stays and an untouched field follows the server (`nt.base`).
+- **A save that fails gives the text back:** web `nt.lost` / `cl.lost`, phone `CalView.lost`, PC `g_lost`: that note's or
+  event's editor has what was typed again, at once or at its next 고치기 when another editor is open.
+- **Feedback:** the page's 맨 위로 shows the row where it went (least scroll and one flash).
+- **Touch size:** on a touch screen the page's tabs, labels, fold, grip, day cells, colour swatches and the search field are
+  44 px (the search field's text 16 px: a smaller one makes an iPhone zoom the page); the tick circle and a row's chips keep
+  their look and take 44 px of touch (`::after`). On the phone 닫기, the tabs, the edit bar, the time chips, the tools, the
+  labels and the colour dots are 44 dp (`tall()` insets a pill's background so it looks as before). Left small on purpose:
+  the checklist boxes inside a note (26 px, 30 dp): 44 would double a checklist's height.
+- **A failed first load:** the page's notes and 달력 and the phone's notes offer 다시 불러오기 / 다시 시도; the PC already
+  asks again every 15 s.
+- **Review (원영, read-only), fixed before the push:** the focus given after the reveal scrolled it back on a phone
+  (`preventScroll`); a panel taller than the view was aligned 'nearest' and hid its first fields (now from its top); a
+  focused bottom field went under the pinned 저장 row.
+- **A false failure on the way:** `modules_web_test` "failed" in the builder's worktree after a rebase onto the alarm
+  commits: section 5, "A web test runs on a page built after the last edit".
+- **Checked:** on a fresh build `notes_web_test` 92, `cal_web_test` 63, `notes_keep_web_test` 208, `overflow_web_test` 156,
+  `modules_web_test` 175; `node tools/i18n_test.mjs` 5564; `mingw32-make` (-Werror), `notes-preview` 0 failed,
+  `notes-data-test` 74, `clock-test` 355; `tools/android_javac.sh` compiles, `NoteSheetTest`'s new cases run on CI's
+  emulator. The new checks were seen to fail without the fix: the page's on the old `notes.html` (10 failures), the PC's
+  with `commit_edit` made to drop (5 leave checks, 4 달력 tab checks).
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -8060,6 +8105,17 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - **A media rule that raises a size stands after the base rule it overrides.** Same specificity, so the later one wins:
   `.al-tone > summary`'s 44 px for phones stood before its 36 px base rule and did nothing (caught in review, 2026-12-24).
   The check for a touch size measures the drawn box at phone width, not the stylesheet.
+- **A web test runs on a page built after the last edit.** `modules_web_test`, `notes_web_test`, `cal_web_test`,
+  `notes_keep_web_test` and `overflow_web_test` serve `build/web/index.html`, not `server/*.html`. A worktree rebased onto
+  the alarm fixes still served the page built before the rebase, and the fixed alarm editor was reported broken (저장 at
+  1023 px, the unfixed number); a pass counted on a page built before the last edit proves as little (2026-12-24). Rule:
+  `python tools/build_web.py` before every run of a web test, after a rebase above all, and a reported count says it was a
+  fresh build.
+- **An edit is left by saving it; only 취소 and Esc discard.** The page's alarms, and notes and 달력 on the page, the phone
+  and the PC (2026-12-24; the phone's and the PC's alarms send each change as it is made): another row, the same row again, a tab, a day, the search, Back, closing and leaving the page save a changed
+  editor that can be saved, an editor that cannot stays open with its reason, and a redraw from the server does neither.
+  A new way out of an editor calls the commit (`alSave`, `ntCommit`, `clEdCommit`, `commitEditing`, `CalView.commit`,
+  `commit_edit`, `editor_commit`) and stops when it returns false.
 
 ## 6. Behaviour changed on purpose: do not revert
 
