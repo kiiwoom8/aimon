@@ -40,6 +40,8 @@
 #define CL_TM_UNDO    1
 #define CL_TM_TICK    2                       // once a second while a timer counts down
 #define CL_TM_FRAME   3                       // 30 ms while the stopwatch shows a running time
+#define CL_TM_NOTE    6                       // the "rings in ..." line goes away
+#define CL_TM_FLASH   7                       // and the saved row's mark
 
 typedef struct {
     char id[16], dev[8], t[8];
@@ -52,6 +54,7 @@ typedef struct {
     double mins;                           // a timer's length (may be a fraction: 1.5 is 90 s)
     long long at, live;
     long long skip;                        // a repeating alarm: the one ring left out (the server sends it only while it is ahead), 0 = none
+    long long fires[3];                    // the server's next rings, earliest first (0 = no more)
 } ClItem;
 enum { PEND_SET = 1, PEND_NEW = 2 };
 enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES };   // CJ_SW: a press of the stopwatch (`mask` = SWA_*, `p.at` = the server's clock when it was pressed)
@@ -116,7 +119,11 @@ static int g_font_ts = -1;
 static ClItem g_rows[CL_MAX + CL_JOBS];       // what the window shows: the view with the queue applied, minus the row waiting to be deleted
 static int g_nrows;
 static char g_open_id[16];                    // the row opened for editing ("" none)
-static char g_reveal[16];                     // a row just opened: the next layout() scrolls it into view
+static char g_reveal[16];                     // a row just opened, moved or saved: the next layout() scrolls it into view
+static char g_flash[16];                      // the row a save was just answered for, marked for a moment
+static WCHAR g_note[96];                      // "7시간 12분 뒤에 울려요"
+static char g_ans_id[16];                     // under g_cs: the row the server has just answered a save of ...
+static BOOL g_ans_say;                        // ... and whether to say when it rings
 static char g_gone_id[16];                    // the row hidden by 삭제 and not yet deleted (되돌리기)
 static char g_ed_id[16];                      // the row an inline edit belongs to
 static int g_ed_what;                         // 0 none, PM_T or PM_LABEL
@@ -308,6 +315,16 @@ static BOOL read_item(const char *p, ClItem *a)
     a->live = f ? tailmon_jnum(f) : 0;
     f = tailmon_jfind(p, "skip");
     a->skip = f ? tailmon_jnum(f) : 0;
+    f = tailmon_jfind(p, "fires");
+    if (f && *f == '[') {
+        int k = 0;
+        for (f = skip_ws(f + 1); f && *f && *f != ']' && k < 3; ) {
+            a->fires[k++] = tailmon_jnum(f);
+            f = tailmon_jskip(f);
+            if (f) f = skip_ws(f);
+            if (f && *f == ',') f = skip_ws(f + 1);
+        }
+    }
     return a->id[0] != 0;
 }
 
@@ -733,7 +750,7 @@ static int do_cities(const ClJob *j, char *why, int cch)
     return JR_OK;
 }
 
-static int do_job(const ClJob *j, char *why, int cch)
+static int do_job(const ClJob *j, char *why, int cch, char *added)   // `added` [16]: the id the server gave a new alarm
 {
     AimonBuf args = {0};
     char *v;
@@ -763,10 +780,20 @@ static int do_job(const ClJob *j, char *why, int cch)
     if (v) {
         int stored = tailmon_jfind(v, "stored") ? (strncmp(tailmon_jfind(v, "stored"), "false", 5) != 0) : 1;
         if (!stored) snprintf(why, cch, "invalid_argument");
+        if (added && stored && j->op == CJ_ADD) get_str(v, "id", added, 16);
         take_view(v);
         return stored ? JR_OK : JR_REFUSED;
     }
     return classify(why);
+}
+
+// A save the server took: its row is shown and marked, and a time, day or switched-on change says when it rings. Under g_cs.
+static void note_answer(const ClJob *j, const char *added)
+{
+    const char *id = j->op == CJ_ADD ? added : j->id;
+    if ((j->op != CJ_ADD && j->op != CJ_SET) || j->p.timer || !id[0]) return;
+    snprintf(g_ans_id, sizeof(g_ans_id), "%s", id);
+    g_ans_say = j->op == CJ_ADD || (j->mask & (PM_T | PM_DAYS)) || ((j->mask & PM_ON) && j->p.on);
 }
 
 // The server's words for a refusal ("invalid_argument: <text>") -> the text.
@@ -803,6 +830,7 @@ static DWORD WINAPI clock_worker(LPVOID param)
         ClJob job;
         BOOL have;
         DWORD now;
+        char added[16];
 
         WaitForSingleObject(g_ev, 3000);
         if (g_stop) break;
@@ -817,7 +845,8 @@ static DWORD WINAPI clock_worker(LPVOID param)
             int r;
             if ((long)(now - retry_at) < 0 && !g_wake) continue;
             InterlockedExchange(&g_wake, 0);
-            r = do_job(&job, why, sizeof(why));
+            added[0] = 0;
+            r = do_job(&job, why, sizeof(why), added);
             if (r == JR_RETRY && (long long)(GetTickCount() - (DWORD)job.made) < CL_GIVEUP_MS) {
                 InterlockedExchange(&g_offline, 1);
                 retry_at = GetTickCount() + (DWORD)(++fails > 4 ? 15000 : 3000 * fails);
@@ -828,6 +857,7 @@ static DWORD WINAPI clock_worker(LPVOID param)
             if (r != JR_OK && g_wgen == g_gen) post_fail(&job, why);   // a refusal under the account before is not this one's
             EnterCriticalSection(&g_cs);
             if (g_wgen == g_gen && g_njobs && strcmp(g_jobs[0].req, job.req) == 0) memmove(g_jobs, g_jobs + 1, sizeof(ClJob) * (size_t)--g_njobs);
+            if (r == JR_OK && g_wgen == g_gen) note_answer(&job, added);
             LeaveCriticalSection(&g_cs);
             if (r == JR_OK && job.op != CJ_SW && job.op != CJ_CITIES) alarm_wake();   // aimon_alarm.c reads the list again (it rings what is set)
             else InterlockedExchange(&g_wake, 1);   // refused: the list as the server has it
@@ -1144,6 +1174,28 @@ static void left_text(const ClItem *a, WCHAR *out, int cch)
     if (secs >= 3600) _snwprintf(out, (size_t)cch, L"%d:%02d:%02d", (int)(secs / 3600), (int)(secs / 60 % 60), (int)(secs % 60));
     else _snwprintf(out, (size_t)cch, L"%d:%02d", (int)(secs / 60), (int)(secs % 60));
     out[cch - 1] = 0;
+}
+
+// "7시간 12분 뒤에 울려요" from the server's next ring; FALSE: it will not (off, a timer, a skipped or silenced ring, none left)
+static BOOL rings_text(const ClItem *a, long long now, WCHAR *out, int cch)
+{
+    WCHAR when[64] = L"", part[32];
+    long long next = 0, until = alarm_off_until();
+    long mins;
+    int k, d, h;
+    if (!a->on || a->timer) return FALSE;
+    for (k = 0; k < 3 && !next; ++k) if (a->fires[k] > now && a->fires[k] != a->skip) next = a->fires[k];
+    if (!next || next < until) return FALSE;
+    mins = (long)((next - now + 59999) / 60000);
+    if (mins < 1) mins = 1;
+    d = (int)(mins / 1440);
+    h = (int)(mins / 60 % 24);
+    if (d) { _snwprintf(part, 32, TX(T_CL_DAY_N), d); part[31] = 0; wcscat(when, part); }
+    if (h) { _snwprintf(part, 32, TX(T_CL_HOUR_N), h); part[31] = 0; if (when[0]) wcscat(when, L" "); wcscat(when, part); }
+    if (mins % 60 && !d) { _snwprintf(part, 32, TX(T_CL_MIN_N), (int)(mins % 60)); part[31] = 0; if (when[0]) wcscat(when, L" "); wcscat(when, part); }
+    _snwprintf(out, (size_t)cch, TX(T_CL_RINGS_IN), when);
+    out[cch - 1] = 0;
+    return TRUE;
 }
 
 static int next_pre(int v) { return v == 0 ? 15 : v == 15 ? 30 : v == 30 ? 60 : 0; }
@@ -1478,7 +1530,7 @@ static void layout(void)
     }
     if (L.undo_on) { L.undo = R(S(12), top - S(40), L.W - S(12), top); top = L.undo.top - S(4); }
     else L.undo = R(0, 0, 0, 0);
-    if (g_problem[0]) top -= S(26);
+    if (g_problem[0] || g_note[0]) top -= S(26);
     L.list_t = L.head_h;
     L.list_b = top;
     g_nh = 0;
@@ -1528,7 +1580,7 @@ static void layout(void)
         RECT card = R(side, y, L.W - side, y + h);
         int ty = y + S(AT_ROW_PAD);
         hit_add(H_ROW, i, 0, card);
-        if (open && g_reveal[0] && strcmp(a->id, g_reveal) == 0) { rtop = y + g_scroll - L.list_t; rbot = rtop + h; }
+        if (g_reveal[0] && strcmp(a->id, g_reveal) == 0) { rtop = y + g_scroll - L.list_t; rbot = rtop + h; }
         hit_add(H_TIME, i, 0, R(card.left + S(AT_ROW_PAD), ty, card.left + S(132), ty + ST(48)));
         hit_add(H_LABEL, i, 0, R(card.left + S(136), ty, card.right - (a->timer ? ST(76) + S(AT_ROW_PAD) + S(8) : S(78)), ty + ST(26)));
         if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(AT_ROW_PAD) - ST(76), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));   // 취소: 캔슬 in Japanese is the longest
@@ -1904,7 +1956,7 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
         if (h->r.bottom < L.list_t || h->r.top > L.list_b) continue;
         switch (h->k) {
         case H_ROW: {
-            unsigned int fill = open ? over(P.surface, P.acc_soft) : P.surface2;
+            unsigned int fill = open || strcmp(a->id, g_flash) == 0 ? over(P.surface, P.acc_soft) : P.surface2;
             aimon_draw_fillrr(g, br, &h->r, S(AT_R_MD), is_hot(h) && !open ? over(fill, P.press) : fill);
             if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_MD), 1, P.ink);
             break;
@@ -2139,9 +2191,9 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
     RECT bar = R(0, L.field.top - S(10), L.W, L.H), msg;
     BOOL empty;
     if (has_field()) aimon_draw_fillrr(g, br, &bar, 0, P.surface);
-    if (g_problem[0]) {
+    if (g_problem[0] || g_note[0]) {
         msg = R(S(16), L.list_b + S(2), L.W - S(16), L.list_b + S(26));
-        ptext(g, br, f_small, sf_line, g_problem, msg, P.bad);
+        ptext(g, br, f_small, sf_line, g_problem[0] ? g_problem : g_note, msg, g_problem[0] ? P.bad : P.ink2);
     }
     if (L.undo_on) {
         RECT b = R(L.undo.right - S(100), L.undo.top + S(4), L.undo.right - S(6), L.undo.bottom - S(4)), t = L.undo;
@@ -2213,7 +2265,7 @@ static void draw_empty(GpGraphics *g, GpSolidFill *br)
         return;
     }
     if (L.nvis || (g_new_on && g_tab == TAB_ALARM)) return;
-    if (!loaded) draw_note(g, br, TX(T_CL_LOADING), NULL);
+    if (!loaded) draw_note(g, br, TX(InterlockedCompareExchange(&g_offline, 0, 0) ? T_CL_LOAD_FAIL : T_CL_LOADING), NULL);
     else {   // the empty state (aimon_empty.c): the art when the list has room, else the words
         RECT area = R(0, L.list_t, L.W, L.list_b);
         AeStyle st = {f_title_s, f_small, P.ink, P.ink2, S(100) / 100.0};
@@ -2558,6 +2610,32 @@ static void new_open(void)
     relayout();
 }
 
+// A new list: the opened row stays in view when the sort moved it; an answered save shows its row, marks it and says when it rings
+static void on_view(void)
+{
+    const ClItem *a = g_open_id[0] ? row_by_id(g_open_id) : NULL;
+    int was = a ? (int)(a - g_rows) : -1;
+    char id[16];
+    BOOL say;
+    rows_rebuild();
+    a = g_open_id[0] ? row_by_id(g_open_id) : NULL;
+    if (g_open_id[0] && !a) g_open_id[0] = 0;
+    if (a && was >= 0 && (int)(a - g_rows) != was) snprintf(g_reveal, sizeof(g_reveal), "%s", g_open_id);
+    EnterCriticalSection(&g_cs);
+    snprintf(id, sizeof(id), "%s", g_ans_id);
+    say = g_ans_say;
+    g_ans_id[0] = 0;
+    LeaveCriticalSection(&g_cs);
+    a = id[0] ? row_by_id(id) : NULL;
+    if (a) {
+        snprintf(g_reveal, sizeof(g_reveal), "%s", id);
+        snprintf(g_flash, sizeof(g_flash), "%s", id);
+        SetTimer(g_win, CL_TM_FLASH, 1200, NULL);
+        if (say && rings_text(a, server_now(), g_note, 96) && (g_problem[0] = 0, TRUE)) SetTimer(g_win, CL_TM_NOTE, 4000, NULL);
+    }
+    relayout();
+}
+
 static void new_step(int unit, int by)   // the hour and the minute turn on their own: 59 + 1 is 0 of the same hour
 {
     int h = g_new_min / 60, m = g_new_min % 60;
@@ -2580,8 +2658,7 @@ static void new_save(void)
     g_problem[0] = 0;
     flush_gone();
     queue_job(&j);
-    g_scroll = 1 << 20;   // to the end, where the new row is (layout clamps it)
-    relayout();
+    relayout();   // the list stays: the answer shows the new row where it sorts (note_answer)
 }
 
 static void new_cancel(void)
@@ -2693,6 +2770,7 @@ static void activate(const Hit *h)
         p.has_tone = TRUE;
         p.tone = t;
         set_patch_file(id, PM_TONE, &p, file);
+        if (strcmp(g_open_id, id) == 0) snprintf(g_reveal, sizeof(g_reveal), "%s", id);   // the waveform grows below the fold
         break;
     }
     case H_TOFF:
@@ -2783,6 +2861,14 @@ static void edit_placeholder(HWND wnd, const WCHAR *text)
     ReleaseDC(wnd, dc);
 }
 
+// Esc goes back one step: the new-alarm card, the opened row, then the window
+static void escape_key(void)
+{
+    if (g_new_on) new_cancel();
+    else if (g_tab == TAB_ALARM && g_open_id[0]) { g_open_id[0] = 0; g_problem[0] = 0; relayout(); }
+    else window_destroy();
+}
+
 static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == WM_KEYDOWN && wp == VK_RETURN && !(GetKeyState(VK_SHIFT) & 0x8000)) {
@@ -2796,7 +2882,7 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {
         if (wnd == g_ed_row) edit_end(FALSE);
-        else window_destroy();
+        else escape_key();
         return 0;
     }
     if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
@@ -2967,7 +3053,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) { if (g_new_on) new_cancel(); else window_destroy(); return 0; }
+        if (wp == VK_ESCAPE) { escape_key(); return 0; }
         if (wp == VK_RETURN && g_tab == TAB_ALARM && !(lp & (1L << 30))) { if (g_new_on) new_save(); else new_open(); return 0; }   // not while the key repeats
         if (wp == VK_TAB && (GetKeyState(VK_CONTROL) & 0x8000)) { tab_set((g_tab + ((GetKeyState(VK_SHIFT) & 0x8000) ? CL_TABS - 1 : 1)) % CL_TABS); return 0; }
         if (g_tab == TAB_SW) {   // Space starts / stops, L laps, R resets
@@ -2984,6 +3070,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_TIMER:
         if (wp == CL_TM_UNDO) { flush_gone(); relayout(); }
+        else if (wp == CL_TM_NOTE) { KillTimer(wnd, CL_TM_NOTE); g_note[0] = 0; relayout(); }
+        else if (wp == CL_TM_FLASH) { KillTimer(wnd, CL_TM_FLASH); g_flash[0] = 0; InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == CL_TM_HEAD) { if (!g_prev_on) KillTimer(wnd, CL_TM_HEAD); InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == CL_TM_PREV) { KillTimer(wnd, CL_TM_PREV); g_prev_on = FALSE; InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == CL_TM_FRAME && wnd == g_win) {
@@ -3000,10 +3088,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_CL_VIEW:
-        if (wnd != g_win) return 0;
-        rows_rebuild();
-        if (g_open_id[0] && !row_by_id(g_open_id)) g_open_id[0] = 0;
-        relayout();
+        if (wnd == g_win) on_view();
         return 0;
     case WM_CL_FAIL:
         if (wnd == g_win) on_fails();
@@ -3145,7 +3230,9 @@ static void window_open(void)
     dwm_style(g_win);
     g_open_id[0] = g_gone_id[0] = g_ed_id[0] = 0;
     g_ed_what = 0;
-    g_problem[0] = 0;
+    g_problem[0] = g_note[0] = 0;
+    g_flash[0] = g_reveal[0] = 0;
+    g_ans_id[0] = 0;
     g_scroll = 0;
     g_tab = TAB_ALARM;
     g_new_on = FALSE;

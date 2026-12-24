@@ -83,7 +83,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         // the keyboard came up and the list got shorter: the name being typed stays above it
         scroll.addOnLayoutChangeListener((v, left, top, right, b, ol, ot, or, ob) -> {
             if (b - top < ob - ot && labelField != null && labelField.isFocused()) v.post(() -> {
-                if (labelField != null) labelField.requestRectangleOnScreen(new android.graphics.Rect(0, 0, labelField.getWidth(), labelField.getHeight() + ui.px(8)), true);
+                if (labelField != null && labelField.isFocused()) labelField.requestRectangleOnScreen(new android.graphics.Rect(0, 0, labelField.getWidth(), labelField.getHeight() + ui.px(8)), true);
             });
         });
         flex = scroll;
@@ -273,6 +273,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     }
 
     private void closeEditor() {
+        revealId = "";
         openId = "";
         labelField = null;
         labelId = "";

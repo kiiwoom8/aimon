@@ -513,6 +513,70 @@ static void behaviour(void)
     }
     g_open_id[0] = 0;
 
+    // an answered save far down the list is scrolled to and marked (the PC's new alarm sorts among the others)
+    g_scroll = 0;
+    relayout();
+    {
+        char last[16] = "";
+        ClJob j;
+        int i, top = -1, bot = 0;
+        for (i = 0; i < g_nrows; ++i) if (!g_rows[i].timer) snprintf(last, sizeof(last), "%s", g_rows[i].id);
+        ZeroMemory(&j, sizeof(j));
+        j.op = CJ_ADD;
+        EnterCriticalSection(&g_cs);
+        note_answer(&j, last);
+        LeaveCriticalSection(&g_cs);
+        SendMessageW(g_win, WM_CL_VIEW, 0, 0);
+        for (i = 0; i < g_nh; ++i)
+            if (g_h[i].k == H_ROW && strcmp(g_rows[g_h[i].i].id, last) == 0) { top = g_h[i].r.top; bot = g_h[i].r.bottom; }
+        CHECK(g_scroll > 0 && top >= L.list_t && bot <= L.list_b && strcmp(g_flash, last) == 0, "an answered save is shown and marked");
+    }
+
+    // when it rings: said for a time / day / on change, not for a name, an alarm that is off or a ring left out
+    feed();
+    g_scroll = 0;
+    rows_rebuild();
+    relayout();
+    {
+        ClJob j;
+        ZeroMemory(&j, sizeof(j));
+        j.op = CJ_SET;
+        j.mask = PM_LABEL;
+        snprintf(j.id, sizeof(j.id), "a0000001");
+        EnterCriticalSection(&g_cs);
+        note_answer(&j, "");
+        LeaveCriticalSection(&g_cs);
+        g_note[0] = 0;
+        SendMessageW(g_win, WM_CL_VIEW, 0, 0);
+        CHECK(!g_note[0], "a new name says nothing about ringing");
+        j.mask = PM_T;
+        EnterCriticalSection(&g_cs);
+        note_answer(&j, "");
+        LeaveCriticalSection(&g_cs);
+        SendMessageW(g_win, WM_CL_VIEW, 0, 0);
+        CHECK(wcsstr(g_note, L"50") != NULL, "a new time says when it rings");
+        save(L"light-100-rings");
+        g_note[0] = 0;
+        snprintf(j.id, sizeof(j.id), "a0000002");
+        EnterCriticalSection(&g_cs);
+        note_answer(&j, "");
+        LeaveCriticalSection(&g_cs);
+        SendMessageW(g_win, WM_CL_VIEW, 0, 0);
+        CHECK(!g_note[0], "an alarm that is off says nothing");
+        {
+            ClItem one = *row_of("a0000001");
+            WCHAR w[96];
+            CHECK(rings_text(&one, 1780000000000LL, w, 96), "rings");
+            one.skip = one.fires[0];
+            CHECK(!rings_text(&one, 1780000000000LL, w, 96), "the ring left out is not promised");
+        }
+    }
+
+    // Esc goes back one step: the opened row first, then the window
+    CHECK(click_hit(H_ROW, "a0000001", 0) && g_open_id[0], "open for Esc");
+    SendMessageW(g_win, WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(g_win && !g_open_id[0], "Esc closes the opened row and keeps the window");
+
     // closed: x closes; the window state is gone
     feed();
     rows_rebuild();
@@ -631,7 +695,7 @@ static void stopwatch(void)
         snprintf(j.req, sizeof(j.req), "q1");
         g_call = fake_call;
         script(STOPPED, NULL, NULL);
-        i = do_job(&j, why, sizeof(why));
+        i = do_job(&j, why, sizeof(why), NULL);
         CHECK(i == JR_OK && g_ncalls == 1 && strcmp(g_fn[0], "clockSet") == 0, "a press is one clockSet");
         printf("   %s\n", g_fargs[0]);
         CHECK(strstr(g_fargs[0], "\"baseSwRev\":4") && strstr(g_fargs[0], "\"acc\":66430") && strstr(g_fargs[0], "\"on\":0"), "stop worked out on the server's state");
@@ -641,18 +705,18 @@ static void stopwatch(void)
         script(OTHER, STOPPED, NULL);   // another device stopped it first: the same press is worked out on its state once more
         j.mask = SWA_RESET;
         j.p.at = 1780000001000LL;
-        i = do_job(&j, why, sizeof(why));
+        i = do_job(&j, why, sizeof(why), NULL);
         CHECK(i == JR_OK && g_ncalls == 2, "a stale press is applied once more on the returned state");
         CHECK(strstr(g_fargs[1], "\"baseSwRev\":9") && strstr(g_fargs[1], "\"on\":0") && strstr(g_fargs[1], "\"acc\":0") && strstr(g_fargs[1], "\"laps\":[]"), "the retry builds on the returned state and revision");
 
         feed();
         script(OTHER, OTHER, OTHER);
-        i = do_job(&j, why, sizeof(why));
+        i = do_job(&j, why, sizeof(why), NULL);
         CHECK(i == JR_REFUSED && g_ncalls == 3 && strstr(why, "invalid_argument"), "three stale answers: say so, never drop silently");
 
         feed();
         script(NULL, NULL, NULL);
-        i = do_job(&j, why, sizeof(why));
+        i = do_job(&j, why, sizeof(why), NULL);
         CHECK(i == JR_RETRY, "no connection: retried by the queue");
         g_call = tailmon_call;
     }
@@ -827,11 +891,11 @@ static void world(void)
         snprintf(j.req, sizeof(j.req), "q9");
         g_call = fake_call;
         script(SAVED, NULL, NULL);
-        i = do_job(&j, why, sizeof(why));
+        i = do_job(&j, why, sizeof(why), NULL);
         CHECK(i == JR_OK && g_ncalls == 1 && strcmp(g_fn[0], "clockSet") == 0 && strstr(g_fargs[0], "\"cities\":[\"Asia/Tokyo\",\"UTC\"]") && !strstr(g_fargs[0], "baseSwRev"), "a city change is one clockSet without baseSwRev");
         CHECK(g_ncities == 2 && strcmp(g_cities[1], "UTC") == 0, "the answer's list replaces ours");
         script(NULL, NULL, NULL);
-        CHECK(do_job(&j, why, sizeof(why)) == JR_RETRY, "no connection: retried");
+        CHECK(do_job(&j, why, sizeof(why), NULL) == JR_RETRY, "no connection: retried");
         g_call = tailmon_call;
     }
 
@@ -882,8 +946,10 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
     save(name);
     edit_end(FALSE);
     g_open_id[0] = 0;
-    click_hit(H_ROW, "a0000002", 0);
-    click_hit(H_DEL, "a0000002", 0);
+    g_scroll = 0;   // the reveal of the row above left the list scrolled
+    relayout();
+    CHECK(click_hit(H_ROW, "a0000002", 0), "open a row to delete");
+    CHECK(click_hit(H_DEL, "a0000002", 0), "delete it: the next picture has the undo bar");
     _snwprintf(name, 64, L"%hs-undo", tag);
     save(name);
     g_open_id[0] = 0;
