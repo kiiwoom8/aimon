@@ -6241,6 +6241,38 @@ a section of a song.
   a chord, an unbound key, Esc; 26 checks, and it fails with either part of the fix
   taken out), `lock-test` (38), `popup-test`. Not run on a live KakaoTalk chat; Kim's PC is the first.
 
+### 2026-12-24: an alarm opened for editing is shown, not left below the screen: web, phone and PC (`server/web.html`, `server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
+
+- Kim: "in aimon alarm and note, subtle inconveniences occur. for example, when setting or editing alarm after clicking edit i
+  have to drag down manually as the menu appears below current screen. other than that, unlike other apps those two have
+  subtle deficit for easy using and ux. find them all and fix". This entry is the alarm editor; the rest of the order (알람 and
+  메모) has its own entries under this date.
+- **Measured before** (the built page with 12 alarms, Playwright; phone size = 390x760, where the header ends at y=57 and the
+  tab bar starts at 696): a row or 알람 추가 pressed, the editor's top was at y=0, under the header (the 시각 field at 25), the
+  editor 975-1010 px tall and 저장 at y=931-965, below the screen. At 900x900 저장 was at 917-952. PC window: `clock-test`'s new
+  check fails on the old source (a row opened at the list's bottom edge stays cut off). Phone sheet, from the source only: the
+  opened row's editor is added under the row and nothing scrolls, so a row in the lower half opens below the fold.
+- **Cause:** on the page, `scrollIntoView({ block: 'nearest' })` takes an element under a sticky header or a fixed tab bar for
+  "in view", and the editor was taller than the screen because 알람 음악 (file, waveform, two sliders) stood open for every
+  alarm. On the phone and the PC nothing scrolled to the opened row at all; the notes panel did (`ensure_visible`).
+- **Fix:**
+  - `server/web.html`: `html { scroll-padding-top:72px }` and, under 760 px, `scroll-padding-bottom` = the tab bar + 8 px + the
+    safe area. Every `scrollIntoView` and every focus on the page now clears both bars, so the per-card `scroll-margin-top` of
+    `#bbCard` and the module rows is gone.
+  - `server/alarms.html`: 알람 음악 is a `<details>`, open only when the alarm has its own music (저장 opens it when the reason
+    it refuses is inside); the 저장 / 취소 row is sticky at the bottom of the view (above the tab bar on a phone) and the fields
+    have `scroll-margin-bottom:64px` so a focused one is not under it; `alEdit` scrolls to the editor's top when it is taller
+    than the view, else the least scroll that shows it whole.
+  - Phone, `ClockAlarms.reveal`: the row a tap opened, or the new alarm's row, is scrolled to once it is laid out (the least
+    scroll; its top when it is taller than the list). When the keyboard shortens the list, the name being typed stays above it.
+  - PC, `aimon_clock.c`: `g_reveal` names the row just opened and `layout()` scrolls it into view the same way.
+- **Measured after** (same page, same sizes): phone, the editor from 107-141 to 688 and 저장 at 636, between the header and the
+  tab bar; 900x900, 저장 at 834-862.
+- **Checked:** `modules_web_test` 168 (new `alarm_reveal`: a row low on a long list and 알람 추가, at 390x760 and 900x900),
+  `overflow_web_test` 156, `notes_web_test` 67, `cal_web_test` 49, `notes_keep_web_test` 208; `mingw32-make clock-test` 0
+  problems (the new check fails with `aimon_clock.c`'s part taken out); `tools/android_javac.sh` compiles (76 files, 21 tests).
+  The phone's `ClockSheetTest.openedRowIsScrolledIntoView` runs only on CI's emulator. Reviewed by 원영 (read-only).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
@@ -7980,6 +8012,13 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - **A size in dp is `Math.round(dp * density)`, never `dp * (int) density`.** The first cut of the section editor cast the
   density to an int: on a phone at 2.625 every size was 24 % small (a 48 dp button 37 dp, under the touch target), and
   nothing on a PC shows it. Caught in review (2026-12-15); `ClockUi.px` is the helper where a `ClockUi` is at hand.
+- **What a tap opens is shown where it opens; `scrollIntoView` does not know a sticky header or a fixed tab bar.** The web
+  alarm editor counted as "in view" with its first field under the header and 저장 under the tab bar, and the phone sheet and
+  the PC window scrolled nothing (Kim 2026-12-24: "i have to drag down manually"). Rules: the page's `scroll-padding`
+  (`web.html`, on `html`) is the one place that clears both bars, a new sticky or fixed bar updates it, and no card sets its
+  own `scroll-margin-top`. An editor taller than the view shows its top and keeps 저장 in view; otherwise the least scroll
+  that shows it whole, and none when it already is. Each client has one reveal (`alEdit`, `ClockAlarms.reveal`, `g_reveal`
+  in `layout()`), and its check opens a row at the bottom edge of a long list.
 
 ## 6. Behaviour changed on purpose: do not revert
 
