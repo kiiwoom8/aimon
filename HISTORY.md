@@ -6271,7 +6271,39 @@ a section of a song.
 - **Checked:** `modules_web_test` 168 (new `alarm_reveal`: a row low on a long list and 알람 추가, at 390x760 and 900x900),
   `overflow_web_test` 156, `notes_web_test` 67, `cal_web_test` 49, `notes_keep_web_test` 208; `mingw32-make clock-test` 0
   problems (the new check fails with `aimon_clock.c`'s part taken out); `tools/android_javac.sh` compiles (76 files, 21 tests).
-  The phone's `ClockSheetTest.openedRowIsScrolledIntoView` runs only on CI's emulator. Reviewed by 원영 (read-only).
+  The phone's `ClockSheetTest.openedRowIsScrolledIntoView` runs only on CI's emulator (Aimon Android passed on this push).
+  Reviewed by 원영 (read-only).
+
+### 2026-12-24: alarms keep a changed editor, say when they ring and show the saved row: web, phone and PC (`server/alarms.html`, `ClockAlarms.java`, `ClockActivity.java`, `ClockUi.java`, `aimon_clock.c`)
+
+- The same order as the entry above ("find them all and fix"). These were found by reading the three clients against one
+  list of ten points: what opens is shown, 저장 is in reach, focus, the list stays put, keys, nothing typed is lost, feedback,
+  touch size, loading and failure states, the same on every client. Kim named none of them one by one.
+- **Nothing typed is lost (web):** the editor's fields go to the server only with 저장, so tapping another alarm, 알람 추가
+  again or another page dropped a changed form without a word. Now a changed form that can be saved is saved first
+  (`alSave(then, leave)`), one that cannot stays open with its reason, and an untouched new alarm is not made. 취소 and Esc
+  are the only ways to discard. The phone and the PC send each change as it is made and had nothing to lose.
+- **When it rings:** after a new alarm, a saved time or days, or a switch turned on, each client says how long until the
+  server's next ring ("7시간 12분 뒤에 울려요": web `alSayRing`, phone `ClockAlarms.ringsIn` in a toast, PC `rings_text` as a
+  line above the bottom bar for 4 s). Nothing for off, a timer, a skipped ring or 오늘 끄기. The PC now reads each row's `fires`.
+- **The saved row is shown:** a save can move the row in the sort. Web `alSeen`, phone `seenId`, PC `g_flash` and `on_view`:
+  the least scroll that shows it and one flash of the accent. The PC no longer jumps to the end of the list when a new alarm
+  is saved; the answer shows the row where it sorts. An opened row that the sort moved is revealed again.
+- **Keys (PC):** Esc goes back one step: the new-alarm card, the opened alarm, then the window (`escape_key`). It closed the
+  window with an alarm open.
+- **Touch size:** on the phone the day chips and the 시각 chip (36 dp), the option chips (`ClockUi` segments, 34), the timer's
+  quick chips (40), 삭제 and 접기 are 44 dp; the row's switch is drawn 30 dp high and touched 44. On the page the day chips
+  (38 px) and the 알람 음악 header are 44 px at phone width or with a coarse pointer.
+- **A failed first load:** the phone's four tabs show 다시 시도 (`ClockUi.retry`, `Listener.reload`) where they only said it
+  failed; the PC says "불러오지 못했어요. 다시 시도하는 중이에요" (it asks again by itself) where it said 불러오는 중 for ever.
+- **Review (원영, read-only), fixed before the push:** the 44 px media rule stood before the 36 px base rule and lost to it;
+  the timers' 다시 시도 was never reached (`timers.loadFailed()` not called); the phone picked the new alarm by its time (two
+  may share one; now by the ids it did not have before) and passed over a ring seconds ahead; `closeEditor` cleared no
+  `revealId`; a tone attached to an open PC row grew it below the fold. The lead's own check found `clock-test` running 322
+  checks where it ran 332: section 5, "A fix that changes how many checks a test runs".
+- **Checked:** `modules_web_test` 175, `overflow_web_test` 156, `node tools/i18n_test.mjs` 5563, `mingw32-make clock-test`
+  355 checks and 0 problems, `mingw32-make` (-Werror), `tools/android_javac.sh` compiles; the new `ClockSheetTest` cases run
+  on CI's emulator.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -8019,6 +8051,15 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   own `scroll-margin-top`. An editor taller than the view shows its top and keeps 저장 in view; otherwise the least scroll
   that shows it whole, and none when it already is. Each client has one reveal (`alEdit`, `ClockAlarms.reveal`, `g_reveal`
   in `layout()`), and its check opens a row at the bottom edge of a long list.
+- **A fix that changes how many checks a test runs is not passed until the missing ones are named.** With the alarm
+  window's reveal, `clock-test` said "0 problems" on 322 checks where the old source ran 332: the list stayed scrolled, so
+  two unchecked clicks in the screenshot routine found no row and every "undo" picture was taken without the deleted row
+  and 되돌리기, its text unchecked (2026-12-24, found by comparing the two counts, then tracing which line ran less often).
+  Rules: a click a test makes is itself a check (`CHECK(click_hit(...))`), and a state one case leaves (scroll, an open
+  row) is reset before the next.
+- **A media rule that raises a size stands after the base rule it overrides.** Same specificity, so the later one wins:
+  `.al-tone > summary`'s 44 px for phones stood before its 36 px base rule and did nothing (caught in review, 2026-12-24).
+  The check for a touch size measures the drawn box at phone width, not the stylesheet.
 
 ## 6. Behaviour changed on purpose: do not revert
 
