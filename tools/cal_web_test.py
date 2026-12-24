@@ -217,6 +217,91 @@ def run(browser):
     ctx.close()
 
 
+def editing(browser):
+    """the 고치기 panel: 저장 in view with no manual scroll; only 취소 and Esc discard, every other way out saves what changed; a
+    send that fails gives the text back"""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 760}, locale='ko-KR')
+    ctx.add_init_script("try { localStorage.clear(); } catch (e) {}")
+    pg = ctx.new_page()
+    pg.goto(URL)
+    pg.wait_for_function("typeof nt === 'object' && typeof clDraw === 'function'")
+    ev(pg, FAKE)
+    ev(pg, """(() => { ['app', 'community', 'modSub', 'noteCard'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false; });
+      ['gate', 'boot'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true; }); document.querySelector('nav.tabs').hidden = false;
+      let e = document.getElementById('noteCard'); while (e) { e.hidden = false; e = e.parentElement; }
+      token = 'x'; last = { email: 'a@b.c', relay: 'f'.repeat(64), modules: { note: 1, note_cal: 1 } }; nt.seq = 1; ntDraw(); })()""")
+    today = ev(pg, "clToday()")
+    ev(pg, "ntTab('cal')")
+    items = [view(today, id='e1111111'), view(today, id='e2222222', title='회의', t='16:00')]
+    answer_list(pg, items)
+    pencil = lambda i: ev(pg, "document.querySelector('#clList [data-cl-edit^=\"%s\"]').click()" % i)
+    sent = lambda: ev(pg, "__calls('calSet').map(function (c) { return [c.args[1], c.args[2]]; })")
+    title = lambda: ev(pg, "(document.getElementById('clEdTitle') || {}).value")
+
+    def clear():
+        ev(pg, "__rpc = []; cl.loading = 0; cl.ed = null; cl.lost = {}; cl.items = %s; clDraw(true)" % __import__('json').dumps(items))
+
+    ev(pg, "window.scrollTo(0, 0)")
+    pencil('e2222222')
+    seen = ev(pg, """(() => { const s = document.querySelector('[data-cl-save]').getBoundingClientRect(), f = document.getElementById('clEdTitle').getBoundingClientRect(),
+      head = document.querySelector('.top').getBoundingClientRect().bottom, tabs = document.querySelector('nav.tabs').getBoundingClientRect().top;
+      return [f.top >= head - 1, f.bottom <= tabs + 1, s.top >= head, s.bottom <= tabs + 1]; })()""")
+    check(all(seen), 'edit: the title and 저장 show with no scroll, clear of the header and the tab bar: %s' % seen)
+    clear()
+
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '하나')
+    pencil('e2222222')
+    check(sent() == [['e1111111', {'title': '하나'}]] and title() == '회의', 'edit: another event\'s pencil saves the first: %s' % sent())
+    clear()
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '둘')
+    pencil('e1111111')
+    check(sent() == [['e1111111', {'title': '둘'}]] and title() is None, 'edit: the pencil again saves and closes: %s' % sent())
+    clear()
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '셋')
+    ev(pg, "clPick(clKey(clN(clToday()) + 1))")
+    check(sent() == [['e1111111', {'title': '셋'}]], 'edit: another day saves: %s' % sent())
+    ev(pg, "clPick(clToday())")
+    clear()
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '넷')
+    ev(pg, "ntTab('todo')")
+    check(sent() == [['e1111111', {'title': '넷'}]], 'edit: another tab saves: %s' % sent())
+    ev(pg, "ntTab('cal')")
+    clear()
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '')
+    pencil('e2222222')
+    check(sent() == [] and title() == '', 'edit: a missing title is refused and the panel stays')
+    clear()
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '다섯')
+    pg.click('[data-cl-cancel]')
+    check(sent() == [], 'edit: 취소 discards')
+
+    # adding by one line while a panel is open keeps what is typed in it
+    clear()
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '여섯')
+    ev(pg, "clAdd('x', 'x')")
+    ev(pg, "__answer('calParse', { title: 'x', day: clToday(), t: '', mins: 0, rep: '' })")
+    check(title() == '여섯', 'edit: adding another keeps the typed title: %r' % title())
+
+    # not delivered: the text is back
+    clear()
+    pencil('e1111111')
+    pg.fill('#clEdTitle', '일곱')
+    pencil('e2222222')
+    ev(pg, "__rpc.filter(function (c) { return c.fn === 'calSet'; })[0].fail()")
+    check(title() == '회의', 'edit: a late failure does not take the open panel')
+    pg.click('[data-cl-cancel]')
+    pencil('e1111111')
+    check(title() == '일곱', 'edit: the undelivered title is in that event\'s next panel: %r' % title())
+    ctx.close()
+
+
 def main():
     global URL
     if not (WEB / 'index.html').exists():
@@ -232,6 +317,7 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch()
             run(browser)
+            editing(browser)
             browser.close()
     finally:
         srv.shutdown()

@@ -194,7 +194,7 @@ public class NoteSheetTest {
             assertTrue("the edit is back", shows(s, Tx.t("NT_EDITING")));
             assertEquals("지난 일 고침", field(s).getText().toString());
             assertEquals("n00000001", s.editingId());
-            s.back();
+            tapText(s, Tx.t("NT_CANCEL"));
             s.resumeEditing("nope", "x");
             assertFalse("a note no longer there resumes no edit", shows(s, Tx.t("NT_EDITING")));
 
@@ -205,6 +205,209 @@ public class NoteSheetTest {
 
             s.close();
             assertTrue(calls.toString(), calls.get(calls.size() - 1).startsWith("closed"));
+        });
+    }
+
+    /* a sheet whose saves are answered at once, as NoteActivity answers them (the outbox takes them on the phone) */
+    private static NoteSheet answering(Context c, final List<String> calls) {
+        final NoteSheet[] sheet = new NoteSheet[1];
+        sheet[0] = new NoteSheet(c, new NoteSheet.Listener() {
+            @Override public void send(Notes.Item item, String text, long due, String choice, int kind) {
+                calls.add("send " + (item == null ? "-" : item.id) + " " + text);
+                sheet[0].sent();
+            }
+            @Override public void toggle(Notes.Item item, boolean done) {}
+            @Override public void delete(Notes.Item item) {}
+            @Override public void move(Notes.Item item, String after) {}
+            @Override public void moveTo(Notes.Item item, int kind) { calls.add("moveTo " + item.id + " " + kind); }
+            @Override public void pickTime(int minuteOfDay) {}
+            @Override public void closed(String draft) { calls.add("closed " + draft); }
+            @Override public void listen() {}
+            @Override public boolean canListen() { return false; }
+        });
+        return sheet[0];
+    }
+
+    private static TextView find(View v, String text) {
+        if (v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof TextView && !(v instanceof EditText) && text.equals(((TextView) v).getText().toString())) return (TextView) v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            TextView t = find(((ViewGroup) v).getChildAt(i), text);
+            if (t != null) return t;
+        }
+        return null;
+    }
+
+    private static void tapText(View v, String text) {
+        View t = find(v, text);
+        assertNotNull(text, t);
+        while (!t.hasOnClickListeners()) t = (View) t.getParent();
+        t.performClick();
+    }
+
+    private static EditText holding(View v, String text) {
+        if (v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof EditText) return text.equals(((EditText) v).getText().toString()) ? (EditText) v : null;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            EditText e = holding(((ViewGroup) v).getChildAt(i), text);
+            if (e != null) return e;
+        }
+        return null;
+    }
+
+    private static android.widget.ScrollView scrollOf(View v) {
+        while (!(v instanceof android.widget.ScrollView)) v = (View) v.getParent();
+        return (android.widget.ScrollView) v;
+    }
+
+    /* where v is drawn inside the scrolled content */
+    private static int topIn(View v, android.widget.ScrollView scroll) {
+        int top = 0;
+        for (; v != scroll; v = (View) v.getParent()) top += v.getTop() + Math.round(v.getTranslationY());
+        return top;
+    }
+
+    private static List<String> took(List<String> calls) {
+        List<String> out = new ArrayList<>(calls);
+        calls.clear();
+        return out;
+    }
+
+    /* leaving an edit saves what was changed, 취소 drops it, and the edited row stays in view */
+    @Test public void leavingAnEditSaves() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final List<String> calls = new ArrayList<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            List<Notes.Item> l = new ArrayList<>();
+            for (int i = 1; i <= 30; i++) l.add(item(String.format("n2%07d", i), "할 일 " + i, 0, 0, i));
+            Notes.sort(l);
+            Notes.remember(c, l, System.currentTimeMillis());
+            NoteSheet s = answering(c, calls);
+            float dp = c.getResources().getDisplayMetrics().density;
+            int w = Math.round(400 * dp), h = Math.round(640 * dp);   // a phone, whatever the emulator's density
+            s.showTab(0);
+            s.setItems(l);
+            layout(s, w, h);
+
+            s.startEditing(l.get(0));
+            field(s).setText("하나");
+            s.startEditing(l.get(1));
+            assertEquals("another note: the first is saved", "[send n20000001 하나]", took(calls).toString());
+            assertEquals("할 일 2", field(s).getText().toString());
+            field(s).setText("둘");
+            s.startEditing(l.get(1));
+            assertEquals("its row again: saved", "[send n20000002 둘]", took(calls).toString());
+            assertFalse(shows(s, Tx.t("NT_EDITING")));
+
+            s.startEditing(l.get(2));
+            s.back();
+            assertEquals("nothing changed, nothing sent", "[]", took(calls).toString());
+            s.startEditing(l.get(2));
+            field(s).setText("셋");
+            s.back();
+            assertEquals("Back saves", "[send n20000003 셋]", took(calls).toString());
+            assertFalse(shows(s, Tx.t("NT_EDITING")));
+            s.startEditing(l.get(3));
+            field(s).setText("넷");
+            tapText(s, Tx.t("NT_CANCEL"));
+            assertEquals("취소 drops the change", "[]", took(calls).toString());
+            s.startEditing(l.get(3));
+            field(s).setText("  ");
+            s.back();
+            assertEquals("an emptied note is not saved", "[]", took(calls).toString());
+            assertFalse(shows(s, Tx.t("NT_EDITING")));
+
+            field(s).setText("새 글");
+            s.startEditing(l.get(4));
+            field(s).setText("다섯");
+            s.showTab(1);
+            assertEquals("another tab: saved", "[send n20000005 다섯]", took(calls).toString());
+            assertEquals("the unsent new note is still there", "새 글", field(s).getText().toString());
+            s.showTab(0);
+            field(s).setText("");
+            s.startEditing(l.get(5));
+            field(s).setText("여섯");
+            tapText(s, Tx.t("NT_TO_MEMO"));
+            assertEquals("to the other list: saved first", "[send n20000006 여섯, moveTo n20000006 1]", took(calls).toString());
+
+            // the row being edited comes into view; one already in view does not move
+            layout(s, w, h);
+            View rowOf = s.findViewWithTag("n:n20000025");
+            android.widget.ScrollView scroll = (android.widget.ScrollView) rowOf.getParent().getParent();
+            s.startEditing(l.get(24));
+            layout(s, w, h);
+            rowOf = s.findViewWithTag("n:n20000025");
+            assertTrue("edited row in view: " + rowOf.getTop() + " " + scroll.getScrollY() + " " + scroll.getHeight(),
+                    rowOf.getTop() >= scroll.getScrollY() && rowOf.getBottom() <= scroll.getScrollY() + scroll.getHeight());
+            int at = scroll.getScrollY();
+            field(s).setText("스물다섯");
+            tapText(s, Tx.t("NT_CANCEL"));
+            layout(s, w, h);
+            assertEquals("no jump on 취소", at, scroll.getScrollY());
+            assertEquals("in view already: no move", 100, NoteSheet.revealY(100, 500, 200, 260, 8));
+            assertEquals("above: its top", 42, NoteSheet.revealY(100, 500, 50, 110, 8));
+            assertEquals("below: the least", 168, NoteSheet.revealY(100, 500, 600, 660, 8));
+
+            s.startEditing(l.get(6));
+            field(s).setText("일곱");
+            s.close();
+            assertEquals("closing the sheet saves", "[send n20000007 일곱, closed ]", took(calls).toString());
+        });
+    }
+
+    @Test public void calendarEditorSavesWhenLeft() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final List<String> calls = new ArrayList<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            Cal.Data d;
+            try {
+                org.json.JSONArray events = new org.json.JSONArray();
+                String today = java.time.LocalDate.now().toString();
+                for (String[] e : new String[][]{{"e1111111", "치과", "09:00"}, {"e2222222", "회의", "16:00"}})
+                    events.put(new org.json.JSONObject().put("id", e[0]).put("title", e[1]).put("day", today).put("t", e[2]).put("mins", 60)
+                            .put("rem", 10).put("color", 0));
+                d = Cal.parse(new org.json.JSONObject().put("now", System.currentTimeMillis()).put("seq", 1).put("tz", Cal.tzId())
+                        .put("from", "2000-01-01").put("to", "2100-01-01").put("max", 2000).put("n", 2).put("items", events));
+            } catch (org.json.JSONException e) { throw new AssertionError(e); }
+            Cal.remember(c, d);
+            NoteSheet s = answering(c, calls);
+            float dp = c.getResources().getDisplayMetrics().density;
+            int w = Math.round(400 * dp), h = Math.round(640 * dp);   // a phone, whatever the emulator's density
+            s.showTab(2);
+            layout(s, w, h);
+            tapText(s, "치과");
+            layout(s, w, h);
+            TextView save = find(s, Tx.t("CAL_SAVE"));
+            assertNotNull(save);
+            android.widget.ScrollView scroll = scrollOf(save);
+            scroll.scrollTo(0, topIn(holding(s, "치과"), scroll) - 40);   // as the tap does: the editor's top comes into view
+            int top = topIn(save, scroll) - scroll.getScrollY();
+            assertTrue("저장 shows without scrolling on: " + top + " of " + scroll.getHeight(), top >= 0 && top + save.getHeight() <= scroll.getHeight());
+
+            holding(s, "치과").setText("치과 검진");
+            tapText(s, "회의");
+            assertEquals("another event: saved", "치과 검진", d.items.get(0).title);
+            EditText title = holding(s, "회의");
+            title.setText("");
+            tapText(s, "치과 검진");
+            assertEquals("no title: not saved", "회의", d.items.get(1).title);
+            assertNotNull("no title: the editor stays", find(s, Tx.t("CAL_SAVE")));
+            title.setText("회의 둘");
+            s.back();
+            assertEquals("Back saves", "회의 둘", d.items.get(1).title);
+            assertNull(find(s, Tx.t("CAL_SAVE")));
+
+            tapText(s, "회의 둘");
+            holding(s, "회의 둘").setText("버림");
+            tapText(s, Tx.t("NT_CANCEL"));
+            assertEquals("취소 drops the change", "회의 둘", d.items.get(1).title);
+            tapText(s, "회의 둘");
+            holding(s, "회의 둘").setText("회의 셋");
+            s.showTab(0);
+            assertEquals("another tab: saved", "회의 셋", d.items.get(1).title);
+            for (String call : calls) assertFalse(calls.toString(), call.startsWith("closed"));
         });
     }
 }

@@ -686,6 +686,77 @@ static void keys_check(void)
     printf("%d key and draft checks failed\n", g_kfail);
 }
 
+// Leaving an edit saves it (another note, its row again, a tab, 보관함); an emptied or too long one does not, and Esc / 취소 drop it.
+static BOOL row_says(const char *id, const WCHAR *text) { int i = row_index(id); return i >= 0 && wcscmp(g_row[i].text, text) == 0; }
+
+static void leave_check(void)
+{
+    char a[16], b[16];
+    WCHAR was[NT_MEMO + 2], cur[NT_MEMO + 2], longer[NT_MEMO + 2];
+    int i, jobs, fail = g_kfail;
+    RECT r;
+    reset_data(FALSE);
+    feed(9);
+    g_draft[0] = 0;
+    g_edraft[0] = 0;
+    g_edraft_id[0] = 0;
+    open_panel(pal_light, 0, 0, 96);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+    snprintf(a, sizeof(a), "%s", g_row[0].id);
+    snprintf(b, sizeof(b), "%s", g_row[1].id);
+    set_field_text(L"a new one, not sent");
+    start_edit(row_index(a));
+    set_field_text(L"saved by leaving");
+    start_edit(row_index(b));
+    expect("leave: another note saves the first", row_says(a, L"saved by leaving"));
+    expect("leave: and opens that one", g_editing && strcmp(g_edit_id, b) == 0);
+    set_field_text(L"saved by its own row");
+    start_edit(row_index(b));
+    field_text(cur, NT_MEMO + 2);
+    expect("leave: its row again saves and closes", !g_editing && row_says(b, L"saved by its own row"));
+    expect("leave: the new note comes back to the field", wcscmp(cur, L"a new one, not sent") == 0);
+    set_field_text(L"");
+    start_edit(row_index(a));
+    set_field_text(L"saved by the tab");
+    tab_switch(1);
+    expect("leave: a tab saves", !g_editing && cur_tab() == 1);
+    tab_switch(0);
+    expect("leave: and the text is there", row_says(a, L"saved by the tab"));
+    jobs = g_njobs;
+    lstrcpynW(was, g_row[row_index(a)].text, NT_MEMO + 2);
+    start_edit(row_index(a));
+    set_field_text(L"");
+    start_edit(row_index(b));
+    expect("leave: an emptied note is not saved", g_njobs == jobs && row_says(a, was));
+    stop_edit();
+    start_edit(row_index(a));
+    set_field_text(L"dropped");
+    panel_press(VK_ESCAPE, FALSE);
+    expect("leave: Esc drops the change", !g_editing && g_njobs == jobs && row_says(a, was));
+    for (i = 0; i < NT_TEXT + 1; ++i) longer[i] = L'x';
+    longer[i] = 0;
+    start_edit(row_index(a));
+    SendMessageW(g_ed_text, EM_SETLIMITTEXT, NT_MEMO, 0);
+    set_field_text(longer);
+    start_edit(row_index(b));
+    expect("leave: a too long note stays open", g_editing && strcmp(g_edit_id, a) == 0 && g_njobs == jobs && g_problem[0]);
+    tab_switch(1);
+    expect("leave: and keeps its tab", cur_tab() == 0 && g_editing);
+    stop_edit();
+    // the edited row stays in view above the composer
+    g_scroll = 0;
+    relayout();
+    for (i = g_nrow - 1; i > 0 && !g_row[i].id[0]; --i) {}
+    start_edit(i);
+    r = row_rect(row_index(g_edit_id));
+    expect("leave: the edited row is in view", r.top >= L.list_t && r.bottom <= L.list_b);
+    stop_edit();
+    set_field_text(L"");
+    pump(700);
+    printf("%d leave checks failed\n", g_kfail - fail);
+}
+
 // The 달력 tab (aimon_cal.c) with [modules] note_cal on: the pane over the body in light and dark, the tabs' keys, and back to 할 일.
 // The 달력 pane with a day of events: a canned list is read as if the worker had brought it (cal_pane_feed). The picture goes through the
 // layout check in save().
@@ -712,6 +783,63 @@ static void cal_states(const WCHAR *tag)
     cal_pane_feed(g_cal_pane, NULL);
 }
 
+// The 달력 editor: 저장 is on the pane however long the editor is; leaving it saves, a save that is refused stays.
+static void spot_click(int what, int n, int *fail)
+{
+    POINT pt = {0, 0};
+    if (!cal_pane_spot(g_cal_pane, what, n, &pt)) { printf("cal: spot %d/%d is not on the pane\n", what, n); ++*fail; return; }
+    SendMessageW(g_cal_pane, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt.x, pt.y));
+    SendMessageW(g_cal_pane, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+    pump(50);
+}
+
+static BOOL CALLBACK find_field(HWND w, LPARAM lp)
+{
+    WCHAR t[64];
+    HWND *out = (HWND *)lp;
+    GetWindowTextW(w, t, 64);
+    if (wcscmp(t, L"09:30") != 0) return TRUE;
+    *out = w;
+    return FALSE;
+}
+
+static void cal_edit_check(int *fail)
+{
+    long long today = today_local();
+    char day[16], buf[800];
+    int y, m, d;
+    POINT pt;
+    HWND time = NULL;
+    nc_civil(today, &y, &m, &d);
+    _snprintf(day, sizeof(day), "%04d-%02d-%02d", y, m, d);
+    _snprintf(buf, sizeof(buf), "{\"items\":[{\"id\":\"e1\",\"title\":\"Standup\",\"day\":\"%s\",\"t\":\"09:30\",\"mins\":30},"
+              "{\"id\":\"e2\",\"title\":\"Dentist\",\"day\":\"%s\",\"t\":\"14:00\",\"mins\":60}],\"notes\":{},\"tz\":\"Asia/Seoul\"}", day, day);
+    buf[sizeof(buf) - 1] = 0;
+    cal_pane_feed(g_cal_pane, buf);
+    pump(80);
+    spot_click(CAL_SPOT_ROW, 0, fail);
+    if (!cal_pane_editing(g_cal_pane)) { printf("cal: a row click did not open its editor\n"); ++*fail; return; }
+    if (!cal_pane_spot(g_cal_pane, CAL_SPOT_SAVE, 0, &pt)) { printf("cal: 저장 is not on the pane\n"); ++*fail; }
+    save(L"cal-editor");
+    spot_click(CAL_SPOT_ROW, 0, fail);
+    if (cal_pane_editing(g_cal_pane)) { printf("cal: its own row did not close an unchanged editor\n"); ++*fail; }
+    spot_click(CAL_SPOT_ROW, 0, fail);
+    EnumChildWindows(g_cal_pane, find_field, (LPARAM)&time);
+    if (!time) { printf("cal: no time field\n"); ++*fail; return; }
+    SetWindowTextW(time, L"99:99");
+    spot_click(CAL_SPOT_NEXT, 0, fail);
+    if (!cal_pane_editing(g_cal_pane)) { printf("cal: another month dropped a wrong time\n"); ++*fail; }
+    tab_switch(0);
+    if (!g_cal_tab || !cal_pane_editing(g_cal_pane)) { printf("cal: another tab dropped a wrong time\n"); ++*fail; }
+    save(L"cal-editor-refused");
+    SetWindowTextW(time, L"09:30");
+    tab_switch(0);
+    if (g_cal_tab) { printf("cal: an unchanged editor held the tab\n"); ++*fail; }
+    tab_switch(2);
+    pump(100);
+    cal_pane_feed(g_cal_pane, NULL);
+}
+
 // No network here: the pane shows its "loading" / offline state and the timed to-dos fed from the list.
 static void cal_tab_check(void)
 {
@@ -731,6 +859,7 @@ static void cal_tab_check(void)
     if (IsWindowVisible(g_ed_text)) { printf("cal: the field is still shown\n"); ++fail; }
     save(L"cal-light");
     cal_states(L"light");
+    cal_edit_check(&fail);
     tab_step(1);   // -> 할 일 again
     if (g_cal_tab || cur_tab() != 0 || !IsWindowVisible(g_ed_text)) { printf("cal: back to 할 일 failed\n"); ++fail; }
     tab_switch(2);
@@ -1164,6 +1293,7 @@ int main(void)
     long_text_check();
     picker_check();
     keys_check();
+    leave_check();
     cal_tab_check();
     keep_states("light", pal_light, 0, 0, 96);
     keep_states("dark", pal_dark, 0, 0, 96);

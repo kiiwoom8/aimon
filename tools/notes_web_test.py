@@ -263,6 +263,125 @@ def tabs(pg):
       document.getElementById('noteText').dispatchEvent(e); return e.defaultPrevented; })()""") is False, 'tab: a composition is left alone')
 
 
+def editing(browser):
+    """the 고치기 panel: on screen with no manual scroll; only 취소 and Esc discard, every other way out saves what changed; a
+    redraw keeps what was typed; a send that fails gives it back"""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 760})
+    ctx.add_init_script(NO_SR)
+    pg = ctx.new_page()
+    pg.goto(URL)
+    pg.wait_for_function("typeof nt === 'object' && typeof ntTab === 'function'")
+    ev = pg.evaluate
+    ev("window.__calls = []; window.call = function (fn, args, done, refused, lost) { window.__calls.push({ fn: fn, args: args, done: done, lost: lost }); };")
+    ev("""(() => { ['gate', 'boot'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true; });
+      ['app', 'community', 'modSub', 'noteCard'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false; });
+      let e = document.getElementById('noteCard'); while (e) { e.hidden = false; e = e.parentElement; }
+      document.querySelector('nav.tabs').hidden = false;
+      token = 'x'; ntTab('todo');
+      const items = []; for (let n = 1; n <= 8; n++) items.push({ id: 'i' + n, text: 'note ' + n, due: 0, done: 0, k: 0, ord: n });
+      window.__view = (extra) => ({ seq: 9, max: 50, feat: 2, items: items.map(i => Object.assign({}, i, (extra || {})[i.id])) });
+      ntRender(__view()); })()""")
+    pencil = lambda i: ev("document.querySelector('#noteList [data-nt-edit=\"%s\"]').click()" % i)
+    calls = lambda: ev("__calls.filter(c => c.fn === 'noteSet').map(c => c.args.slice(1))")
+    field = lambda: ev("(document.getElementById('ntEditText') || {}).value")
+    clear = lambda: ev("__calls = []; nt.editing = ''; nt.lost = {}; ntRender(__view())")
+
+    ev("window.scrollTo(0, 0)")
+    pencil('i8')
+    seen = ev("""(() => { const r = document.querySelector('.nt-edit').getBoundingClientRect(), s = document.querySelector('[data-nt-save]').getBoundingClientRect(),
+      head = document.querySelector('header.top, .top').getBoundingClientRect().bottom, tabs = document.querySelector('nav.tabs').getBoundingClientRect().top;
+      return [r.top >= head - 1, r.bottom <= tabs + 1, s.top >= head, s.bottom <= tabs + 1]; })()""")
+    check(all(seen), 'edit: the editor and 저장 show with no scroll, clear of the header and the tab bar: %s' % seen)
+    clear()
+
+    pencil('i1')
+    pg.fill('#ntEditText', 'one changed')
+    pencil('i2')
+    check(calls() == [['i1', {'text': 'one changed'}]] and field() == 'note 2', 'edit: another row\'s pencil saves the first: %s' % calls())
+    clear()
+    pencil('i1')
+    pg.fill('#ntEditText', 'x')
+    pencil('i1')
+    check(calls() == [['i1', {'text': 'x'}]] and field() is None, 'edit: the pencil again saves and closes: %s' % calls())
+    clear()
+    pencil('i1')
+    pencil('i1')
+    check(calls() == [], 'edit: nothing changed, nothing sent')
+    pencil('i1')
+    pg.fill('#ntEditText', 'x')
+    ev("document.querySelector('[data-nt-cancel]').click()")
+    check(calls() == [] and field() is None, 'edit: 취소 discards')
+    pencil('i1')
+    pg.fill('#ntEditText', 'x')
+    ev("document.querySelector('.nt-sw').focus()")
+    pg.keyboard.press('Escape')
+    check(calls() == [] and field() is None, 'edit: Esc discards from anywhere in the panel')
+    pencil('i1')
+    pg.fill('#ntEditText', '   ')
+    pencil('i1')
+    check(calls() == [] and field() is None, 'edit: an empty text is never saved')
+    pencil('i1')
+    pg.fill('#ntEditText', 'tabbed away')
+    ev("ntTab('memo')")
+    check(calls() == [['i1', {'text': 'tabbed away'}]], 'edit: another tab saves: %s' % calls())
+    ev("ntTab('todo')")
+    clear()
+    pencil('i1')
+    pg.fill('#ntEditDue', '2001-01-01T09:00')
+    pencil('i2')
+    check(calls() == [] and field() == 'note 1', 'edit: a past time is refused and the editor stays')
+    clear()
+
+    # a redraw from the server: an untouched field follows it, a typed one stays; neither is sent or closed
+    pencil('i1')
+    ev("ntRender(__view({ i1: { text: 'from the phone' } }))")
+    check(field() == 'from the phone', 'edit: an untouched field follows another device: %r' % field())
+    pencil('i1')
+    check(calls() == [], 'edit: and is not sent back')
+    pencil('i1')
+    pg.fill('#ntEditDue', '2099-01-01T09:00')
+    ev("ntRender(__view({ i1: { c: 3 } }))")
+    check(ev("document.getElementById('ntEditDue').value") == '2099-01-01T09:00' and calls() == [], 'edit: a typed time stays through a redraw')
+    clear()
+
+    # not delivered: the text is back
+    pencil('i1')
+    pg.fill('#ntEditText', 'lost?')
+    ev("document.querySelector('[data-nt-save]').click()")
+    ev("__calls.filter(c => c.fn === 'noteSet')[0].lost()")
+    check(field() == 'lost?' and ev("ntFind('i1').text") == 'note 1', 'edit: not delivered, the editor has the text again: %r' % field())
+    ev("__calls = []")
+    pencil('i1')
+    check(calls() == [['i1', {'text': 'lost?'}]], 'edit: and saving it again sends it: %s' % calls())
+    clear()
+    pencil('i1')
+    pg.fill('#ntEditText', 'first one')
+    pencil('i2')
+    pg.fill('#ntEditText', 'second one')
+    ev("__calls.filter(c => c.fn === 'noteSet')[0].lost()")
+    check(field() == 'second one', 'edit: a late failure does not take the open editor')
+    ev("document.querySelector('[data-nt-cancel]').click()")
+    pencil('i1')
+    check(field() == 'first one', 'edit: the undelivered text is in that note\'s next editor: %r' % field())
+    clear()
+
+    # the panel's own actions keep the typed text
+    pencil('i1')
+    pg.fill('#ntEditText', 'filed')
+    ev("document.querySelector('[data-nt-arc]').click()")
+    check(calls() == [['i1', {'text': 'filed'}]], 'edit: 보관 saves the text first: %s' % calls())
+    ev("__calls.filter(c => c.fn === 'noteSet')[0].done(__view({ i1: { text: 'filed' } }))")
+    check(calls()[1:] == [['i1', {'arc': 1}]], 'edit: and archives once it is saved: %s' % calls())
+    ev("nt.gone = {}")
+    clear()
+    pencil('i8')
+    ev("document.querySelector('[data-nt-top]').click()")
+    moved = ev("""(() => { const li = document.querySelector('.nt-row[data-id="i8"]'), r = li.getBoundingClientRect();
+      return [li.classList.contains('flash'), r.top >= document.querySelector('.top').getBoundingClientRect().bottom - 1, r.bottom <= innerHeight]; })()""")
+    check(all(moved), 'edit: 맨 위로 shows the row where it went and flashes it: %s' % moved)
+    ctx.close()
+
+
 def drafts(browser):
     # what is typed and not sent is kept 500 ms after the last key, comes back in a reloaded page, and a sent note clears it
     ctx, pg = open_page(browser, NO_SR)
@@ -345,6 +464,7 @@ def main():
             calendar(pg)
             ctx.close()
             drafts(browser)
+            editing(browser)
             phone(browser)
             ctx, pg = open_page(browser, NO_SR)
             check(pg.evaluate(MIC + ".hidden"), 'mic hidden without speech recognition')

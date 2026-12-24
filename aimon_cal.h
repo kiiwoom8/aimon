@@ -30,6 +30,10 @@ void cal_pane_todos(HWND pane, const CalTodo *todos, int n);   // the panel's op
 int  cal_pane_targets(HWND pane, const RECT *monitor, ClickTarget *out, int room);   // click hints: the pane's buttons, days and rows
 void cal_pane_goto(HWND pane, const char *day);                // the day (YYYY-MM-DD) is the selected one (a reminder card's 열기)
 void cal_pane_feed(HWND pane, const char *answer);              // tools only: a canned calList answer read as if it had come
+BOOL cal_pane_leave(HWND pane);                                // saves an open editor before the tab or the panel is left; FALSE: refused, stay
+BOOL cal_pane_editing(HWND pane);                              // tools only: an event's editor is open
+enum { CAL_SPOT_ROW, CAL_SPOT_SAVE, CAL_SPOT_NEXT };
+BOOL cal_pane_spot(HWND pane, int what, int n, POINT *pt);     // tools only: the click point of the n-th event row, 저장 or ›; FALSE: not on the pane
 void cal_pane_destroy(HWND pane);                              // the panel closes: a delete waiting for its 되돌리기 is sent now
 
 #endif

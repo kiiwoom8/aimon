@@ -2623,6 +2623,10 @@ static void set_problem(const WCHAR *text)
     lstrcpynW(g_problem, text ? text : L"", 200);
 }
 
+static BOOL do_send(void);
+static char g_lost_id[16];                  // an edit refused while another was open: its text waits for that note's next edit
+static WCHAR g_lost[NT_MEMO + 2];
+
 static void stop_edit(void)
 {
     if (!g_editing) return;
@@ -2638,13 +2642,33 @@ static void stop_edit(void)
     relayout();
 }
 
+// Leaving an edit (another note, its row again, a tab, 보관함, 보관) saves what was changed, as 저장 does; an emptied text saves
+// nothing. 취소 and Esc are the ways to drop a change. FALSE: it cannot be saved (too long), and the edit stays.
+static BOOL commit_edit(void)
+{
+    WCHAR text[NT_MEMO + 2];
+    if (!g_editing) return TRUE;
+    if (field_text(text, NT_MEMO + 2) <= 0) { stop_edit(); return TRUE; }
+    if (!do_send()) return FALSE;
+    g_flash_req[0] = 0;   // the view stays where the user went: the saved row does not pull it back
+    g_flash_edit[0] = 0;
+    return TRUE;
+}
+
 static void start_edit(int i)
 {
     WCHAR cur[NT_MEMO + 2];
+    char id[16];
     Row *r;
     if (i < 0 || i >= g_nrow || !g_row[i].id[0] || g_arc_view) return;
+    snprintf(id, sizeof(id), "%s", g_row[i].id);
+    if (g_editing) {
+        BOOL same = strcmp(g_edit_id, id) == 0;
+        if (!commit_edit() || same) return;
+        i = row_index(id);   // the save may have moved it
+        if (i < 0) return;
+    }
     r = &g_row[i];
-    if (g_editing && strcmp(g_edit_id, r->id) == 0) { stop_edit(); return; }
     if (!g_editing) {
         field_text(cur, NT_MEMO + 2);
         lstrcpynW(g_new_save, cur, NT_MEMO + 2);
@@ -2658,7 +2682,10 @@ static void start_edit(int i)
     g_time_open = FALSE;
     set_problem(NULL);
     set_field_text(r->text);
+    if (strcmp(g_lost_id, r->id) == 0) { set_field_text(g_lost); g_lost_id[0] = 0; }   // typed text a save did not deliver
     chips_build();
+    relayout();
+    ensure_visible(i);   // the edited note stays in view above the composer
     relayout();
     g_zone = Z_NONE;
     SetFocus(g_ed_text);
@@ -2841,7 +2868,7 @@ static void do_archive(const char *id)
     snprintf(keep, sizeof(keep), "%s", id);
     if (!keep[0]) return;
     bar_clear();
-    if (g_editing && strcmp(g_edit_id, keep) == 0) stop_edit();
+    if (g_editing && strcmp(g_edit_id, keep) == 0 && !commit_edit()) return;   // what was typed is saved first
     if (!queue_arc(keep, TRUE)) return;
     snprintf(g_arc_undo, sizeof(g_arc_undo), "%s", keep);
     bar_timer();
@@ -3130,6 +3157,10 @@ static void on_fail(const char *req, const WCHAR *words, BOOL gone)
     if (s) {
         WCHAR cur[NT_MEMO + 2];
         BOOL free_composer = !g_editing && field_text(cur, NT_MEMO + 2) == 0;
+        if (!free_composer && s->edit && !gone) {
+            snprintf(g_lost_id, sizeof(g_lost_id), "%s", s->id);
+            lstrcpynW(g_lost, s->text, NT_MEMO + 2);
+        }
         if (free_composer) {
             int at = s->edit && !gone ? row_index(s->id) : -1;
             WCHAR keep[200];
@@ -4551,7 +4582,7 @@ static void arc_set(BOOL on)
     if (on == g_arc_view || !g_win || (on && !notes_feat2())) return;
     menu_close();
     if (g_time_open) time_close(FALSE);
-    if (g_editing) stop_edit();
+    if (!commit_edit()) return;
     g_arc_view = on;
     if (on) notes_arc_open(); else notes_arc_close();
     g_scroll = 0;
@@ -4673,6 +4704,14 @@ static void panel_close_now(void)
     if (g_win && !g_closing) { g_closing = TRUE; DestroyWindow(g_win); }
 }
 
+// Closed by the user (✕, her click, the hotkey): an open 달력 editor is saved first, and a refused save keeps the panel. A note's
+// edit needs no save here: it is kept and comes back.
+static void panel_close_user(void)
+{
+    if (g_cal_pane && !cal_pane_leave(g_cal_pane)) return;
+    panel_close_now();
+}
+
 static void focus_row(int i, BOOL from_key)
 {
     if (g_nrow == 0) return;
@@ -4763,14 +4802,15 @@ static void cal_restyle(void)
     cal_pane_style(g_cal_pane, &h);
 }
 
-// The tab to show: 할 일, 메모장, and 달력 while [modules] note_cal is on. The draft stays; an edit ends.
+// The tab to show: 할 일, 메모장, and 달력 while [modules] note_cal is on. The draft stays; an edit is saved.
 static void tab_switch(int t)
 {
     BOOL was_cal = g_cal_tab;
     if (t == cur_tab() || g_mv >= 0 || !g_win) return;
     if (t == 2 && !(g_cfg.module_note_cal && g_cal_pane)) return;
     if (g_time_open) time_close(FALSE);
-    if (g_editing) stop_edit();
+    if (!commit_edit()) return;
+    if (was_cal && g_cal_pane && !cal_pane_leave(g_cal_pane)) return;
     menu_close();
     g_lab[0] = 0;
     g_lab_x = 0;
@@ -4952,7 +4992,7 @@ static void escape(void)
 static void activate(Hit h)
 {
     switch (h.k) {
-    case H_CLOSE: panel_close_now(); break;
+    case H_CLOSE: panel_close_user(); break;
     case H_CHECK: do_toggle(h.i); break;
     case H_TRASH: if (h.i < g_nrow) do_delete(g_row[h.i].id); break;
     case H_ROW:
@@ -5528,7 +5568,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_CLOSE:
-        panel_close_now();
+        panel_close_user();
         return 0;
     case WM_DESTROY:
         if (wnd == g_win) {
@@ -5609,7 +5649,7 @@ static void panel_open(void)
     MONITORINFO mi;
     int w, h, x, y, gap;
 
-    if (g_win) { panel_close_now(); return; }
+    if (g_win) { panel_close_user(); return; }
     if (!g_class_ok) {
         WNDCLASSW wc;
         ZeroMemory(&wc, sizeof(wc));

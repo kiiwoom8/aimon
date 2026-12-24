@@ -40,6 +40,10 @@
   .nt-edit-when input { flex:1 1 230px; width:auto; }   /* a narrow phone puts 시간 지우기 under it rather than clip the time */
   .nt-edit-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .nt-edit-bar .grow { flex:1; }
+  /* 저장 / 취소 stay in view while the panel runs past the screen (above the tab bar on a phone) */
+  .nt-edit > .nt-edit-bar:last-child { position:sticky; bottom:0; z-index:2; margin:0 -10px -10px; padding:var(--sp-2) 10px 10px; background:var(--surface-2);
+    border-radius:0 0 var(--r-md) var(--r-md); }
+  @media (max-width:759px) { .nt-edit > .nt-edit-bar:last-child { bottom:calc(var(--tabbar) + env(safe-area-inset-bottom)); } }
   .nt-grip { flex:none; width:36px; height:36px; margin-top:-4px; border:0; background:transparent; color:var(--ink-3); cursor:grab; touch-action:none; border-radius:var(--r-sm); padding:0;
     display:grid; place-items:center; }
   span.nt-grip { cursor:default; }
@@ -206,7 +210,7 @@
 var NT_FOLD = 8, NT_FIND = 8, NT_WARN = 10;
 var nt = { cal: !!ntPref('aimonNoteCal'), calDay: 0, calYm: 0, calDue: '', seq: -1, items: [], max: 50, textMax: 10000, memoMax: 10000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
   late: null, q: '', more: ntMore(ntPref('aimonNoteMore')), doneOpen: !!ntPref('aimonNoteDone'), full: {}, gone: {}, del: null, just: {}, fresh: {},
-  feat: 0, arcN: 0, label: '', arcOn: false, arc: { items: [], loaded: false, loading: false } };
+  feat: 0, arcN: 0, label: '', arcOn: false, arc: { items: [], loaded: false, loading: false }, base: null, lost: {} };
 
 function ntTabSaved() { try { var v = localStorage.getItem('aimonNoteTab'); return v === 'memo' || v === 'cal' ? v : 'todo'; } catch (e) { return 'todo'; } }
 function ntMore(m) { return m && typeof m === 'object' ? m : {}; }
@@ -396,13 +400,15 @@ function ntDraw() {
   }
   // a redraw keeps what is being typed in an open edit panel, in that note's panel only (another note's 고치기 opened meanwhile
   // got the first note's text, and 저장 wrote it over the second note)
-  var f = $('ntEditText'), keep = f ? { id: f.dataset.ntFor, text: f.value, due: $('ntEditDue') ? $('ntEditDue').value : null, s: f.selectionStart, e: f.selectionEnd } : null;
+  var f = $('ntEditText'), was = f, keep = f ? { id: f.dataset.ntFor, text: f.value, due: $('ntEditDue') ? $('ntEditDue').value : '', s: f.selectionStart, e: f.selectionEnd } : null;
   stableHtml('noteList', h);
   f = $('ntEditText');
   if (f && f.tagName === 'TEXTAREA') ntGrow(f);   // the editor opens at the note's own height and grows with it
-  if (keep && f && f.dataset.ntFor === keep.id && f.value !== keep.text) {
-    f.value = keep.text;
-    if (keep.due !== null && $('ntEditDue')) $('ntEditDue').value = keep.due;
+  if (keep && f && f !== was && f.dataset.ntFor === keep.id) {   // drawn anew: what was typed stays, an untouched field follows the server
+    var d = $('ntEditDue'), base = nt.base || { text: f.value, due: d ? d.value : '' };
+    nt.base = { text: f.value, due: d ? d.value : '' };
+    if (keep.text !== base.text) f.value = keep.text;
+    if (d && keep.due !== base.due) d.value = keep.due;
     if (document.activeElement === f) try { f.setSelectionRange(keep.s, keep.e); } catch (x) {}
   }
   ntMeasure();
@@ -454,6 +460,7 @@ function ntCalDue() {
   }
 }
 function ntCalPick(k, focus) {
+  if (!ntCommit()) return;
   var d = ntKeyDate(k);
   nt.calDay = k;
   nt.calYm = d.getFullYear() * 12 + d.getMonth();
@@ -462,6 +469,7 @@ function ntCalPick(k, focus) {
   if (focus) { var b = $('noteCal').querySelector('[data-nt-cal-day="' + k + '"]'); if (b) b.focus(); }
 }
 $('noteCalBtn').addEventListener('click', function () {
+  if (!ntCommit()) return;
   nt.cal = !nt.cal;
   ntKeep('aimonNoteCal', nt.cal);
   if (nt.cal) { nt.calYm = 0; ntCalPick(ntToday()); } else { ntCalDue(); ntDraw(); }
@@ -555,6 +563,9 @@ function ntDo(key, fn, args, done) {
   call(fn, [ntReq(key)].concat(args), function (v) { ntDone(key); ntRender(v); if (done) done(); },
     function () { ntDone(key); ntLoad(); }, function () { ntLoad(); });
 }
+/* what a tap opened is on screen with no manual scroll: the least scroll that shows it whole, or its top when it is taller than
+   the view (the page's scroll padding keeps it clear of the sticky head and the phone's tab bar) */
+function ntReveal(el) { if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }
 function ntFocus(sel) {
   var el = sel && $('noteList').querySelector(sel);
   if (el) el.focus();
@@ -562,9 +573,9 @@ function ntFocus(sel) {
 }
 function ntTab(tab) {
   if (tab === nt.tab) return;
+  if (!ntCommit() || (nt.tab === 'cal' && !clEdCommit())) return;
   nt.tab = tab;
-  nt.editing = '';
-  if (tab === 'cal') { cl.ed = null; nt.q = ''; $('noteQ').value = ''; }
+  if (tab === 'cal') { nt.q = ''; $('noteQ').value = ''; }
   try { localStorage.setItem('aimonNoteTab', tab); } catch (x) {}
   ntDraw();
 }
@@ -615,21 +626,68 @@ function ntDelFlush() {
 }
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') ntDelFlush(); });
 window.addEventListener('pagehide', ntDelFlush);
-function ntSave(item) {
-  var id = item.id, f = $('ntEditText'), text = f ? f.value.trim() : item.text, patch = {};
-  if (!text) { if (f) f.focus(); return; }
-  if (text !== item.text) patch.text = text;
-  if (!ntKind(item) && $('ntEditDue')) {   // to the minute: a time set on a device with seconds is not a change
-    var ms = ntMs($('ntEditDue').value);
+/* 고치기: the editor opens on the note's text, or on what was typed there and not delivered; false = the row is not in view */
+function ntEditOpen(id) {
+  nt.editing = id;
+  ntDraw();
+  var f = $('ntEditText'), d = $('ntEditDue'), lost = nt.lost[id];
+  if (!f || f.dataset.ntFor !== id) return false;
+  nt.base = { text: f.value, due: d ? d.value : '' };   // to tell what the user changed
+  if (lost) { delete nt.lost[id]; f.value = lost.text; if (d) d.value = lost.due; }
+  return true;
+}
+/* what 저장 would send of the open editor: the changed fields only, never an empty text; null = refused (said why) */
+function ntPatch(item) {
+  var f = $('ntEditText'), d = $('ntEditDue'), base = nt.base, patch = {};
+  if (!base || !f || f.dataset.ntFor !== item.id) return patch;
+  var text = f.value.trim();
+  if (!text) return patch;
+  if (f.value !== base.text && text !== item.text) patch.text = text;
+  if (!ntKind(item) && d && d.value !== base.due) {   // to the minute: a time set on a device with seconds is not a change
+    var ms = ntMs(d.value);
     if (Math.floor(ms / 60000) !== Math.floor((item.due || 0) / 60000)) patch.due = ms;
-    if (patch.due && patch.due <= Date.now()) { say(t(NT_PAST)); $('ntEditDue').focus(); return; }
+    if (patch.due && patch.due <= Date.now()) { say(t(NT_PAST)); d.focus(); return null; }
+  }
+  return patch;
+}
+/* the editor's change, shown at once; refused or not delivered, the old text is back and the editor has what was typed again
+   (now, or at the next 고치기 when another editor is open) */
+function ntSend(item, patch, then) {
+  var id = item.id, d = $('ntEditDue'), typed = { text: $('ntEditText').value, due: d ? d.value : '' };
+  var old = { text: item.text, due: item.due }, key = 'set:' + id + ':' + JSON.stringify(patch);
+  if (patch.text !== undefined) item.text = patch.text;
+  if (patch.due !== undefined) item.due = patch.due;
+  var back = function () {
+    var i = ntFind(id);
+    if (i && patch.text !== undefined && i.text === patch.text) i.text = old.text;
+    if (i && patch.due !== undefined && i.due === patch.due) i.due = old.due;
+    nt.lost[id] = typed;
+    if (!nt.editing && !ntEditOpen(id)) nt.editing = '';
+    ntDraw();
+    ntLoad();
+  };
+  call('noteSet', [ntReq(key), id, patch], function (v) { ntDone(key); ntRender(v); if (then) then(); },
+    function () { ntDone(key); back(); }, back);
+}
+/* the editor left (저장, another row, the pencil again, another tab or list, an action of its panel): what changed is saved,
+   only 취소 and Esc discard; then() runs when the server has it; false = refused, the editor stays */
+function ntCommit(then) {
+  var item = nt.editing && ntFind(nt.editing);
+  if (item) {
+    var patch = ntPatch(item);
+    if (!patch) return false;
+    if (Object.keys(patch).length) { ntSend(item, patch, then); then = null; }
   }
   nt.editing = '';
-  if (patch.text !== undefined) item.text = text;
-  if (patch.due !== undefined) item.due = patch.due;
+  if (then) then();
+  return true;
+}
+function ntSave(item) {
+  var id = item.id, f = $('ntEditText');
+  if (f && !f.value.trim()) { f.focus(); return; }
+  if (!ntCommit()) return;
   ntDraw();
   ntFocus('[data-nt-edit="' + id + '"]');
-  if (Object.keys(patch).length) ntDo('set:' + id + ':' + JSON.stringify(patch), 'noteSet', [id, patch]);
 }
 function ntCancel(id) {
   nt.editing = '';
@@ -652,6 +710,8 @@ function ntToTop(item) {
   var id = item.id, old = ntOpenIds(ntKind(item)).indexOf(id);
   nt.editing = '';
   ntMoveTo(id, 0);
+  var li = $('noteList').querySelector('.nt-row[data-id="' + id + '"]');
+  if (li) { ntReveal(li); li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash'); }   // where it went
   sayUndo(t('맨 위로 옮겼어요.'), function () { ntMoveTo(id, old); });
 }
 /* the 할 일 / 메모장 tabs; the choice is kept in this browser */
@@ -659,12 +719,16 @@ $('noteTabs').addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('button');
   if (b && b.dataset.ntTab) ntTab(b.dataset.ntTab);
 });
-$('noteQ').addEventListener('input', function () { nt.q = this.value.trim(); ntDraw(); });
+$('noteQ').addEventListener('input', function () {
+  if (!ntCommit()) { this.value = nt.q; return; }
+  nt.q = this.value.trim(); ntDraw();
+});
 $('noteQ').addEventListener('keydown', function (e) {
   if (e.key === 'Escape' && this.value) { e.preventDefault(); this.value = ''; nt.q = ''; ntDraw(); }
 });
 /* the head's 지난 일: the 할 일 list unfolded, the search cleared, the first late to-do in view and focused */
 $('noteLate').addEventListener('click', function () {
+  if (!ntCommit()) return;
   nt.q = ''; $('noteQ').value = '';
   nt.more.todo = true;
   if (nt.tab !== 'todo') ntTab('todo'); else ntDraw();
@@ -891,6 +955,7 @@ $('noteList').addEventListener('click', function (e) {
   var d = b.dataset;
   if (d.ntMore !== undefined) {
     var more = d.ntMore === '1';
+    if (!more && !ntCommit()) return;   // folding may hide the row being edited
     nt.more[nt.tab] = more;
     ntKeep('aimonNoteMore', nt.more);
     ntDraw();
@@ -910,6 +975,7 @@ $('noteList').addEventListener('click', function (e) {
   if (!item) return;
   if (d.ntUnarc) { ntUnarchive(id); return; }
   if (d.ntDone) {
+    if (nt.editing === id) { if (!ntCommit()) return; ntDraw(); b = $('noteList').querySelector('[data-nt-done="' + id + '"]') || b; item = ntFind(id) || item; }
     var on = !item.done;
     if (on) {   // its place among the open rows on screen, kept for the moment the tick shows
       var rows = Array.prototype.filter.call($('noteList').querySelectorAll('.nt-row'), function (r) { return !r.classList.contains('done'); });
@@ -927,7 +993,6 @@ $('noteList').addEventListener('click', function (e) {
         }
       }, 900);
     } else { delete nt.just[id]; item.done = 0; }
-    if (nt.editing === id) nt.editing = '';
     ntDraw();
     ntDo('done:' + id + ':' + (on ? 1 : 0), 'noteSet', [id, { done: on ? 1 : 0 }]);
     if (on) sayUndo(t('완료했어요.'), function () {
@@ -940,11 +1005,15 @@ $('noteList').addEventListener('click', function (e) {
   } else if (d.ntDel) {
     ntDelete([id], t('삭제했어요.'));
   } else if (d.ntWhen || d.ntEdit) {
-    nt.editing = nt.editing === id ? '' : id;
-    ntDraw();
-    if (!nt.editing) { ntFocus('[data-nt-edit="' + id + '"]'); return; }
+    var open = nt.editing;
+    if (!ntCommit()) return;
+    if (open === id) { ntDraw(); ntFocus('[data-nt-edit="' + id + '"]'); return; }
+    if (!ntEditOpen(id)) return;
     var f = $(d.ntWhen ? 'ntEditDue' : 'ntEditText');
-    if (f) { f.focus(); if (f.id === 'ntEditText') try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} }
+    ntReveal($('noteList').querySelector('.nt-edit'));
+    // a phone's keyboard opens when a field is tapped, not with the panel
+    if (f && !PHONE) { f.focus({ preventScroll: true }); if (f.id === 'ntEditText') try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} }
+    else ntFocus('[data-nt-edit="' + id + '"]');
   } else if (d.ntSave) {
     ntSave(item);
   } else if (d.ntCancel) {
@@ -954,9 +1023,9 @@ $('noteList').addEventListener('click', function (e) {
     b.hidden = true;
     $('ntEditDue').focus();
   } else if (d.ntMove) {
-    ntMoveKind(item);
+    if (ntCommit(function () { ntMoveKind(ntFind(id) || item); })) ntDraw();
   } else if (d.ntTop) {
-    ntToTop(item);
+    if (ntCommit()) ntToTop(ntFind(id) || item);
   } else if (d.ntFull) {
     nt.full[id] = !nt.full[id];
     ntDraw();
@@ -967,15 +1036,15 @@ $('noteList').addEventListener('click', function (e) {
   } else if (d.ntCol) {
     ntColor(item, Number(d.c));
   } else if (d.ntArc) {
-    ntArchive(item);
+    if (ntCommit(function () { ntArchive(ntFind(id) || item); })) ntDraw();
   } else if (d.ntKeep) {
     ntKeepSend(item);
   }
 });
 /* the 고치기 panel by keyboard: Enter saves (Ctrl+Enter in a 메모장 note, where Enter is a new line), Esc closes */
 $('noteList').addEventListener('keydown', function (e) {
-  var el = e.target;
-  if (el.id !== 'ntEditText' && el.id !== 'ntEditDue') return;
+  var el = e.target, field = el.id === 'ntEditText' || el.id === 'ntEditDue';
+  if (!field && !(e.key === 'Escape' && el.closest('.nt-edit'))) return;   // Esc from anywhere in the panel
   var item = ntFind(nt.editing);
   if (!item) return;
   if (el.tagName === 'TEXTAREA' && ntCkEnter(el, e)) return;
@@ -1276,8 +1345,8 @@ function ntArcLoad() {
     function () { nt.arc.loading = false; }, function () { nt.arc.loading = false; });
 }
 function ntArcOpen(on) {
+  if (!ntCommit() || (nt.tab === 'cal' && !clEdCommit())) return;
   nt.arcOn = on;
-  nt.editing = '';
   if (on) { nt.arc.loaded = false; ntArcLoad(); }
   ntDraw();
   if (on) $('noteArcBack').focus(); else if ($('noteMenuBtn') && !$('noteMenuBtn').hidden) $('noteMenuBtn').focus();
@@ -1310,7 +1379,7 @@ function ntUnarchive(id) {
 /* the label chips: one filters the list, again shows all */
 $('noteLabels').addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('button');
-  if (!b || !b.dataset.ntLab) return;
+  if (!b || !b.dataset.ntLab || !ntCommit()) return;
   nt.label = nt.label === b.dataset.ntLab ? '' : b.dataset.ntLab;
   ntDraw();
   var again = $('noteLabels').querySelector('[data-nt-lab="' + b.dataset.ntLab.replace(/["\\]/g, '\\$&') + '"]');
@@ -1513,7 +1582,7 @@ var CL_LENS = [15, 30, 60, 90, 120];
 var CL_REMS = [-1, 0, 5, 10, 30, 60, 1440];
 var CL_REPS = ['', 'day', 'week', 'month', 'year'];
 var cl = { ym: 0, day: '', items: [], seq: -1, tz: '', loaded: false, loading: 0, rid: 0, stale: false, pend: [], gone: {}, del: null, ed: null, said: null,
-  adding: false, reqs: {}, ids: {} };
+  adding: false, reqs: {}, ids: {}, lost: {} };
 
 function clOn() { var v = last && last.modules && last.modules.note_cal; return v === undefined || v === null || !!Number(v); }
 function clTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
@@ -1703,6 +1772,8 @@ function clSaidDraw() {
 
 /* ---- the 고치기 panel (cl.ed is its working copy; clEdRead takes the fields' values into it before every draw) */
 function clEdOpen(i) {
+  var lost = cl.lost[i.id];   // typed and not delivered: it is back
+  if (lost && lost.occ === i.day) { delete cl.lost[i.id]; cl.ed = lost; return; }
   var span = !i.t && i.endDay && i.endDay > i.day ? clN(i.endDay) - clN(i.day) : 0, base = i.base || i.day;   // a repeat's rows show the occurrence, the panel edits the whole event
   var o = { title: i.title, day: base, t: i.t, mins: i.mins, endDay: span ? clKey(clN(base) + span) : '', rep: i.rep, until: i.until || '', note: i.note || '', color: i.color || 0, rem: i.rem === undefined ? -1 : i.rem };
   var mins = o.mins || 60;
@@ -1771,16 +1842,12 @@ function clEdClose(focus) {
   var b = focus && id && $('clList').querySelector('[data-cl-edit="' + id + '|' + occ + '"]');
   if (b) b.focus();
 }
-function clEdSave() {
-  clEdRead();
-  var e = cl.ed;
-  if (!e || e.busy) return;
-  var o = e.orig, p = {}, title = e.title.trim();
-  if (!title) { $('clEdTitle').focus(); return; }
+/* what 저장 would send of the open panel: the changed fields only; null = a title or time is missing (the field focused) */
+function clEdPatch(e) {
+  var o = e.orig, p = {}, title = e.title.trim(), tm = e.all ? '' : e.t;
+  if (!title || (!e.all && !tm)) { var f = $(title ? 'clEdT' : 'clEdTitle'); if (f) f.focus(); return null; }
   if (title !== o.title) p.title = title;
   if (e.day !== o.day) p.day = e.day;
-  var tm = e.all ? '' : e.t;
-  if (!e.all && !tm) { $('clEdT').focus(); return; }
   if (tm !== o.t) p.t = tm;
   if (!e.all) {
     var n = e.len === 'custom' ? Math.floor(Number(e.lenN)) : Number(e.len), mins = isFinite(n) && n >= 1 ? Math.min(n, 10080) : 60;
@@ -1792,20 +1859,65 @@ function clEdSave() {
   if (e.note.trim() !== o.note) p.note = e.note.trim();
   if (e.color !== o.color) p.color = e.color;
   if (Number(e.rem) !== o.rem) p.rem = Number(e.rem);
-  if (!Object.keys(p).length) { clEdClose(true); return; }
-  var id = e.id, key = 'set:' + id + ':' + JSON.stringify(p);
-  e.busy = true;
-  clRedraw();
-  var back = function () { if (cl.ed && cl.ed.id === id) { cl.ed.busy = false; clRedraw(); } };
+  return p;
+}
+/* send it; refused or not delivered, the panel has what was typed again (now, or at the next 고치기) */
+function clEdSend(e, p, saved) {
+  var id = e.id, key = 'set:' + id + ':' + JSON.stringify(p), old = [];
+  var shown = function () {   // the fields a row shows at once; the list that follows is the server's
+    ['title', 'note', 'color', 'rem', 'mins', 't'].forEach(function (k) {
+      if (p[k] !== undefined) cl.items.forEach(function (i) { if (i.id === id) { old.push({ i: i, k: k, v: i[k] }); i[k] = p[k]; } });
+    });
+  };
+  if (!saved) shown();
+  var back = function () {
+    old.forEach(function (x) { x.i[x.k] = x.v; });
+    e.busy = false;
+    if (cl.ed !== e) {
+      cl.lost[id] = e;
+      if (!cl.ed) { clEdOpen({ id: id, day: e.occ }); clDraw(true); if (!$('clEdTitle')) { cl.lost[id] = e; cl.ed = null; } }
+    }
+    clRedraw();
+    if (!saved) clLoad();
+  };
   call('calSet', [clReq(key), id, p], function () {
     clReqDone(key);
-    ['title', 'note', 'color', 'rem', 'mins', 't'].forEach(function (k) { if (p[k] !== undefined) cl.items.forEach(function (i) { if (i.id === id) i[k] = p[k]; }); });   // shown at once; the list that follows is the server's
-    if (cl.ed && cl.ed.id === id) { cl.ed = null; }
-    clDraw(true);
+    if (saved) shown();
+    var mine = cl.ed === e;
+    if (mine) cl.ed = null;
+    clRedraw();
     clLoad();
-    var b = $('clList').querySelector('[data-cl-edit^="' + id + '|"]');
-    if (b) b.focus();
+    if (saved && mine) saved();
   }, function () { clReqDone(key); back(); }, back);
+}
+/* the panel left (the pencil again, another event, day or tab): what changed is saved, only 취소 and Esc discard; false = stay */
+function clEdCommit() {
+  var e = cl.ed;
+  if (!e) return true;
+  if (!e.busy) {
+    clEdRead();
+    var p = clEdPatch(e);
+    if (!p) return false;
+    cl.ed = null;
+    if (Object.keys(p).length) clEdSend(e, p);
+  }
+  cl.ed = null;
+  if (cl.stale) clLoad();
+  return true;
+}
+function clEdSave() {
+  clEdRead();
+  var e = cl.ed;
+  if (!e || e.busy) return;
+  var p = clEdPatch(e);
+  if (!p) return;
+  if (!Object.keys(p).length) { clEdClose(true); return; }
+  e.busy = true;
+  clRedraw();
+  clEdSend(e, p, function () {
+    var b = $('clList').querySelector('[data-cl-edit^="' + e.id + '|"]');
+    if (b) b.focus();
+  });
 }
 /* delete: the row goes at once and 되돌리기 brings it back; the server hears of it when the undo time is over, at once when another delete
    comes, or when the page is hidden. `day` = only that day of a repeat. */
@@ -1822,7 +1934,7 @@ function clDelete(id, day, msg) {
     clearTimeout(batch.timer);
     cl.del = null;
     delete cl.gone[key];
-    clDraw(true);
+    clRedraw();
     say(T.undone);
   });
 }
@@ -1831,7 +1943,7 @@ function clDelFlush() {
   if (!b) return;
   cl.del = null;
   clearTimeout(b.timer);
-  var key = 'del:' + b.key, back = function () { delete cl.gone[b.key]; clDraw(true); clLoad(); };
+  var key = 'del:' + b.key, back = function () { delete cl.gone[b.key]; clRedraw(); clLoad(); };
   call('calDel', [clReq(key), b.id, b.day], function () {
     clReqDone(key);
     cl.items = cl.items.filter(function (i) { return !(i.id === b.id && (!b.day || i.day === b.day)); });
@@ -1857,6 +1969,7 @@ function clAdd(text, sent) {
     cl.said = { day: ev.day, t: ev.t, rep: ev.rep, title: ev.title };
     var field = $('clText');
     if (field.value === sent) field.value = '';
+    clEdRead();   // an open panel keeps what is typed in it
     var undo = function () {   // the server did not take it: the row goes and the line comes back
       cl.pend = cl.pend.filter(function (r) { return r !== row; });
       if (!field.value) field.value = sent;
@@ -1884,10 +1997,10 @@ $('clText').addEventListener('keydown', function (e) { if (e.key === 'Escape' &&
 
 /* ---- the grid and the list */
 function clPick(key, focus) {
+  if (!clEdCommit()) return;
   cl.day = key;
   var ym = clYm(key), moved = ym !== cl.ym;
   cl.ym = ym;
-  cl.ed = null;
   clDraw(true);
   if (moved) clLoad();
   if (focus) { var b = $('clCal').querySelector('[data-cl-day="' + key + '"]'); if (b) b.focus(); }
@@ -1939,14 +2052,21 @@ $('clList').addEventListener('click', function (e) {
     });
   } else if (d.clEdit) {
     var at = d.clEdit.indexOf('|'), eid = d.clEdit.slice(0, at), occ = d.clEdit.slice(at + 1);
-    if (ed && ed.id === eid && ed.occ === occ) { clEdClose(true); return; }
+    if (!clEdCommit()) return;
+    if (ed && ed.id === eid && ed.occ === occ) {
+      clDraw(true);
+      var again = $('clList').querySelector('[data-cl-edit="' + d.clEdit + '"]');
+      if (again) again.focus();
+      return;
+    }
     var row = cl.items.filter(function (i) { return i.id === eid && i.day === occ; })[0];
     if (!row) return;
-    clEdRead();
     clEdOpen(row);
     clDraw(true);
-    var f = $('clEdTitle');
-    if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} }
+    var f = $('clEdTitle'), rowBtn = $('clList').querySelector('[data-cl-edit="' + d.clEdit + '"]');
+    ntReveal($('clList').querySelector('.cl-edit'));
+    if (f && !PHONE) { f.focus({ preventScroll: true }); try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} }
+    else if (rowBtn) rowBtn.focus({ preventScroll: true });
   } else if (!ed) return;
   else if (d.clSave) clEdSave();
   else if (d.clCancel) clEdClose(true);

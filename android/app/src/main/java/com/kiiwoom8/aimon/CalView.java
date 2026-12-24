@@ -76,6 +76,7 @@ final class CalView extends LinearLayout {
     private final List<Cal.Item> adds = new ArrayList<>();   // added here, not on the server yet (or not read back yet)
     private Pend pend;                                         // a deletion waiting for its undo time (or its read-back)
     private Edit edit;                                         // the editor under a row
+    private final java.util.Map<String, Edit> lost = new java.util.HashMap<>();   // by row: typed values a save did not deliver
     private String understoodDay = "";
     private int tmpId;
 
@@ -230,12 +231,29 @@ final class CalView extends LinearLayout {
         renderList();
     }
 
-    /** Back: leaves the editor first; false when there was none */
+    /** Back: leaves the editor first (saving what was changed); false when there was none */
     boolean back() {
         if (edit == null) return false;
-        closeEdit();
-        renderList();
+        if (commit()) renderList();
         return true;
+    }
+
+    /** leaving the editor (another event or day, another tab, Back, closing the sheet) saves what was changed; 취소 drops it.
+     *  false: it cannot be saved (no title), and stays open */
+    boolean commit() {
+        return edit == null || edit.commit();
+    }
+
+    /** the editor's buttons stay at the bottom of the scrolling view (viewBottom, in this view's coordinates) while the editor
+     *  reaches below it, but never higher than under its first field */
+    void pin(int viewBottom) {
+        Edit e = edit;
+        if (e == null || e.buttons.getHeight() == 0) return;
+        int top = e.buttons.getTop();
+        for (View v = e.root; v != null && v != this; v = v.getParent() instanceof View ? (View) v.getParent() : null) top += v.getTop();
+        int over = top + e.buttons.getHeight() - viewBottom;
+        int max = e.buttons.getTop() - ((View) e.title.getParent()).getTop() - e.title.getBottom();
+        e.buttons.setTranslationY(-Math.max(0, Math.min(over, max)));
     }
 
     /** a deletion waiting for its undo time is sent now (the sheet closes, the activity stops, another tab opens) */
@@ -437,7 +455,9 @@ final class CalView extends LinearLayout {
                 listBox.addView(rule);
             }
             if (r.ev != null) {
-                boolean mine = edit != null && edit.key.equals(r.ev.id + "@" + r.ev.day);
+                String key = r.ev.id + "@" + r.ev.day;
+                if (edit == null && lost.containsKey(key)) edit = lost.remove(key);
+                boolean mine = edit != null && edit.key.equals(key);
                 listBox.addView(eventRow(r, mine));
                 if (mine) { listBox.addView(edit.view(r.ev)); editShown = true; }
             } else listBox.addView(todoRow(r));
@@ -454,9 +474,9 @@ final class CalView extends LinearLayout {
 
     private void shiftMonth(int by) {
         LocalDate m = month.plusMonths(by);
+        if (!commit()) return;
         month = m;
         sel = m.withDayOfMonth(Math.min(sel.getDayOfMonth(), m.lengthOfMonth()));
-        closeEdit();
         renderAll();
         load();
     }
@@ -467,10 +487,9 @@ final class CalView extends LinearLayout {
     }
 
     private void goTo(LocalDate day) {
-        if (day == null) return;
+        if (day == null || !commit()) return;
         sel = day;
         month = day.withDayOfMonth(1);
-        closeEdit();
         renderAll();
         load();
     }
@@ -478,9 +497,8 @@ final class CalView extends LinearLayout {
     private void select(LocalDate day) {
         boolean other = day.getMonthValue() != month.getMonthValue() || day.getYear() != month.getYear();
         if (other) { goTo(day); return; }
-        if (day.equals(sel)) return;
+        if (day.equals(sel) || !commit()) return;
         sel = day;
-        closeEdit();
         renderGrid();
         renderList();
     }
@@ -697,9 +715,14 @@ final class CalView extends LinearLayout {
     private void toggleEdit(Cal.Item it) {
         String key = it.id + "@" + it.day;
         if (it.pending) return;   // not on the server yet
-        if (edit != null && edit.key.equals(key)) { closeEdit(); renderList(); return; }
+        if (edit != null) {
+            boolean same = edit.key.equals(key);
+            if (!commit()) return;
+            if (same) { renderList(); return; }
+        }
         flush();
-        edit = new Edit(it, key);
+        Edit again = lost.remove(key);
+        edit = again != null ? again : new Edit(it, key);
         renderList();
         final View v = edit.root;
         post(() -> { if (v != null && v.getHeight() > 0) v.requestRectangleOnScreen(new Rect(0, 0, v.getWidth(), v.getHeight()), false); });
@@ -723,7 +746,7 @@ final class CalView extends LinearLayout {
         LinearLayout startRow, untilRow, buttons, ownRow, swatches;
 
         Edit(Cal.Item it, String key) {
-            src = it;
+            src = it.copy();   // as it was: the row is changed at once on a save, and a failed one compares against this
             this.key = key;
             day = it.base.isEmpty() ? it.day : it.base;
             until = it.until;
@@ -825,7 +848,9 @@ final class CalView extends LinearLayout {
             buttons.setOrientation(HORIZONTAL);
             buttons.setGravity(Gravity.CENTER_VERTICAL);
             LayoutParams bp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            bp.topMargin = px(10);
+            bp.topMargin = px(6);
+            buttons.setPadding(0, px(4), 0, px(4));
+            buttons.setBackgroundColor(th.surface2);   // pinned over the fields while the editor reaches below the view
             root.addView(buttons, bp);
 
             refresh();
@@ -892,10 +917,10 @@ final class CalView extends LinearLayout {
                 TextView save = text(Tx.t("CAL_SAVE"), 14, th.accInk, true);
                 save.setGravity(Gravity.CENTER);
                 save.setPadding(px(18), px(6), px(18), px(6));
-                save.setMinHeight(px(36));
+                save.setMinHeight(px(44));
                 save.setSingleLine(false);
                 save.setBackground(ripple(th.acc, 18));
-                save.setOnClickListener(v -> save());
+                save.setOnClickListener(v -> commit());
                 buttons.addView(save, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
                 buttons.addView(action(Tx.t("NT_CANCEL"), th.ink2, () -> { closeEdit(); renderList(); }));
                 View gap = new View(getContext());
@@ -931,6 +956,8 @@ final class CalView extends LinearLayout {
         private TextView action(String label, int color, Runnable r) {
             TextView v = text(label, 13, color, true);
             v.setPadding(px(12), px(8), px(12), px(8));
+            v.setMinHeight(px(44));
+            v.setGravity(Gravity.CENTER_VERTICAL);
             v.setBackground(ripple(0, 14));
             v.setOnClickListener(x -> r.run());
             return v;
@@ -990,10 +1017,10 @@ final class CalView extends LinearLayout {
             });
         }
 
-        /* what changed becomes one calSet */
-        private void save() {
+        /* what changed becomes one calSet; false: there is no title, and the editor stays */
+        boolean commit() {
             String ti = title.getText().toString().trim();
-            if (ti.isEmpty()) { say(Tx.t("CAL_NEED_TITLE"), true); return; }
+            if (ti.isEmpty()) { say(Tx.t("CAL_NEED_TITLE"), true); title.requestFocus(); return false; }
             int mins = len;
             if (!allDay && ownLen) {
                 try { mins = Math.max(1, Math.min(10080, Integer.parseInt(ownMins.getText().toString().trim()))); } catch (NumberFormatException ignored) { /* the last length */ }
@@ -1018,10 +1045,11 @@ final class CalView extends LinearLayout {
                 if (!nt.equals(src.note)) patch.put("note", nt);
                 if (color != src.color) patch.put("color", color);
                 if (rem != src.rem) patch.put("rem", rem);
-                if (patch.length() == 0) { closeEdit(); renderList(); return; }
+                if (patch.length() == 0) { closeEdit(); renderList(); return true; }
                 applyLocal(src, patch, mins, ti, nt);
-                send(src.id, patch);
+                send(src.id, patch, this);
             } catch (Exception ignored) { /* plain values */ }
+            return true;
         }
     }
 
@@ -1041,7 +1069,7 @@ final class CalView extends LinearLayout {
         renderList();
     }
 
-    private void send(final String id, final JSONObject patch) {
+    private void send(final String id, final JSONObject patch, final Edit from) {
         final Context app = getContext().getApplicationContext();
         final String req = Cal.newRequest();
         try { if (!patch.has("tz")) patch.put("tz", Cal.tzId()); } catch (Exception ignored) { /* plain value */ }
@@ -1050,10 +1078,17 @@ final class CalView extends LinearLayout {
             try { Cal.set(app, req, id, patch); } catch (Exception e) { why = Cal.problem(e); }
             final String fw = why;
             post(() -> {
-                if (fw != null) say(fw, true);
+                if (fw != null) failed(from, fw);
                 load();
             });
         }, "aimon-cal-set").start();
+    }
+
+    /* a save that did not go through: why, and the typed values are back (now, or at the next 고치기) */
+    private void failed(Edit from, String why) {
+        say(why, true);
+        lost.put(from.key, from);   // renderList opens it again with its row, unless another editor is open
+        renderList();
     }
 
     /* ------------------------------------------------------------ delete, with 실행 취소 */

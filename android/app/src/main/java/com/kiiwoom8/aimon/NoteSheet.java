@@ -14,6 +14,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -159,6 +160,10 @@ final class NoteSheet extends FrameLayout {
     private String problem = "";
     private Set<String> before;        // the ids before a new note went out, to find it in the answer
     private String flashId = "";
+    private boolean leaving;             // the save under way is one made by leaving the edit: the old row does not flash
+    private static final int REVEAL_MS = 900;   // long enough for the keyboard to come up
+    private String revealId = "";        // the row to bring into view while the layout settles
+    private long revealUntil;
     private boolean spoke;             // the text has dictated words: the mic stays beside send until the field is emptied
     private int tab;                   // 0 = 할 일, 1 = 메모장, 2 = 달력 (kept in the account's cache)
     // a drag in progress (long press on an open note): the row follows the finger, the others make room
@@ -608,7 +613,8 @@ final class NoteSheet extends FrameLayout {
     void showTab(int k) {
         k = k == 1 ? 1 : k == 2 && calOn ? 2 : 0;
         if (k == tab || closing) return;
-        if (editing != null) stopEditing();
+        commitEditing();
+        if (editing != null || tab == 2 && calView != null && !calView.commit()) return;
         archiveView = false;
         hideKeyboard();
         tab = k;
@@ -624,11 +630,12 @@ final class NoteSheet extends FrameLayout {
         if (tab == 2 && calView != null) calView.openDay(day);
     }
 
-    /* the edited note goes to the other list (what was changed in the composer and not saved is not sent) */
+    /* the edited note goes to the other list, with what was changed in the composer */
     private void moveEditing() {
         if (editing == null || busy) return;
         Notes.Item it = editing;
-        stopEditing();
+        commitEditing();
+        if (editing != null) return;
         listener.moveTo(it.copy(), 1 - it.k);
         reload();
     }
@@ -695,7 +702,7 @@ final class NoteSheet extends FrameLayout {
     void sent() {
         busy = false;
         if (editing != null) {
-            flashId = editing.id;
+            if (!leaving) flashId = editing.id;
             editing = null;
             editBar.setVisibility(GONE);
             field.setText(draft);
@@ -712,8 +719,9 @@ final class NoteSheet extends FrameLayout {
         refreshSend();
         refreshLine();
         send.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP);
-        reload();
-        render();
+        List<Notes.Item> list = NoteOutbox.shown(getContext());
+        if (list != null) setItems(list);   // drawn once: a second draw would replace the row being shown
+        else render();
     }
 
     /** a call failed: why, kept until the text changes. gone = the edited note was deleted elsewhere: the text stays as a new note. */
@@ -750,7 +758,7 @@ final class NoteSheet extends FrameLayout {
     void back() {
         if (tab == 2 && calView != null && calView.back()) return;
         if (archiveView) { closeArchive(); return; }
-        if (editing != null) stopEditing();
+        if (editing != null) commitEditing();
         else close();
     }
 
@@ -770,6 +778,8 @@ final class NoteSheet extends FrameLayout {
 
     void close() {
         if (closing) return;
+        commitEditing();
+        if (tab == 2 && calView != null && !calView.commit()) return;   // an event with no title: it stays open
         closing = true;
         flushDelete();
         hideKeyboard();
@@ -830,11 +840,25 @@ final class NoteSheet extends FrameLayout {
         listener.toggle(it.copy(), done);
     }
 
-    /** a tap on a note: into the composer (a second tap on it, or 취소, leaves) */
+    /* leaving an edit (another note, its own row again, a tab, 보관함, Back, closing the sheet, 메모장으로, 보관) saves what was
+       changed; an emptied text saves nothing. 취소 is the only way to drop a change. */
+    private void commitEditing() {
+        if (editing == null || busy) return;
+        if (field.getText().toString().trim().isEmpty()) { stopEditing(); return; }
+        leaving = true;
+        submit();
+        leaving = false;
+    }
+
+    /** a tap on a note: into the composer (a second tap on it saves and leaves; 취소 leaves without saving) */
     void startEditing(Notes.Item it) {
         if (busy || closing) return;
-        if (editing != null && editing.id.equals(it.id)) { stopEditing(); return; }
-        if (editing == null) draft = field.getText().toString();
+        if (editing != null) {
+            boolean same = editing.id.equals(it.id);
+            commitEditing();
+            if (same || editing != null) return;
+        }
+        draft = field.getText().toString();
         editing = it.copy();
         chip = it.due > 0 ? KEEP : Notes.R_NONE;
         pick = -1;
@@ -850,6 +874,7 @@ final class NoteSheet extends FrameLayout {
         buildTools();
         refreshSend();
         refreshLine();
+        reveal(editing.id);
         render();
         showKeyboard();
     }
@@ -955,6 +980,7 @@ final class NoteSheet extends FrameLayout {
             View r = row(it, now);
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             if (colour) rp.setMargins(px(10), px(3), px(10), px(3));
+            r.setTag("n:" + it.id);
             rows.addView(r, rp);
             prevColour = colour;
             any = true;
@@ -975,6 +1001,7 @@ final class NoteSheet extends FrameLayout {
             rows.addView(a);
         }
         if (flash != null) {
+            reveal(flashId);
             flashId = "";
             final View f = flash;
             GradientDrawable glow = round(t.accSoft, 0);
@@ -983,8 +1010,29 @@ final class NoteSheet extends FrameLayout {
             a.setDuration(still ? 0 : FLASH_MS);
             a.addUpdateListener(v -> glow.setAlpha((int) v.getAnimatedValue()));
             a.start();
-            f.post(() -> scroll.smoothScrollTo(0, Math.max(0, f.getTop() - px(8))));
         }
+    }
+
+    private void reveal(String id) {
+        revealId = id;
+        revealUntil = SystemClock.uptimeMillis() + REVEAL_MS;
+    }
+
+    /* after each layout for a moment: the row being edited, or just saved, is whole in view (no move when it already is) */
+    private void revealNow() {
+        if (revealId.isEmpty()) return;
+        if (SystemClock.uptimeMillis() > revealUntil) { revealId = ""; return; }
+        View r = rows.findViewWithTag("n:" + revealId);
+        if (r == null || r.getHeight() == 0 || scroll.getHeight() == 0) return;
+        int y = revealY(scroll.getScrollY(), scroll.getHeight(), r.getTop(), r.getBottom(), px(8));
+        if (y != scroll.getScrollY()) scroll.scrollTo(0, y);
+    }
+
+    /* the least scroll that shows top..bottom in a view of height h at y; a row taller than the view shows its top */
+    static int revealY(int y, int h, int top, int bottom, int gap) {
+        if (top < y) return Math.max(0, top - gap);
+        if (bottom > y + h) return Math.max(0, Math.min(top - gap, bottom + gap - h));
+        return y;
     }
 
     private View row(Notes.Item it, long now) {
@@ -1269,7 +1317,8 @@ final class NoteSheet extends FrameLayout {
     private void archiveEditing() {
         if (editing == null || busy) return;
         final Notes.Item it = editing;
-        stopEditing();
+        commitEditing();   // what was typed is saved first: the server takes no text with the archiving
+        if (editing != null) return;
         flushDelete();
         try { listener.change(it.copy(), new org.json.JSONObject().put("arc", 1)); } catch (Exception ignored) { /* a plain value */ }
         reload();
@@ -1303,7 +1352,8 @@ final class NoteSheet extends FrameLayout {
 
     private void openArchive() {
         if (closing || tab == 2) return;
-        if (editing != null) stopEditing();
+        commitEditing();
+        if (editing != null) return;
         hideKeyboard();
         archiveView = true;
         arcItems = null;
@@ -1781,7 +1831,7 @@ final class NoteSheet extends FrameLayout {
                     }
                     if (dragging && !closing) {
                         if (sheet.getTranslationY() > sheet.getHeight() * 0.3f || vy > px(900)) close();
-                        else {
+                        if (!closing) {   // not far enough, or an edit that cannot be saved holds it open
                             sheet.animate().translationY(0).setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
                             fadeScrim(255, 160);
                         }
@@ -1893,6 +1943,11 @@ final class NoteSheet extends FrameLayout {
                 post(NoteSheet.this::applyFieldSize);
             }
         }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            super.onLayout(changed, l, t, r, b);
+            revealNow();
+        }
     }
 
     private void setTabsGone(boolean gone) {
@@ -1904,6 +1959,21 @@ final class NoteSheet extends FrameLayout {
         int max = Integer.MAX_VALUE / 4;
 
         MaxScroll(Context c) { super(c); }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            super.onLayout(changed, l, t, r, b);
+            pin();
+        }
+
+        @Override protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+            super.onScrollChanged(l, t, oldl, oldt);
+            pin();
+        }
+
+        /* the 달력 editor's 저장 and 취소 stay at the bottom of what shows */
+        private void pin() {
+            if (getChildCount() > 0 && getChildAt(0) instanceof CalView) ((CalView) getChildAt(0)).pin(getScrollY() + getHeight());
+        }
 
         @Override protected void onMeasure(int ws, int hs) {
             int mode = MeasureSpec.getMode(hs), size = MeasureSpec.getSize(hs);

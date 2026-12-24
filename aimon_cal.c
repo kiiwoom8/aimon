@@ -625,6 +625,10 @@ static void set_msg(const WCHAR *text, BOOL bad)
     if (g_pane) InvalidateRect(g_pane, NULL, FALSE);
 }
 
+static CItem g_lost;                        // what a refused save had typed (id "" = none): the next opening of that event shows it
+static WCHAR *wdup(const WCHAR *s);
+static void lost_drop(void);
+
 static void ov_free(Ov *o)
 {
     item_free(&o->it);
@@ -973,6 +977,11 @@ static void on_result(Res *r)
             o->typed = NULL;
         } else {
             if (o->op == OV_ADD) put_typed_back(o->typed);
+            if (o->op == OV_SET) {
+                lost_drop();
+                g_lost = o->it;
+                g_lost.note = o->it.note ? wdup(o->it.note) : NULL;
+            }
             set_msg(r->status == RS_REFUSED && r->words[0] ? r->words : r->status == RS_REFUSED ? TX(T_CAL_FAIL) : TX(T_CAL_OFFLINE), TRUE);
             ov_remove(k);
             if (r->status == RS_REFUSED) cal_wake();
@@ -1179,7 +1188,7 @@ static Reg g_reg[MAXREG];
 static int g_nreg;
 static struct {
     int W, H, cw, chh, rows, scroll_max, content_h;
-    RECT title, grid, add, msg, list, bar, thumb, ed_box, e_title, e_time, e_until, e_note, day_head, empty, e_msg;
+    RECT title, grid, add, msg, list, bar, thumb, ed_box, e_title, e_time, e_until, e_note, day_head, empty, e_msg, foot;
     BOOL bar_on, empty_on, ed_timed, ed_rep;
 } L;
 static int g_scroll;
@@ -1310,21 +1319,25 @@ static void editor_layout(int *y)
         g = reg_add(&r, H_E_COL, i, TRUE);
         if (g) { g->on = g_ed.color == SWATCH[i]; }
     }
-    yy += S(36);
-    L.e_msg = R(0, 0, 0, 0);
-    if (g_msg[0]) {
-        L.e_msg = R(x0, yy, x1, yy + S(20));
-        yy += S(24);
-    }
-    r = R(x0, yy, x0 + S(76), yy + S(34));
-    reg_text(&r, H_E_DEL, 0, TRUE, TX(T_NT_DELETE));
-    r = R(x1 - S(76), yy, x1, yy + S(34));
-    reg_text(&r, H_E_SAVE, 0, TRUE, TX(T_CAL_SAVE));
-    r = R(x1 - S(76) * 2 - S(8), yy, x1 - S(76) - S(8), yy + S(34));
-    reg_text(&r, H_E_CANCEL, 0, TRUE, TX(T_NT_CANCEL));
-    yy += S(42);
+    yy += S(38);
     L.ed_box = R(pad, *y, L.W - pad, yy);
     *y = yy + S(4);
+}
+
+// The editor's 삭제 / 취소 / 저장 stay at the window's bottom, whatever the editor is scrolled to; a refused save says why over them.
+static void editor_foot(int bottom)
+{
+    int pad = S(14), x0 = pad + S(10), x1 = L.W - pad - S(10), y;
+    RECT r;
+    L.foot = R(0, bottom - S(44) - (g_msg[0] ? S(22) : 0), L.W, bottom);
+    if (g_msg[0]) L.e_msg = R(x0, L.foot.top + S(2), x1, L.foot.top + S(22));
+    y = bottom - S(39);
+    r = R(x0, y, x0 + S(76), y + S(34));
+    reg_text(&r, H_E_DEL, 0, FALSE, TX(T_NT_DELETE));
+    r = R(x1 - S(76), y, x1, y + S(34));
+    reg_text(&r, H_E_SAVE, 0, FALSE, TX(T_CAL_SAVE));
+    r = R(x1 - S(76) * 2 - S(8), y, x1 - S(76) - S(8), y + S(34));
+    reg_text(&r, H_E_CANCEL, 0, FALSE, TX(T_NT_CANCEL));
 }
 
 static BOOL layout_pass(void)
@@ -1386,6 +1399,11 @@ static BOOL layout_pass(void)
         }
     }
     L.list = R(0, y, W, L.bar_on ? L.bar.top - S(4) : H);
+    L.foot = L.e_msg = R(0, 0, 0, 0);
+    if (g_edit_on) {
+        editor_foot(L.list.bottom);
+        L.list.bottom = L.foot.top;
+    }
     if (L.list.bottom < L.list.top + S(40)) L.list.bottom = L.list.top + S(40);
     list_h = L.list.bottom - L.list.top;
 
@@ -1607,7 +1625,6 @@ static void draw_editor_frame(GpGraphics *g, GpSolidFill *br)
     pills[3] = L.e_note;
     for (i = 0; i < 4; ++i)
         if (pills[i].right > pills[i].left) aimon_draw_fillrr(g, br, &pills[i], S(AT_R_CTRL), P.surface2);
-    if (L.e_msg.right > L.e_msg.left) aimon_draw_drawtext(g, br, f_small, sf_line, g_msg, &L.e_msg, P.bad);
 }
 
 static void draw_list(GpGraphics *g, GpSolidFill *br)
@@ -1656,7 +1673,7 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
             if (rg->on) ring(g, cx, cy, S(14), 2.0 * (double)S(1), P.ink);
             break;
         }
-        case H_E_LEN: case H_E_REP: case H_E_REM: case H_E_SAVE: case H_E_CANCEL: case H_E_DEL:
+        case H_E_LEN: case H_E_REP: case H_E_REM:
             draw_reg_button(g, br, rg);
             break;
         default:
@@ -1702,6 +1719,11 @@ static void draw_pane(GpGraphics *g, GpSolidFill *br)
         else if (g_und[0]) aimon_draw_drawtext(g, br, f_small, sf_line, g_und, &L.msg, P.ink3);
     }
     draw_list(g, br);
+    if (g_edit_on) {
+        if (L.e_msg.right > L.e_msg.left) aimon_draw_drawtext(g, br, f_small, sf_line, g_msg, &L.e_msg, P.bad);
+        for (i = 0; i < g_nreg; ++i)
+            if (g_reg[i].k == H_E_SAVE || g_reg[i].k == H_E_CANCEL || g_reg[i].k == H_E_DEL) draw_reg_button(g, br, &g_reg[i]);
+    }
     if (L.bar_on) {
         RECT tr = R(L.bar.left + S(14), L.bar.top, L.bar.right - S(100), L.bar.bottom);
         aimon_draw_fillrr(g, br, &L.bar, S(AT_R_TOAST), P.ink);
@@ -1774,6 +1796,12 @@ static void editor_close(void)
     redraw();
 }
 
+static void lost_drop(void)
+{
+    free(g_lost.note);
+    ZeroMemory(&g_lost, sizeof(g_lost));
+}
+
 static void clock_field(HWND w, int minute)
 {
     WCHAR t[8];
@@ -1791,6 +1819,17 @@ static void editor_open(const CItem *it)
     if (g_ed.minute >= 0 && g_ed.mins <= 0) g_ed.mins = 60;
     g_ed_old = g_ed;
     g_ed_old.note = it->note ? wdup(it->note) : NULL;
+    if (g_lost.id[0] && strcmp(g_lost.id, it->id) == 0) {   // typed text a save did not deliver: it is in the editor again
+        lstrcpynW(g_ed.title, g_lost.title, CAL_TITLE + 8);
+        g_ed.dayn = g_lost.dayn;
+        g_ed.endn = g_lost.endn;
+        g_ed.untiln = g_lost.untiln;
+        g_ed.minute = g_lost.minute;
+        g_ed.mins = g_lost.mins;
+        g_ed.color = g_lost.color;
+        g_ed.rem = g_lost.rem;
+        g_ed.rep = g_lost.rep;
+    }
     SetWindowTextW(g_ed_title, g_ed.title);
     clock_field(g_ed_time, g_ed.minute >= 0 ? g_ed.minute : 540);
     u[0] = 0;
@@ -1801,12 +1840,23 @@ static void editor_open(const CItem *it)
         u[15] = 0;
     }
     SetWindowTextW(g_ed_until, u);
-    SetWindowTextW(g_ed_note, it->note ? it->note : L"");
+    SetWindowTextW(g_ed_note, g_lost.id[0] && strcmp(g_lost.id, it->id) == 0 && g_lost.note ? g_lost.note : it->note ? it->note : L"");
+    if (g_lost.id[0] && strcmp(g_lost.id, it->id) == 0) lost_drop();
     g_edit_on = TRUE;
     g_scroll_edit = TRUE;
     g_msg[0] = 0;
     layout();
     redraw();
+}
+
+// Leaving the editor (another row, its own row, another day or month, another tab, the panel's close) saves as 저장 does; 취소 and Esc
+// are the ways to drop a change. FALSE: the save was refused (a wrong time, offline), the editor stays and says why.
+static void editor_save(void);
+static BOOL editor_commit(void)
+{
+    if (!g_edit_on) return TRUE;
+    editor_save();
+    return !g_edit_on;
 }
 
 // "9", "9:30", "09:30", "0930" -> minutes of the day
@@ -1930,7 +1980,7 @@ static void editor_delete(void)
 
 static void select_day(long long day)
 {
-    if (g_edit_on) editor_close();
+    if (!editor_commit()) return;
     g_sel = day;
     if (ym_of(day) != g_ym) {
         g_ym = ym_of(day);
@@ -1991,8 +2041,13 @@ static void activate(int k, int a)
     case H_ADDBOX: if (g_ed_add) SetFocus(g_ed_add); break;
     case H_ROW:
         if (a >= 0 && a < g_nview && !g_view[a].todo && !g_view[a].pending) {
-            if (g_edit_on && strcmp(g_view[a].id, g_ed.id) == 0) editor_close();
-            else editor_open(&g_view[a]);
+            char id[16];
+            BOOL same = g_edit_on && strcmp(g_view[a].id, g_ed.id) == 0;
+            int i;
+            lstrcpynA(id, g_view[a].id, (int)sizeof(id));
+            if (!editor_commit() || same) break;
+            for (i = 0; i < g_nview; ++i)   // the save rebuilt the view
+                if (!g_view[i].todo && !g_view[i].pending && strcmp(g_view[i].id, id) == 0) { editor_open(&g_view[i]); break; }
         }
         break;
     case H_DEL: row_delete(a); break;
@@ -2428,6 +2483,25 @@ void cal_pane_feed(HWND pane, const char *answer)
     InvalidateRect(g_pane, NULL, FALSE);
 }
 
+BOOL cal_pane_leave(HWND pane) { return !pane || pane != g_pane || editor_commit(); }
+
+BOOL cal_pane_editing(HWND pane) { return pane && pane == g_pane && g_edit_on; }
+
+BOOL cal_pane_spot(HWND pane, int what, int n, POINT *pt)
+{
+    int i;
+    if (!pane || pane != g_pane) return FALSE;
+    layout();
+    for (i = 0; i < g_nreg; ++i) {
+        const Reg *rg = &g_reg[i];
+        if (rg->k != (what == CAL_SPOT_ROW ? H_ROW : what == CAL_SPOT_SAVE ? H_E_SAVE : H_NEXT) || (what == CAL_SPOT_ROW && n-- > 0)) continue;
+        pt->x = what == CAL_SPOT_ROW ? rg->r.left + (rg->r.right - rg->r.left) / 3 : (rg->r.left + rg->r.right) / 2;
+        pt->y = (rg->r.top + rg->r.bottom) / 2;
+        return !rg->lst || in_rect(&L.list, pt->x, pt->y);
+    }
+    return FALSE;
+}
+
 void cal_pane_goto(HWND pane, const char *day)
 {
     long long n;
@@ -2504,6 +2578,7 @@ void cal_pane_destroy(HWND pane)
     g_nitems = g_ntodo = g_nview = 0;
     free(g_ed_old.note);
     g_ed_old.note = NULL;
+    lost_drop();
     g_edit_on = g_choice_on = g_loaded = g_net_bad = FALSE;
     g_msg[0] = g_und[0] = 0;
     g_hov_k = g_prs_k = -1;
