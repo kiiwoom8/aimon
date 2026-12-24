@@ -379,6 +379,49 @@ def editing(browser):
     moved = ev("""(() => { const li = document.querySelector('.nt-row[data-id="i8"]'), r = li.getBoundingClientRect();
       return [li.classList.contains('flash'), r.top >= document.querySelector('.top').getBoundingClientRect().bottom - 1, r.bottom <= innerHeight]; })()""")
     check(all(moved), 'edit: 맨 위로 shows the row where it went and flashes it: %s' % moved)
+    clear()
+    ev("modShow('note')")
+    pencil('i2')
+    pg.fill('#ntEditText', 'left the page')
+    ev("modShow('')")
+    check(calls() == [['i2', {'text': 'left the page'}]] and field() is None, 'edit: leaving the 메모 page saves: %s' % calls())
+    ctx.close()
+
+
+# every button of the 메모 card a finger can hit: 22 px up, down, left and right of its middle still lands on it
+SMALL_TARGETS = """(() => [...document.querySelectorAll('#noteCard button')].filter(e => e.offsetParent && !e.disabled).filter(e => {
+  e.scrollIntoView({ block: 'center' });
+  const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  return [[0, -21], [0, 21], [-21, 0], [21, 0]].some(p => { const h = document.elementFromPoint(x + p[0], y + p[1]); return !(h && e.contains(h)); });
+}).map(e => e.className + ' ' + Object.keys(e.dataset).join()))()"""
+
+
+def touch(browser):
+    """A phone's browser: 44 px targets, and a list that was never read says so with 다시 불러오기."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 760}, has_touch=True, is_mobile=True)
+    ctx.add_init_script(NO_SR)
+    pg = ctx.new_page()
+    pg.goto(URL)
+    pg.wait_for_function("typeof nt === 'object' && typeof ntTab === 'function'")
+    ev = pg.evaluate
+    ev("""window.__calls = []; window.call = function (fn, args, done, refused, lost) { window.__calls.push({ fn: fn, done: done, lost: lost }); };""")
+    ev("""(() => { ['gate','boot'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true; });
+      let e = document.getElementById('noteCard'); while (e) { e.hidden = false; e = e.parentElement; }
+      document.querySelector('nav.tabs').hidden = false; token = 'x'; ntTab('todo'); })()""")
+    ev("nt.loading = false; ntLoad(); window.__calls.pop().lost('offline')")
+    check(pg.is_visible('#noteList [data-nt-reload]'), 'load: a failed first read offers 다시 불러오기')
+    pg.click('#noteList [data-nt-reload]')
+    check(ev("window.__calls.map(c => c.fn)")[-1:] == ['notes'], 'load: 다시 불러오기 reads the notes again')
+    ev("""window.__calls.pop().done({ seq: 9, max: 50, feat: 2, items: [
+      { id: 'a', text: 'a to-do', due: Date.now() + 3600000, done: 0, k: 0, ord: 1 }, { id: 'b', text: '#label two', due: 0, done: 0, k: 0, ord: 2 },
+      { id: 'c', text: 'done one', due: 0, done: 1, k: 0, ord: 3 }] })""")
+    check(not pg.is_visible('#noteList [data-nt-reload]'), 'load: the list replaces the retry row')
+    small = ev(SMALL_TARGETS)
+    ev("document.querySelector('#noteList [data-nt-edit=\"a\"]').click()")
+    small += ev(SMALL_TARGETS)
+    check(not small, 'touch: every button of the card is a 44 px target: %s' % small)
+    find = ev("(() => { document.getElementById('noteFind').hidden = false; const e = document.querySelector('.nt-find input'); return [e.offsetHeight, parseFloat(getComputedStyle(e).fontSize)]; })()")
+    check(find[0] >= 44 and find[1] >= 16, 'touch: the search field is 44 px with 16 px text (no zoom on focus): %s' % find)
     ctx.close()
 
 
@@ -465,6 +508,7 @@ def main():
             ctx.close()
             drafts(browser)
             editing(browser)
+            touch(browser)
             phone(browser)
             ctx, pg = open_page(browser, NO_SR)
             check(pg.evaluate(MIC + ".hidden"), 'mic hidden without speech recognition')

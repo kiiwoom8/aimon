@@ -125,6 +125,14 @@ public class NoteSheetTest {
             s.loadFailed();
             layout(s, w, h);
             assertTrue(shows(s, Tx.t("NT_LOAD_FAIL")));
+            tapText(s, Tx.t("M_RETRY"));
+            layout(s, w, h);
+            assertTrue("reading again", shows(s, Tx.t("NT_LOADING")));
+            s.loadFailed();
+            layout(s, w, h);
+            float dp = c.getResources().getDisplayMetrics().density;
+            for (String name : new String[]{"M_RETRY", "B_CLOSE", "NT_TAB_TODO", "NT_TAB_MEMO"})
+                assertTrue(name + " is a 44 dp target: " + find(s, Tx.t(name)).getHeight(), find(s, Tx.t(name)).getHeight() >= Math.round(44 * dp) - 1);
 
             s.resumeEditing("n00000001", "지난 일 고침");   // before the list is known: kept for setItems
             s.setItems(new ArrayList<>());

@@ -89,6 +89,12 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         }
         final Context app = getApplicationContext();
         NoteOutbox.kick(app);
+        retry();
+    }
+
+    /** the list is read from the server (the sheet's 다시 시도 too) */
+    @Override public void retry() {
+        final Context app = getApplicationContext();
         new Thread(() -> {
             try { Notes.remember(app, Notes.view(app)); }
             catch (Exception e) { runOnUiThread(() -> { if (sheet != null) sheet.loadFailed(); }); }   // says so only when nothing is saved

@@ -96,6 +96,8 @@ final class NoteSheet extends FrameLayout {
         default void keep(String text) {}
         /** Google Keep is on this phone (the menu row shows only then) */
         default boolean canKeep() { return false; }
+        /** 다시 시도 after a failed first read */
+        default void retry() {}
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
@@ -225,6 +227,8 @@ final class NoteSheet extends FrameLayout {
         TextView close = text(Tx.t("B_CLOSE"), 14, t.ink2, false);
         close.setPadding(px(14), px(10), px(14), px(10));
         close.setBackground(ripple(0, 18));
+        close.setMinHeight(px(44));
+        close.setGravity(Gravity.CENTER);
         close.setOnClickListener(v -> close());
         titleRow.addView(close);
         head.addView(titleRow);
@@ -243,6 +247,7 @@ final class NoteSheet extends FrameLayout {
             tv.setSingleLine(false);   // a tab's name wraps to a second line rather than being cut at a narrow width or a big text size
             tv.setMaxLines(2);
             tv.setPadding(px(6), px(8), px(6), px(8));
+            tv.setMinHeight(px(44));
             tabs.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         }
         tabCal.setVisibility(calOn ? VISIBLE : GONE);
@@ -317,6 +322,10 @@ final class NoteSheet extends FrameLayout {
         cancel.setBackground(ripple(0, 14));
         cancel.setOnClickListener(v -> stopEditing());
         editBar.addView(cancel);
+        for (TextView b : new TextView[]{del, toOther, cancel}) {
+            b.setMinHeight(px(44));
+            b.setGravity(Gravity.CENTER);
+        }
         editBar.setVisibility(GONE);
         composer.addView(editBar);
 
@@ -939,7 +948,17 @@ final class NoteSheet extends FrameLayout {
         openItems = new ArrayList<>();
         Context c = getContext();
         if (items == null) {
-            rows.addView(message(loadFailed ? Tx.t("NT_LOAD_FAIL") : Tx.t("NT_LOADING"), null));
+            View m = message(loadFailed ? Tx.t("NT_LOAD_FAIL") : Tx.t("NT_LOADING"), null);
+            if (loadFailed) {
+                TextView again = text(Tx.t("M_RETRY"), 14, t.acc, true);
+                again.setGravity(Gravity.CENTER);
+                again.setMinHeight(px(44));
+                again.setMinWidth(px(88));
+                again.setBackground(ripple(0, 18));
+                again.setOnClickListener(v -> { loadFailed = false; render(); listener.retry(); });
+                ((LinearLayout) m).addView(again, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+            rows.addView(m);
             count.setText("");
             return;
         }
@@ -1139,14 +1158,12 @@ final class NoteSheet extends FrameLayout {
 
     private View labelBar(List<String> labels) {
         Wrap w = new Wrap(getContext(), px(6));
-        w.setPadding(px(16), px(6), px(16), px(6));
+        w.setPadding(px(16), 0, px(16), 0);
         for (String l : labels) {
             boolean sel = l.equalsIgnoreCase(labelFilter);
             TextView v = text("#" + l, 13, sel ? t.accInk : t.ink2, sel);
             v.setGravity(Gravity.CENTER);
-            v.setMinHeight(px(32));
-            v.setPadding(px(12), px(5), px(12), px(5));
-            v.setBackground(ripple(sel ? t.acc : t.surface2, 16));
+            tall(v, ripple(sel ? t.acc : t.surface2, 16), 12, 5);
             v.setOnClickListener(x -> { labelFilter = sel ? "" : l; render(); });
             w.addView(v);
         }
@@ -1206,7 +1223,7 @@ final class NoteSheet extends FrameLayout {
             body.addView(pg);
             if (fold2 || unfold) {
                 TextView tg = text(fold2 ? Tx.t("NT_CK_SHOW", hidden) : Tx.t("NT_CK_HIDE"), 12.5f, accent, true);
-                tg.setMinHeight(px(32));
+                tg.setMinHeight(px(44));
                 tg.setGravity(Gravity.CENTER_VERTICAL);
                 tg.setOnClickListener(v -> { if (fold2) unfolded.add(it.id); else unfolded.remove(it.id); render(); });
                 body.addView(tg);
@@ -1245,7 +1262,7 @@ final class NoteSheet extends FrameLayout {
         if (paletteOn) for (int i = 0; i < NoteStyle.COLORS; i++) {
             Dot dot = new Dot(getContext(), i);
             if (!compact) { palette.addView(dot); continue; }
-            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(36), px(36));
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(44), px(44));
             dl.rightMargin = px(4);
             if (i == 0) dl.leftMargin = px(8);
             stripRow.addView(dot, dl);
@@ -1277,9 +1294,7 @@ final class NoteSheet extends FrameLayout {
         v.setText(label);
         v.setSingleLine(false);
         v.setGravity(Gravity.CENTER);
-        v.setMinHeight(px(32));
-        v.setPadding(px(12), px(5), px(12), px(5));
-        v.setBackground(ripple(sel ? t.acc : t.surface2, 16));
+        tall(v, ripple(sel ? t.acc : t.surface2, 16), 12, 5);
         v.setOnClickListener(l);
         if (!compact) { tools.addView(v); return; }
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1450,9 +1465,7 @@ final class NoteSheet extends FrameLayout {
         TextView v = text(label, 13, color, true);
         v.setSingleLine(false);
         v.setGravity(Gravity.CENTER);
-        v.setMinHeight(px(36));
-        v.setPadding(px(12), px(6), px(12), px(6));
-        v.setBackground(ripple(fill != 0 ? 0 : t.surface2, 16));
+        tall(v, ripple(fill != 0 ? 0 : t.surface2, 16), 12, 6);
         v.setOnClickListener(l);
         return v;
     }
@@ -1512,7 +1525,7 @@ final class NoteSheet extends FrameLayout {
             setOnClickListener(v -> { stageC = idx; buildTools(); });
         }
 
-        @Override protected void onMeasure(int ws, int hs) { setMeasuredDimension(px(36), px(36)); }
+        @Override protected void onMeasure(int ws, int hs) { setMeasuredDimension(px(44), px(44)); }
 
         @Override protected void onDraw(Canvas canvas) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f, r = px(12);
@@ -1714,12 +1727,18 @@ final class NoteSheet extends FrameLayout {
         addChip(Notes.R_PICK, pick >= 0 ? Notes.when(Notes.clockDue(pick, now), now) : Tx.t("NT_PICK"));
     }
 
+    /** a pill that looks as tall as before and is 44 dp to a finger: its background is inset by 6 dp above and below */
+    private void tall(TextView v, android.graphics.drawable.Drawable bg, int padX, int padY) {
+        v.setMinHeight(px(44));
+        v.setBackground(new android.graphics.drawable.InsetDrawable(bg, 0, px(6), 0, px(6)));
+        v.setPadding(px(padX), px(padY + 6), px(padX), px(padY + 6));   // after the background, which sets its own
+    }
+
     private void addChip(final int kind, String label) {
         boolean on = kind == chip;
         TextView v = text(label, 13, on ? t.accInk : t.ink2, on);
         v.setGravity(Gravity.CENTER);
-        v.setPadding(px(13), 0, px(13), 0);
-        v.setBackground(ripple(on ? t.acc : t.surface2, 16));
+        tall(v, ripple(on ? t.acc : t.surface2, 16), 13, 0);
         v.setOnClickListener(x -> {
             if (busy) return;
             if (kind == Notes.R_PICK) {
@@ -1732,7 +1751,7 @@ final class NoteSheet extends FrameLayout {
             buildChips();
             refreshSend();
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(32));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(44));
         lp.rightMargin = px(6);
         chips.addView(v, lp);
     }

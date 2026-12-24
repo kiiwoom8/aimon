@@ -16,6 +16,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from notes_web_test import SMALL_TARGETS
+
 WEB = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / 'build' / 'web')
 
 FAKE = """
@@ -302,6 +304,33 @@ def editing(browser):
     ctx.close()
 
 
+def touch(browser):
+    """A phone's browser: 44 px targets, and a calendar that was never read says so with 다시 불러오기."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 760}, has_touch=True, is_mobile=True, locale='ko-KR')
+    ctx.add_init_script("try { localStorage.clear(); } catch (e) {}")
+    pg = ctx.new_page()
+    pg.goto(URL)
+    pg.wait_for_function("typeof nt === 'object' && typeof clDraw === 'function'")
+    ev(pg, FAKE)
+    ev(pg, """(() => { ['app', 'community', 'modSub', 'noteCard'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false; });
+      ['gate', 'boot'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true; }); document.querySelector('nav.tabs').hidden = false;
+      let e = document.getElementById('noteCard'); while (e) { e.hidden = false; e = e.parentElement; }
+      token = 'x'; last = { email: 'a@b.c', relay: 'f'.repeat(64), modules: { note: 1, note_cal: 1 } }; nt.seq = 1; ntDraw(); })()""")
+    ev(pg, "ntTab('cal')")
+    ev(pg, "__rpc.filter(function (c) { return c.fn === 'calList'; })[0].fail()")
+    check(vis(pg, '#clList [data-cl-reload]'), 'load: a failed first read offers 다시 불러오기')
+    ev(pg, "__rpc = []")
+    pg.click('#clList [data-cl-reload]')
+    check(ev(pg, "__calls('calList').length") == 1, 'load: 다시 불러오기 reads the calendar again')
+    answer_list(pg, [view(ev(pg, "clToday()"))])
+    check(not vis(pg, '#clList [data-cl-reload]'), 'load: the list replaces the retry row')
+    small = ev(pg, SMALL_TARGETS)
+    ev(pg, "document.querySelector('#clList [data-cl-edit]').click()")
+    small += ev(pg, SMALL_TARGETS)
+    check(not small, 'touch: every button of the card is a 44 px target: %s' % small)
+    ctx.close()
+
+
 def main():
     global URL
     if not (WEB / 'index.html').exists():
@@ -318,6 +347,7 @@ def main():
             browser = p.chromium.launch()
             run(browser)
             editing(browser)
+            touch(browser)
             browser.close()
     finally:
         srv.shutdown()
