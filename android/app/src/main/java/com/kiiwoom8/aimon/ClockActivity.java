@@ -110,6 +110,11 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         drawClock();
         sheet.open();
         main.postDelayed(clockPoll, CLOCK_POLL_MS);
+        reload();
+    }
+
+    /** the account's alarms and clock, asked again (the sheet opened, or 다시 시도) */
+    @Override public void reload() {
         final Context app = getApplicationContext();
         new Thread(() -> {
             try {
@@ -260,6 +265,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
                     .put("alarm", new JSONObject().put("kind", "alarm").put("t", hhmm));
             send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
                 if (why != null && alarms != null && !ended) alarms.addFailed(why);
+                if (why == null) sayRing(null, hhmm);
             });
         } catch (Exception ignored) { /* plain values */ }
     }
@@ -287,7 +293,10 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     @Override public void patch(Alarms.Item item, JSONObject patch) {
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id).put("patch", patch).put("tz", zone());
-            send(new Op("set", item.id, "", patch, item.timer()), "alarmSet", a, why -> failedItem(item, why));
+            send(new Op("set", item.id, "", patch, item.timer()), "alarmSet", a, why -> {
+                failedItem(item, why);
+                if (why == null && (patch.has("t") || patch.has("days") || patch.optInt("on") == 1)) sayRing(item.id, null);
+            });
         } catch (Exception ignored) { /* plain values */ }
     }
 
@@ -321,6 +330,20 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id);
             send(new Op("del", item.id, "", null, item.timer()), "alarmDel", a, why -> failedItem(item, why));
         } catch (Exception ignored) { /* plain values */ }
+    }
+
+    /** after a new time or days, or a switch on: when the server says that alarm rings next (`id`, or a new one by its time) */
+    private void sayRing(String id, String hhmm) {
+        Alarms.View v = ended ? null : Alarms.cached(this);
+        if (v == null) return;
+        long now = System.currentTimeMillis();
+        for (Alarms.Item it : v.items) {
+            if (id != null ? !it.id.equals(id) : !it.t.equals(hhmm)) continue;
+            String words = ClockAlarms.ringsIn(it, v.offset, now);
+            if (words == null) continue;
+            Toast.makeText(getApplicationContext(), words, Toast.LENGTH_SHORT).show();
+            return;
+        }
     }
 
     private void failedItem(Alarms.Item item, String why) {

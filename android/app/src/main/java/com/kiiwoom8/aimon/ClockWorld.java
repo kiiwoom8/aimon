@@ -153,7 +153,8 @@ final class ClockWorld extends ClockUi.Stack implements ClockSheet.Page {
         days.clear();
         zones.clear();
         if (cities == null) {
-            rows.addView(ui.message(loadFailed ? Tx.t("CK_LOAD_FAIL") : Tx.t("CK_LOADING"), null));
+            rows.addView(loadFailed ? ui.retry(Tx.t("CK_LOAD_FAIL"), () -> { loadFailed = false; render(); listener.reload(); })
+                    : ui.message(Tx.t("CK_LOADING"), null));
             sheet.setCount(this, "");
             return;
         }

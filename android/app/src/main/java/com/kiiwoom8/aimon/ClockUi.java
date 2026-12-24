@@ -109,7 +109,7 @@ final class ClockUi {
         for (int i = 0; i < labels.length; i++) {
             final int k = i;
             TextView v = fit(chip(labels[i], i == chosen, x -> pick.accept(k)), 13);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(34), 1);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(44), 1);
             lp.rightMargin = i < labels.length - 1 ? px(5) : 0;
             row.addView(v, lp);
         }
@@ -138,6 +138,19 @@ final class ClockUi {
         View v = EmptyState.build(c, t, art, head, hint, ts);
         v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return v;
+    }
+
+    /** a load that failed: why, and the button that asks again */
+    View retry(String head, Runnable again) {
+        LinearLayout box = (LinearLayout) message(head, null);
+        TextView b = chip(Tx.t("CK_RETRY"), false, v -> again.run());
+        b.setMinHeight(px(44));
+        b.setMinWidth(px(96));
+        b.setPadding(px(16), px(6), px(16), px(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = px(10);
+        box.addView(b, lp);
+        return box;
     }
 
     View message(String head, String hint) {
@@ -248,14 +261,14 @@ final class ClockUi {
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), r = h / 2f;
+            float w = getWidth(), h = Math.min(getHeight(), px(30)), r = h / 2f, y = (getHeight() - h) / 2f;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(on ? t.acc : fade(t.ink3, 0.45f));
-            track.set(0, 0, w, h);
+            track.set(0, y, w, y + h);
             canvas.drawRoundRect(track, r, r, paint);
             paint.setColor(on ? t.accInk : t.surface);
             float kr = r - px(3);
-            canvas.drawCircle(on ? w - r : r, h / 2f, kr, paint);
+            canvas.drawCircle(on ? w - r : r, y + h / 2f, kr, paint);
         }
     }
 

@@ -133,7 +133,8 @@ final class ClockStopwatch extends ClockUi.Stack implements ClockSheet.Page {
             time.setText(format(0));
             style(left, Tx.t("CK_SW_LAP"), false, false, null);
             style(right, Tx.t("CK_SW_START"), true, false, null);
-            laps.addView(ui.message(loadFailed ? Tx.t("CK_LOAD_FAIL") : Tx.t("CK_LOADING"), null));
+            laps.addView(loadFailed ? ui.retry(Tx.t("CK_LOAD_FAIL"), () -> { loadFailed = false; render(); listener.reload(); })
+                    : ui.message(Tx.t("CK_LOADING"), null));
             sheet.setCount(this, "");
             return;
         }

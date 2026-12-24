@@ -394,6 +394,56 @@ public class ClockSheetTest {
             assertTrue("the row's top is in view", box.getTop() >= scroll.getScrollY());
             assertTrue("the whole row, or its top when it is taller than the list", box.getTop() == scroll.getScrollY()
                     || box.getBottom() <= scroll.getScrollY() + scroll.getHeight());
+            int min = Math.round(44 * c.getResources().getDisplayMetrics().density) - 1;
+            for (String word : new String[]{Tx.t("CK_DAYS").split(",")[0], Tx.t("CK_HARD1"), Tx.t("CK_FOLD"), Tx.t("NT_DELETE")})
+                assertTrue("44 dp to touch: " + word, find(s, word).getHeight() >= min);
+            // closed: the row is still shown
+            tap(s, Tx.t("CK_FOLD"));
+            layout(s, 1080, 1600);
+            View row = find(s, last);
+            while (row.getParent() != scroll.getChildAt(0)) row = (View) row.getParent();
+            assertTrue("the closed row is in view", row.getTop() >= scroll.getScrollY() && row.getBottom() <= scroll.getScrollY() + scroll.getHeight());
+        });
+    }
+
+    @Test public void savingSaysWhenItRings() {
+        Tx.init(InstrumentationRegistry.getInstrumentation().getTargetContext());
+        Alarms.Item it = item("a1", "07:30", 0, true);
+        long now = 1_000_000_000L;
+        it.fires = new long[]{now + (7 * 60 + 12) * 60000L};
+        assertEquals(Tx.t("CK_RINGS_IN", Tx.t("CK_HOUR", 7) + " " + Tx.t("CK_MIN", 12)), ClockAlarms.ringsIn(it, 0, now));
+        it.on = false;
+        assertEquals(null, ClockAlarms.ringsIn(it, 0, now));
+    }
+
+    @Test public void aFailedLoadCanBeAskedAgain() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final List<String> calls = new ArrayList<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            ClockSheet.Listener listener = new ClockSheet.Listener() {
+                @Override public void addAlarm(String hhmm) { }
+                @Override public void add(String text) { }
+                @Override public void patch(Alarms.Item item, JSONObject patch) { }
+                @Override public void delete(Alarms.Item item) { }
+                @Override public void pickTime(int m) { }
+                @Override public void addTimer(double minutes) { }
+                @Override public void stopwatch(String press) { }
+                @Override public void cities(List<String> cities) { }
+                @Override public void openWeb() { }
+                @Override public void closed() { }
+                @Override public void reload() { calls.add("reload"); }
+            };
+            ClockSheet s = new ClockSheet(c, listener);
+            ClockAlarms page = new ClockAlarms(c, s, listener);
+            s.addTab("alarm", "alarm", page);
+            s.showSaved("alarm");
+            page.setItems(null, new ArrayList<>(), 0);
+            page.loadFailed();
+            layout(s, 1080, 1600);
+            tap(s, Tx.t("CK_RETRY"));
+            assertEquals("reload", calls.get(0));
+            assertTrue(shows(s, Tx.t("CK_LOADING")));
         });
     }
 

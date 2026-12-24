@@ -45,6 +45,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private boolean loadFailed;
     private String openId = "";               // the alarm shown open
     private String revealId = "";             // the row just opened: scrolled into view when it is laid out
+    private String seenId = "";               // the row just closed or switched: the sort may move it, so it is shown and flashed
+    private String openWas = "";              // the open row and its place at the last draw: moved by the sort, it is shown again
+    private int openAt;
     private TextView add;                     // the bottom button: Add alarm, or Save while an alarm is open
     private EditText labelField;              // the open alarm's name field, kept while its row is redrawn
     private String labelId = "", labelSent = "";
@@ -112,7 +115,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         add = ui.chip(Tx.t("CK_ADD"), true, v -> {
             commitLabel();
             failed("");
-            if (!openId.isEmpty()) { hideKeyboard(); closeEditor(); render(); return; }
+            if (!openId.isEmpty()) { hideKeyboard(); seenId = openId; closeEditor(); render(); return; }
             pickingNew = true;
             listener.pickTime((Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24 * 60);
         });
@@ -213,6 +216,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     @Override public boolean back() {
         if (openId.isEmpty()) return false;
         commitLabel();
+        seenId = openId;
         closeEditor();
         render();
         return true;
@@ -263,7 +267,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
 
     private void toggleOpen(Alarms.Item it) {
         commitLabel();
-        if (openId.equals(it.id)) closeEditor();
+        if (openId.equals(it.id)) { seenId = it.id; closeEditor(); }
         else { closeEditor(); openId = revealId = it.id; }
         render();
     }
@@ -333,7 +337,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         drawOffBar();
         rows.removeAllViews();
         if (items == null) {
-            rows.addView(ui.message(loadFailed ? Tx.t("CK_LOAD_FAIL") : Tx.t("CK_LOADING"), null));
+            rows.addView(loadFailed ? ui.retry(Tx.t("CK_LOAD_FAIL"), () -> { loadFailed = false; render(); listener.reload(); })
+                    : ui.message(Tx.t("CK_LOADING"), null));
             sheet.setCount(this, "");
             return;
         }
@@ -364,7 +369,13 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             }
             View box = row(it, off, now);
             rows.addView(box);
-            if (it.id.equals(revealId)) reveal(box);
+            if (it.id.equals(openId)) {
+                if (openWas.equals(openId) && openAt != shown) revealId = openId;
+                openWas = openId;
+                openAt = shown;
+            }
+            if (it.id.equals(seenId)) { seenId = ""; reveal(box); flash(box); }
+            else if (it.id.equals(revealId)) reveal(box);
             shown++;
         }
         if (shown == 0) rows.addView(ui.empty("empty_alarms", Tx.t("CK_EMPTY"), Tx.t("CK_EMPTY_HINT")));
@@ -383,6 +394,16 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
                 scroll.scrollTo(0, y);   // during this layout pass: the ScrollView keeps it
             }
         });
+    }
+
+    /** one flash of the accent: where the row went */
+    private void flash(View box) {
+        android.graphics.drawable.ColorDrawable d = new android.graphics.drawable.ColorDrawable(ui.t.accSoft);
+        box.setBackground(d);
+        android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofInt(d, "alpha", 255, 0);
+        a.setStartDelay(300);
+        a.setDuration(1100);
+        a.start();
     }
 
     private View waitingRow(String text) {
@@ -453,9 +474,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         sw.setContentDescription(Tx.t("B_ALARM") + " " + timeText(c, it.t));
         sw.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            seenId = it.id;
             patch(it, kv("on", it.on ? 0 : 1));
         });
-        r.addView(sw, new LinearLayout.LayoutParams(ui.px(50), ui.px(30)));
+        r.addView(sw, new LinearLayout.LayoutParams(ui.px(50), ui.px(44)));   // drawn 30 high, touched 44
         r.setOnClickListener(v -> toggleOpen(it));
         box.addView(r);
         if (open) box.addView(editor(it));
@@ -502,7 +524,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             listener.pickTime(h * 60 + m);
         });
         pick.setPadding(ui.px(16), ui.px(6), ui.px(16), ui.px(6));
-        pick.setMinHeight(ui.px(36));
+        pick.setMinHeight(ui.px(44));
         pick.setSingleLine(false);
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         pl.topMargin = ui.px(4);
@@ -518,7 +540,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             boolean on = (it.days >> i & 1) != 0;
             TextView ch = ui.fit(ui.chip(i < names.length ? names[i] : "", on, v -> patch(it, kv("days", it.days ^ (1 << bit)))), 13);
             ch.setContentDescription(i < names.length ? names[i] : "");
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.px(36), 1);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.px(44), 1);
             lp.rightMargin = i < 6 ? ui.px(4) : 0;
             days.addView(ch, lp);
         }
@@ -571,12 +593,16 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         TextView del = ui.text(Tx.t("NT_DELETE"), 14, t.bad, true);
         del.setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10));
         del.setBackground(ui.ripple(0, 14));
+        del.setMinHeight(ui.px(44));
+        del.setGravity(Gravity.CENTER);
         del.setOnClickListener(v -> delete(it));
         foot.addView(del);
         foot.addView(new View(c), ui.weight(1));
         TextView fold = ui.text(Tx.t("CK_FOLD"), 14, t.ink2, false);
         fold.setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10));
         fold.setBackground(ui.ripple(0, 14));
+        fold.setMinHeight(ui.px(44));
+        fold.setGravity(Gravity.CENTER);
         fold.setOnClickListener(v -> toggleOpen(it));
         foot.addView(fold);
         LinearLayout.LayoutParams fl = ui.fill();
@@ -652,6 +678,19 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         d.set(Calendar.SECOND, 0);
         d.set(Calendar.MILLISECOND, 0);
         return d.getTimeInMillis();
+    }
+
+    /** "7시간 12분 뒤에 울려요" from the server's next ring; null when it will not ring (off, a timer, 오늘 끄기) */
+    static String ringsIn(Alarms.Item it, long offset, long localNow) {
+        long now = localNow + offset, next = it.on && !it.timer() ? Alarms.nextAfter(it.fires, now, it.skip) : 0;
+        if (next == 0 || next < it.off) return null;
+        long m = Math.max(1, (next - now + 59999) / 60000), d = m / 1440, h = m / 60 % 24;
+        m %= 60;
+        StringBuilder s = new StringBuilder();
+        if (d > 0) s.append(Tx.t("CK_DAY_N", (int) d));
+        if (h > 0) s.append(s.length() > 0 ? " " : "").append(Tx.t("CK_HOUR", (int) h));
+        if (m > 0 && d == 0) s.append(s.length() > 0 ? " " : "").append(Tx.t("CK_MIN", (int) m));
+        return Tx.t("CK_RINGS_IN", s.toString());
     }
 
     /** the line under the time: the repeat days, when it rings next, how it rings */
