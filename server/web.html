@@ -105,6 +105,7 @@ window.AIMON_FIRST = (function () {
   .faint { color:var(--ink-3); font-size:var(--fs-cap); }
 
   /* ---------- top bar and tabs ---------- */
+  html { scroll-padding-top:72px; }   /* every scrollIntoView and focus clears the sticky header */
   .top { position:sticky; top:0; z-index:20; background:var(--bg); border-bottom:1px solid var(--line); }
   .top-in { max-width:880px; margin:0 auto; height:56px; padding:0 var(--sp-4); display:flex; align-items:center; gap:var(--sp-3); }
   .brand { font-size:var(--fs-title-s); font-weight:700; letter-spacing:-.03em; display:flex; align-items:center; gap:7px; white-space:nowrap; flex:none; }
@@ -121,6 +122,7 @@ window.AIMON_FIRST = (function () {
   nav.tabs button[aria-current="page"], nav.tabs button[aria-current="page"]:hover { color:var(--acc); background:transparent; }   /* selected: the accent on icon and label, no pill */
   nav.tabs button[aria-current="page"] .ms { color:var(--acc); font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
   @media (max-width:759px) {
+    html { scroll-padding-bottom:calc(var(--tabbar) + 8px + env(safe-area-inset-bottom)); }   /* and the phone's tab bar */
     nav.tabs { position:fixed; left:0; right:0; bottom:0; z-index:30; height:calc(var(--tabbar) + env(safe-area-inset-bottom));
       padding:6px 6px env(safe-area-inset-bottom); background:var(--surface); border-top:1px solid var(--line); gap:0; }
     nav.tabs button { flex:1; flex-direction:column; justify-content:center; gap:2px; height:52px; padding:0 1px; min-width:0; font-size:var(--fs-cap); border-radius:var(--r-md); overflow:hidden; text-overflow:ellipsis; }
@@ -367,7 +369,7 @@ window.AIMON_FIRST = (function () {
   details.devmenu .menu { margin-left:var(--sp-8); }
 
   /* ---------- 모듈 → 바로가기: one editor for the PC bubble's and the phone bubble's shortcuts ---------- */
-  #bbCard, #mods [data-mod-row] { scroll-margin-top:72px; transition:box-shadow var(--dur-slow); }
+  #bbCard, #mods [data-mod-row] { transition:box-shadow var(--dur-slow); }
   #bbCard.hl { box-shadow:0 0 0 2px var(--acc), var(--shadow); }
   #mods [data-mod-row].hl { box-shadow:0 0 0 2px var(--acc); border-radius:var(--r-md); }
   .mod-open .ms { margin-right:-4px; }
@@ -434,7 +436,7 @@ window.AIMON_FIRST = (function () {
   .sc-tools { display:flex; flex-wrap:wrap; gap:var(--sp-1); margin-top:var(--sp-3); padding-top:10px; border-top:1px solid var(--line); }
   .sc-state.bad { color:var(--bad); }
   /* ---------- 설정 → 말풍선 구성: the bubble's buttons (the list) beside a picture of the bubble they make ---------- */
-  #bbCard { scroll-margin-top:72px; transition:box-shadow var(--dur-slow); }
+  #bbCard { transition:box-shadow var(--dur-slow); }
   .nt-mic.on { color:var(--bad); background:color-mix(in srgb, var(--bad) 12%, transparent); }
   #bbCard.hl { box-shadow:0 0 0 2px var(--acc), var(--shadow); }
   .bb-body { display:flex; gap:var(--sp-5); align-items:flex-start; flex-wrap:wrap; }
