@@ -6366,6 +6366,23 @@ typedef struct {
     int        *cap;
 } ScrollWin32Ctx;
 
+// Reasoned (not tried on a real chat room): for the WS_VSCROLL/WS_HSCROLL style
+// path only, read the standard scrollbar's range and page from the window
+// manager (SB_VERT / SB_HORZ, never SB_CTL, so no message is sent to the app).
+// FALSE when GetScrollInfo fails or the content fits in one page, so an empty
+// multiline Edit/RichEdit with WS_VSCROLL is not picked over the message list.
+static BOOL scroll_win32_bar_has_range(HWND hwnd, int bar)
+{
+    SCROLLINFO si;
+
+    ZeroMemory(&si, sizeof(si));
+    si.cbSize = sizeof(si);
+    si.fMask = SIF_RANGE | SIF_PAGE;
+    if (!GetScrollInfo(hwnd, bar, &si))
+        return FALSE;
+    return sp_range_scrolls(si.nMin, si.nMax, si.nPage) != 0;
+}
+
 static BOOL CALLBACK scroll_win32_enum(HWND child, LPARAM lp)
 {
     ScrollWin32Ctx *ctx = (ScrollWin32Ctx *)lp;
@@ -6387,9 +6404,9 @@ static BOOL CALLBACK scroll_win32_enum(HWND child, LPARAM lp)
         return TRUE;
 
     style = GetWindowLongW(child, GWL_STYLE);
-    if (style & WS_VSCROLL)
+    if ((style & WS_VSCROLL) && scroll_win32_bar_has_range(child, SB_VERT))
         v = 1;
-    if (style & WS_HSCROLL)
+    if ((style & WS_HSCROLL) && scroll_win32_bar_has_range(child, SB_HORZ))
         h = 1;
     prc.l = (int)rc.left;
     prc.t = (int)rc.top;

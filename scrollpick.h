@@ -243,4 +243,21 @@ static inline int sp_bar_kind(SpRect parent, SpRect bar, int dpi)
     return kind;
 }
 
+// Reasoned (not tried on a real chat room): whether a Win32 standard scrollbar
+// (GetScrollInfo SB_VERT/SB_HORZ) has content beyond one page to scroll right
+// now. Positions span [min_pos, max_pos] inclusive, so a page of `page` items
+// covers the whole range unless page <= max_pos - min_pos (page == 0 with a
+// non-empty range counts as scrollable).
+static inline int sp_range_scrolls(int min_pos, int max_pos, unsigned int page)
+{
+    long long span;
+
+    if (max_pos <= min_pos)
+        return 0;
+    span = (long long)max_pos - (long long)min_pos;
+    if (page == 0)
+        return 1;
+    return (long long)page <= span;
+}
+
 #endif

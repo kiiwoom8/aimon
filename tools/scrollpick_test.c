@@ -195,12 +195,28 @@ static void test_win32_bar_heuristic(void)
     CHECK(!p.redirect && p.reason == SP_STAY_INSIDE && p.index == 0, "KakaoTalk inside list stays at pointer");
 }
 
+static void test_win32_range_scrolls(void)
+{
+    CHECK(!sp_range_scrolls(0, 0, 0), "empty range 0..0 page 0 does not scroll");
+    CHECK(!sp_range_scrolls(0, 0, 10), "empty range 0..0 page 10 does not scroll");
+    CHECK(!sp_range_scrolls(5, 3, 0), "inverted range does not scroll");
+    CHECK(!sp_range_scrolls(0, 99, 100), "page covering exact range 0..99 does not scroll");
+    CHECK(!sp_range_scrolls(0, 99, 150), "page larger than range does not scroll");
+    CHECK(sp_range_scrolls(0, 100, 100), "one line more than page (0..100, page 100) scrolls");
+    CHECK(!sp_range_scrolls(10, 19, 10), "non-zero min covered by page does not scroll");
+    CHECK(sp_range_scrolls(10, 20, 10), "non-zero min one line past page scrolls");
+    CHECK(sp_range_scrolls(0, 10, 0), "page 0 with non-empty range scrolls");
+    CHECK(sp_range_scrolls(-100, 100, 200), "negative min one unit past page scrolls");
+    CHECK(!sp_range_scrolls(-100, 100, 201), "negative min covered by page does not scroll");
+}
+
 int main(void)
 {
     test_inside_and_near();
     test_dominant_and_teams();
     test_empty_client_fallback();
     test_win32_bar_heuristic();
+    test_win32_range_scrolls();
     printf("scrollpick_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
