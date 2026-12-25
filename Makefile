@@ -316,6 +316,14 @@ keyprobe: tools/key_probe.exe
 tools/key_probe.exe: tools/key_probe.c
 	$(CC) $(CFLAGS) -o $@ tools/key_probe.c -luser32
 
+# Console tool: do keys a hook held and sent again reach a window in the order they
+# passed the hook (the rule input.c keys_replay rests on)? Sends F13 / F14 to its own
+# window only, and nothing while someone is using the PC.
+replayprobe: tools/replay_probe.exe
+
+tools/replay_probe.exe: tools/replay_probe.c
+	$(CC) $(CFLAGS) -o $@ tools/replay_probe.c -luser32
+
 # Export the normalized Tailmon cels for tools/bake_tailmon_motion.py.
 tailmon-export: tools/tailmon_pose_export.exe
 
@@ -331,6 +339,7 @@ clean:
 	-@del /Q vim-uiaccess.exe 2>nul || true
 	-@del /Q tools\uia_probe.exe 2>nul || true
 	-@del /Q tools\scroll_probe.exe 2>nul || true
+	-@del /Q tools\replay_probe.exe 2>nul || true
 	-@del /Q tools\scrollpick_test.exe 2>nul || true
 	-@del /Q tools\focus_probe.exe tools\latescroll_test.exe tools\keyhold_test.exe tools\keyhold_input_test.exe 2>nul || true
 	-@del /Q tools\hint_check.exe 2>nul || true
@@ -345,7 +354,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check focusprobe scrollprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check focusprobe scrollprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe replayprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe
