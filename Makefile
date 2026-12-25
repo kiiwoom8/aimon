@@ -99,6 +99,12 @@ focusprobe: tools/focus_probe.exe
 tools/focus_probe.exe: tools/focus_probe.c uia.c common.h visscan.h scrollpick.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/focus_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
+# Read-only: scroll areas, FindAllBuildCache timing and scrollpick_choose answers across visible windows
+scrollprobe: tools/scroll_probe.exe
+
+tools/scroll_probe.exe: tools/scroll_probe.c uia.c common.h visscan.h scrollpick.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/scroll_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
+
 # Console tool that times how the front Chrome window reports a scroll and
 # answers the hit tests of the settle wait (it scrolls the page one notch and back)
 flushprobe: tools/flush_probe.exe
@@ -324,6 +330,7 @@ clean:
 	-@del /Q *.o 2>nul || true
 	-@del /Q vim-uiaccess.exe 2>nul || true
 	-@del /Q tools\uia_probe.exe 2>nul || true
+	-@del /Q tools\scroll_probe.exe 2>nul || true
 	-@del /Q tools\scrollpick_test.exe 2>nul || true
 	-@del /Q tools\focus_probe.exe tools\latescroll_test.exe tools\keyhold_test.exe tools\keyhold_input_test.exe 2>nul || true
 	-@del /Q tools\hint_check.exe 2>nul || true
@@ -338,7 +345,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check focusprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check focusprobe scrollprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe
