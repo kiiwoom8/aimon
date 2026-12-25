@@ -88,6 +88,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o latescroll_test tools/latescroll_test.c
           ./latescroll_test
+      # Which keys pressed during the focus ask wait, then act or are typed in order (keyhold.h).
+      - name: Held keys rules test
+        run: |
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o keyhold_test tools/keyhold_test.c
+          ./keyhold_test
 
       - name: Picture scan test
         run: |

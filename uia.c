@@ -7464,6 +7464,13 @@ static HWND  g_fx_hwnd;
 static int   g_fx_answer = FOCUS_UNKNOWN;
 static DWORD g_fx_not_before;       // do not ask before this tick
 static DWORD g_fx_pending_since;    // when the current unanswered gen started
+// A key is held while the answer is asked for (uia_focus_pending), but never in a window whose focus stayed unknown
+// through the retries (games, remote desktops) until it answers again.
+#define FX_MUTE_MAX 8
+static HWND  g_fx_mute[FX_MUTE_MAX];
+static int   g_fx_mute_next;
+static BOOL  g_fx_unsure;            // the answer is unknown, retries to come
+static volatile LONG g_fx_settles;  // answers that are final
 // uia_focus_notify: the thread told of every answer (0 = none), its message.
 static volatile LONG g_fx_notify_tid;
 static UINT g_fx_notify_msg;
@@ -7482,6 +7489,24 @@ static void focus_notify(void)
 
     if (tid)
         PostThreadMessageW(tid, g_fx_notify_msg, 0, 0);
+}
+
+// An answer is final for hwnd: known, or unknown after the last retry. g_fx_cs.
+static void focus_settle(HWND hwnd, int answer)
+{
+    int i;
+
+    g_fx_unsure = FALSE;
+    for (i = 0; i < FX_MUTE_MAX && g_fx_mute[i] != hwnd; ++i)
+        ;
+    if (answer != FOCUS_UNKNOWN) {
+        if (i < FX_MUTE_MAX)
+            g_fx_mute[i] = NULL;
+    } else if (i == FX_MUTE_MAX && hwnd) {
+        g_fx_mute[g_fx_mute_next] = hwnd;
+        g_fx_mute_next = (g_fx_mute_next + 1) % FX_MUTE_MAX;
+    }
+    InterlockedIncrement(&g_fx_settles);
 }
 
 // The window with the keyboard focus (the foreground window if its thread
@@ -8801,6 +8826,9 @@ static DWORD WINAPI focus_worker(void *arg)
                     retry_gen = gen;
                     retry_done = 0;
                     retry_at = GetTickCount() + FOCUS_RETRY_MS;
+                    g_fx_unsure = TRUE;
+                } else {
+                    focus_settle(hwnd, g_fx_answer);
                 }
                 kind = g_fx_answer;
                 SetEvent(g_fx_answered);
@@ -8824,11 +8852,15 @@ static DWORD WINAPI focus_worker(void *arg)
                 if (retry_gen == gen) {
                     if (g_fx_answer == FOCUS_UNKNOWN &&
                         retry_done < FOCUS_RETRIES) {
-                        ++retry_done;
                         retry_at = GetTickCount() + FOCUS_RETRY_MS;
+                        if (++retry_done >= FOCUS_RETRIES)
+                            focus_settle(hwnd, FOCUS_UNKNOWN);
                     } else {
                         retry_gen = -1;    // upgraded: back to normal polls
+                        focus_settle(hwnd, g_fx_answer);
                     }
+                } else if (!keep && g_fx_answer != FOCUS_UNKNOWN) {
+                    focus_settle(hwnd, g_fx_answer);
                 }
             }
         }
@@ -8872,6 +8904,9 @@ static BOOL focus_worker_init(void)
     g_fx_answer = FOCUS_UNKNOWN;
     g_fx_not_before = GetTickCount();
     g_fx_pending_since = g_fx_not_before;
+    memset(g_fx_mute, 0, sizeof(g_fx_mute));
+    g_fx_mute_next = 0;
+    g_fx_unsure = FALSE;
     g_fx_quit = 0;
     g_fx_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_fx_answered = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -9060,6 +9095,45 @@ int uia_focus_state(void)
     BOOL asking;
 
     return focus_state_run(&asking);
+}
+
+LONG uia_focus_settles(void)
+{
+    return InterlockedCompareExchange(&g_fx_settles, 0, 0);
+}
+
+BOOL uia_focus_pending(DWORD within_ms)
+{
+    GUITHREADINFO gti;
+    HWND focus;
+    DWORD pid, now, since;
+    BOOL pending;
+    int i;
+
+    if (InterlockedCompareExchange(&g_fx_state, 2, 2) != 2 ||
+        !focus_window(&focus, &gti, &pid))
+        return FALSE;
+    // Our own windows are never classified; a caret is its own answer.
+    if (pid == GetCurrentProcessId() || gti.hwndCaret ||
+        (gti.flags & GUI_CARETBLINKING))
+        return FALSE;
+    now = GetTickCount();
+    EnterCriticalSection(&g_fx_cs);
+    if (g_fx_answer_gen != g_fx_gen) {
+        // Not an ask that cannot start in time, and not one an app has sat on.
+        since = (LONG)(g_fx_not_before - g_fx_pending_since) > 0
+                    ? g_fx_not_before : g_fx_pending_since;
+        pending = (LONG)(g_fx_not_before - now) < (LONG)within_ms &&
+                  (LONG)(now - since) < (LONG)FOCUS_WAIT_FRESH_MS;
+    } else {
+        pending = g_fx_unsure && g_fx_hwnd == focus &&
+                  g_fx_answer == FOCUS_UNKNOWN;
+    }
+    for (i = 0; i < FX_MUTE_MAX; ++i)
+        if (g_fx_mute[i] == focus)
+            pending = FALSE;
+    LeaveCriticalSection(&g_fx_cs);
+    return pending;
 }
 
 int uia_focus_wait(DWORD max_ms)

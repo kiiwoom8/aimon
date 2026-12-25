@@ -1161,6 +1161,11 @@ void uia_flush(POINT pt, UINT seq);
 void uia_flush_page(HWND page, UINT every_ms);
 int  uia_focus_state(void);
 int  uia_focus_wait(DWORD max_ms);
+// An answer for the current focus is still to come and can be asked for within within_ms (a key may be held for it,
+// keyhold.h). FALSE where the focus stayed unknown before, on our own windows and with a caret. Never waits.
+BOOL uia_focus_pending(DWORD within_ms);
+// How many final answers have arrived (keyhold.h KhGate).
+LONG uia_focus_settles(void);
 // Posts msg (wParam, lParam 0) to thread tid whenever an answer arrives, so a
 // key that typed while the focus was being asked for can still act on the
 // answer without the hook waiting for it; tid 0 turns it off. Never waits.

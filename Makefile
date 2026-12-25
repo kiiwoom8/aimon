@@ -26,7 +26,7 @@ $(TARGET): $(OBJS) $(RESOBJ)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 hint.o: labelbox.h
-input.o: popupkind.h latescroll.h
+input.o: popupkind.h latescroll.h keyhold.h
 uia.o: visscan.h scrollpick.h
 tray.o update.o zsync.o aimon_net.o: version.h
 
@@ -144,6 +144,14 @@ latescroll-test: tools/latescroll_test.exe
 tools/latescroll_test.exe: tools/latescroll_test.c latescroll.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/latescroll_test.c
 
+# Console check of keyhold.h: which bare keys wait for the focus answer, when they act and when they are typed.
+keyhold-test: tools/keyhold_test.exe tools/keyhold_input_test.exe
+	tools\keyhold_test.exe
+	tools/keyhold_input_test.exe
+
+tools/keyhold_test.exe: tools/keyhold_test.c keyhold.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/keyhold_test.c
+
 # The picture scan's rules (visscan.h, for apps that tell UI Automation next to nothing) on drawn pictures.
 visscan-test: tools/visscan_test.exe
 tools/visscan_test.exe: tools/visscan_test.c visscan.h
@@ -247,6 +255,10 @@ lock-test: tools/lock_test.exe
 tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/lock_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# ... and the same through input.c's own key handling, the focus answer stubbed (tools/keyhold_input_test.c).
+tools/keyhold_input_test.exe: tools/keyhold_input_test.c input.c keyhold.h $(LOCK_TEST_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/keyhold_input_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # Mouse mode over an open menu or a popup, the same way (tools/menu_steer_test.c)
 menu-steer-test: tools/menu_steer_test.exe
 	tools/menu_steer_test.exe
@@ -313,7 +325,7 @@ clean:
 	-@del /Q vim-uiaccess.exe 2>nul || true
 	-@del /Q tools\uia_probe.exe 2>nul || true
 	-@del /Q tools\scrollpick_test.exe 2>nul || true
-	-@del /Q tools\focus_probe.exe tools\latescroll_test.exe 2>nul || true
+	-@del /Q tools\focus_probe.exe tools\latescroll_test.exe tools\keyhold_test.exe tools\keyhold_input_test.exe 2>nul || true
 	-@del /Q tools\hint_check.exe 2>nul || true
 	-@del /Q tools\flush_probe.exe 2>nul || true
 	-@del /Q tools\load_probe.exe 2>nul || true
@@ -326,7 +338,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check focusprobe latescroll-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check focusprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

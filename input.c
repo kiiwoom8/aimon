@@ -3,6 +3,7 @@
 #include "aimon_text.h"
 #include "popupkind.h"
 #include "latescroll.h"
+#include "keyhold.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -291,8 +292,9 @@ enum {
 
 // OWN_HOLD: a scroll key that typed into a text field and may leave it
 // (hold_unfocus); its release still reaches the app.
+// OWN_HELD: a bare key kept from the app until the focus answer (keyhold.h).
 enum { OWN_NONE = 0, OWN_PASS, OWN_SWALLOW, OWN_MOVE, OWN_LEFT, OWN_CAPS, OWN_ALT_HELD,
-       OWN_HOLD };
+       OWN_HOLD, OWN_HELD };
 
 #define LEFT_SRC_NONE 0
 #define LEFT_SRC_KEY  1
@@ -406,6 +408,16 @@ static BareNote s_bnote;
 static volatile LONG s_bare_note_vk = 0;     // the key the last such notice is about (notice.c)
 // The presses one late scroll stands for; the movement thread takes it with that press's scroll minimum.
 static volatile LONG s_scroll_taps[6];
+
+// Bare keys kept from the app while the focus is asked for (keyhold.h): s_keys holds them, s_keys_timer is its time
+// limit, s_gate stops holding where that limit ran out. Hook, answer and timer are all on the input thread, and only
+// it types them again, so they stay ahead of every later key.
+static KeyHold s_keys;
+static KhGate s_gate;
+static UINT_PTR s_keys_timer = 0;
+static UINT s_ev_scan;          // of the key event in hand
+static BOOL s_ev_extended;
+#define KEY_REPLAY_SIGNATURE 0x414D4B48u    // dwExtraInfo of the keys typed again
 
 // Shift + g asked for the bottom while Shift was still held. It scrolls
 // through UI Automation on press (Shift does not matter there); the wheel
@@ -558,6 +570,9 @@ static void flag_set(volatile LONG *p, BOOL value)
 }
 
 static void input_vim_apply(void);
+static void keys_replay(int why);
+static BOOL hold_start(UINT vk);
+static void react_to_command(UINT vk, BOOL captured);
 
 // Paused, or the Vim module is off: either way no Vim feature acts.
 static BOOL vim_idle(void)
@@ -1853,6 +1868,7 @@ static void apply_locked(BOOL locked)
     if (!value)
         close_lock_event();
     if (value) {
+        keys_replay(KH_END);
         s_lock_event = CreateEventW(NULL, TRUE, TRUE, AIMON_LOCK_EVENT);
         leave_mouse_mode();
         shortcut_reset();
@@ -2871,6 +2887,12 @@ static BOOL handle_down(UINT vk)
         return TRUE;
     // Outside text fields the Alt keys below work without Alt.
     bare = base == 0 && bare_key_ok(vk);
+    // Still being asked: the key waits for the answer instead of typing, and the taps it may complete stay armed.
+    if (!bare && mods == 0 && s_bare_asked && hold_start(vk)) {
+        s_end_tap = end_tap;
+        s_center_tap = center_tap;
+        return TRUE;
+    }
     if (bare && bare_hint_key(vk)) {
         s_owner[vk] = OWN_SWALLOW;
         hint_hotkey_fire();
@@ -3094,6 +3116,11 @@ static BOOL handle_up(UINT vk)
         return TRUE;
     case OWN_SWALLOW:
         return TRUE;
+    case OWN_HELD:
+        // Its press is still waiting: the release waits behind it.
+        if (s_keys.n)
+            kh_push(&s_keys, vk, s_ev_scan, s_ev_extended, 1, GetTickCount(), s_keys.focus);
+        return TRUE;
     case OWN_ALT_HELD:
         if (s_alt_pending && !s_alt_consumed && !flag_get(&s_capture))
             send_alt_tap();
@@ -3103,6 +3130,172 @@ static BOOL handle_up(UINT vk)
     default:
         return FALSE;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Keys held for the focus answer (keyhold.h).
+
+static void keys_timer_stop(void)
+{
+    if (s_keys_timer)
+        KillTimer(NULL, s_keys_timer);
+    s_keys_timer = 0;
+}
+
+// An unmodified press of a key that does something without Alt, in handle_down: kept while the answer is still to
+// come. FALSE: it goes on as before (no answer coming, or the time limit ran out in this window before).
+static BOOL hold_start(UINT vk)
+{
+    const void *focus = (const void *)focus_hwnd_now();
+
+    if (s_bare_popup || !focus || !uia_focus_pending(KH_MS) ||
+        !kh_gate_open(&s_gate, focus, (unsigned)uia_focus_settles()))
+        return FALSE;
+    keys_timer_stop();
+    s_keys_timer = SetTimer(NULL, 0, KH_MS, NULL);
+    if (!s_keys_timer)
+        return FALSE;       // never without its time limit
+    kh_push(&s_keys, vk, s_ev_scan, s_ev_extended, 0, GetTickCount(), focus);
+    s_owner[vk] = OWN_HELD;
+    if (g_cfg.log)
+        app_log(L"bare keys: held while the focus is asked for");
+    return TRUE;
+}
+
+// A fresh press while keys are held: TRUE if it waits behind them (no second wait for the answer). Anything else
+// types them first.
+static BOOL hold_more(UINT vk)
+{
+    if (is_modifier(vk) || current_mods() != 0 || vk == g_cfg.mouse_mode_key ||
+        (!bare_hint_key(vk) && alt_key_action(vk) == ACT_NONE) ||
+        (const void *)focus_hwnd_now() != s_keys.focus ||
+        !kh_push(&s_keys, vk, s_ev_scan, s_ev_extended, 0, GetTickCount(), s_keys.focus))
+        return FALSE;
+    s_owner[vk] = OWN_HELD;
+    return TRUE;
+}
+
+// Types the held keys in the order pressed, ahead of whatever comes next: SendInput from the input thread queues
+// them before the event its hook has in hand and before any later key. Never call it from another thread. Keys
+// only, never a modifier; then what the app's getting them means, as for a key passed through (handle_down).
+static void keys_replay(int why)
+{
+    static const WCHAR *const names[] = { L"", L"", L"a text field", L"the app never says", L"no answer in time",
+                                          L"the focus moved", L"a menu, mode or modifier", L"another key",
+                                          L"a click", L"input stops" };
+    KeyHold k = s_keys;
+    INPUT in[KH_EVENTS];
+    BOOL down[KH_EVENTS];
+    DWORD now = GetTickCount();
+    int i;
+
+    if (!k.n)
+        return;
+    // Emptied first: SendInput runs our own hook before it returns.
+    memset(&s_keys, 0, sizeof(s_keys));
+    keys_timer_stop();
+    kh_replayed(&s_gate, why, k.focus, (unsigned)uia_focus_settles());
+    ZeroMemory(in, sizeof(in));
+    for (i = 0; i < k.n; ++i) {
+        in[i].type = INPUT_KEYBOARD;
+        in[i].ki.wVk = k.ev[i].vk;
+        in[i].ki.wScan = k.ev[i].scan;
+        in[i].ki.dwFlags = (k.ev[i].extended ? KEYEVENTF_EXTENDEDKEY : 0) | (k.ev[i].up ? KEYEVENTF_KEYUP : 0);
+        in[i].ki.dwExtraInfo = KEY_REPLAY_SIGNATURE;
+        down[i] = !k.ev[i].up && kh_still_down(&k, i);
+        if (down[i])
+            s_owner[k.ev[i].vk] = OWN_PASS;     // the app has its press now: it gets the release
+    }
+    if (SendInput((UINT)k.n, in, sizeof(INPUT)) != (UINT)k.n)
+        app_log(L"bare keys: the held keys could not be typed (error %lu)", GetLastError());
+    else if (g_cfg.log)
+        app_log(L"bare keys: held keys typed (%ls)", names[why]);
+    for (i = 0; i < k.n; ++i) {
+        UINT vk = k.ev[i].vk;
+        int act = alt_key_action(vk);
+        BOOL unsaid = why == KH_TIMEOUT || why == KH_UNKNOWN;
+        LsKept kept;
+
+        if (k.ev[i].up)
+            continue;
+        kept = ls_end(&s_late, &s_bnote);
+        if (unsaid && act == ACT_SCROLL_END) {
+            // The first g typed: a second one still goes to the top (handle_down).
+            if (s_end_tap && (DWORD)(now - s_end_tap_tick) <= (DWORD)g_cfg.scroll_end_tap_ms)
+                tap_defer(DEFER_TOP);
+            s_end_tap = TRUE;
+            s_end_tap_tick = now;
+        } else {
+            s_end_tap = FALSE;
+        }
+        if (!late_act(act)) {
+            focus_key_passed(vk, 0);
+        } else if (unsaid) {
+            // As if it had typed at once: it still scrolls if the answer comes soon.
+            ls_resume(&s_late, &s_bnote, kept);
+            bare_unknown_down(vk, act);
+        }
+        if (down[i] && why == KH_TEXT)
+            hold_key_down(vk, 0);
+    }
+    ahead_key_passed();
+}
+
+static int key_repeats(unsigned vk)
+{
+    return late_act(alt_key_action(vk));
+}
+
+// No text field after all: the held keys do what they do there, as if pressed now.
+static void keys_act(void)
+{
+    KeyHold k = s_keys;
+    unsigned vk;
+    int at = 0, taps, down;
+
+    memset(&s_keys, 0, sizeof(s_keys));
+    keys_timer_stop();
+    if (g_cfg.log)
+        app_log(L"bare keys: no text field, the held keys act");
+    while (kh_next(&k, &at, key_repeats, &vk, &taps, &down)) {
+        int act = alt_key_action(vk);
+
+        // Added: the movement thread may not have taken an earlier step's count yet.
+        if (late_act(act))
+            InterlockedExchangeAdd(&s_scroll_taps[act - ACT_SCROLL_UP], taps);
+        s_owner[vk] = OWN_NONE;
+        s_ev_scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+        s_ev_extended = FALSE;
+        if (handle_down(vk)) {
+            if (s_owner[vk] != OWN_HELD)    // held again: the focus changed under the step before
+                react_to_command(vk, FALSE);
+            if (!down)
+                handle_up(vk);      // a key still down is taken over: its release is swallowed
+        } else {
+            // Not expected right after a "no text field": the app gets the key after all.
+            keybd_event((BYTE)vk, (BYTE)s_ev_scan, 0, KEY_REPLAY_SIGNATURE);
+            if (!down)
+                keybd_event((BYTE)vk, (BYTE)s_ev_scan, KEYEVENTF_KEYUP, KEY_REPLAY_SIGNATURE);
+        }
+    }
+}
+
+// A focus answer, or the time limit (late): the held keys act, or are typed.
+static void keys_answer(BOOL late)
+{
+    int kind, why;
+
+    if (!s_keys.n)
+        return;
+    kind = uia_focus_state();
+    why = kh_decide(&s_keys, late ? s_keys.tick + KH_MS : GetTickCount(), (const void *)focus_hwnd_now(),
+                    vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) || current_mods() != 0 ||
+                        popup_open(TRUE, NULL),
+                    kind == FOCUS_UNKNOWN && (late || uia_focus_pending(KH_MS)), kind == FOCUS_TEXT, kind == FOCUS_OTHER);
+    if (why == KH_ACT)
+        keys_act();
+    else if (why != KH_WAIT)
+        keys_replay(why);
 }
 
 // ---------------------------------------------------------------------------
@@ -3262,8 +3455,14 @@ static BOOL handle_key(UINT vk, BOOL down, DWORD flags, UINT scan)
 
     if (vk > 255)
         return FALSE;
-    if (flags & LLKHF_INJECTED)
+    if (flags & LLKHF_INJECTED) {
+        // Another program types: the held keys go first. (0xE8 is our own menu mask.)
+        if (down && s_keys.n && vk != 0xE8)
+            keys_replay(KH_OTHER_KEY);
         return FALSE;
+    }
+    s_ev_scan = scan;
+    s_ev_extended = (flags & LLKHF_EXTENDED) != 0;
     if (!down && caps_watch_key(vk))
         caps_check_soon(vk);
     if (flag_get(&s_locked)) {
@@ -3287,6 +3486,15 @@ static BOOL handle_key(UINT vk, BOOL down, DWORD flags, UINT scan)
             } else if (vk != g_cfg.hint_hotkey.vk) {
                 prescan_cancel();
             }
+        }
+        // Held keys: a repeat of one is swallowed, another bare key waits behind them, anything else that would
+        // reach the app or act comes after them.
+        if (s_keys.n) {
+            if (repeat && s_owner[vk] != OWN_PASS && s_owner[vk] != OWN_NONE && s_owner[vk] != OWN_HOLD)
+                return TRUE;
+            if (!repeat && hold_more(vk))
+                return TRUE;
+            keys_replay(KH_OTHER_KEY);
         }
         if (vk == VK_LMENU) {
             if (repeat) {
@@ -3442,7 +3650,7 @@ static LRESULT CALLBACK kb_proc(int nCode, WPARAM wParam, LPARAM lParam)
             BOOL captured = flag_get(&s_capture);
             BOOL locked = flag_get(&s_locked);
             if (handle_key(k->vkCode, TRUE, k->flags, k->scanCode)) {
-                if (fresh && !is_modifier(vk) && (!locked || !flag_get(&s_locked)))
+                if (fresh && !is_modifier(vk) && s_owner[vk] != OWN_HELD && (!locked || !flag_get(&s_locked)))
                     react_to_command(vk, captured);
                 return 1;
             }
@@ -3459,6 +3667,7 @@ static void reset_key_state(void)
     int i;
 
     prescan_cancel();
+    keys_replay(KH_END);
     ZeroMemory(s_down, sizeof(s_down));
     ZeroMemory(s_owner, sizeof(s_owner));
     ZeroMemory(s_action, sizeof(s_action));
@@ -3692,8 +3901,10 @@ static LRESULT CALLBACK mouse_proc(int nCode, WPARAM wParam, LPARAM lParam)
                 InterlockedExchange(&s_tap_clicked, 1);
                 // A real button (ours are injected) ends what the keys knew of the last click of ours: the mouse hook and
                 // the keyboard hook run on the input thread, so no lock.
-                if (!(m->flags & LLMHF_INJECTED))
+                if (!(m->flags & LLMHF_INJECTED)) {
                     s_click_root = s_click_to = NULL;
+                    keys_replay(KH_CLICK);  // keys held for the focus answer go to where they were pressed
+                }
             }
         } else if ((m->dwExtraInfo & MI_WP_TOUCH) &&
                    !(m->flags & LLMHF_INJECTED)) {
@@ -6054,6 +6265,7 @@ static void cleanup_input(void)
 
     close_lock_event();
 
+    keys_replay(KH_END);
     leave_mouse_mode();
     uninstall_hook();
     if (s_mouse_hook) {
@@ -6186,6 +6398,7 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
     while ((result = GetMessageW(&msg, NULL, 0, 0)) > 0) {
         if (msg.hwnd == NULL) {
             if (msg.message == WM_INPUT_SET_MODE) {
+                keys_replay(KH_END);
                 set_mouse_mode(msg.wParam != 0);
                 continue;
             }
@@ -6195,6 +6408,7 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
             }
             if (msg.message == WM_INPUT_SET_PAUSED) {
                 if (msg.wParam) {
+                    keys_replay(KH_END);
                     prescan_cancel();
                     leave_mouse_mode();
                 }
@@ -6254,9 +6468,14 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
                 touch_edge_back(TRUE, none);
                 continue;
             }
+            if (msg.message == WM_TIMER && s_keys_timer && msg.wParam == s_keys_timer) {
+                keys_answer(TRUE);
+                continue;
+            }
             if (msg.message == WM_INPUT_FOCUS_ANSWER) {
                 tap_answer();
                 late_answer();
+                keys_answer(FALSE);
                 hold_answer();
                 continue;
             }
