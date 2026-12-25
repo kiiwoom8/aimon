@@ -90,20 +90,20 @@ tools/record_test.exe: tools/record_test.c recorder.c common.h
 # Console tool that lists what the element scan finds on the monitor under the cursor
 probe: tools/uia_probe.exe
 
-tools/uia_probe.exe: tools/uia_probe.c uia.c common.h visscan.h
+tools/uia_probe.exe: tools/uia_probe.c uia.c common.h visscan.h scrollpick.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/uia_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
 # Read-only: what the keys without Alt would decide for every focusable element of each window (uia.c's own rule)
 focusprobe: tools/focus_probe.exe
 
-tools/focus_probe.exe: tools/focus_probe.c uia.c common.h visscan.h
+tools/focus_probe.exe: tools/focus_probe.c uia.c common.h visscan.h scrollpick.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/focus_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
 # Console tool that times how the front Chrome window reports a scroll and
 # answers the hit tests of the settle wait (it scrolls the page one notch and back)
 flushprobe: tools/flush_probe.exe
 
-tools/flush_probe.exe: tools/flush_probe.c uia.c common.h
+tools/flush_probe.exe: tools/flush_probe.c uia.c common.h scrollpick.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/flush_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32 -lwinmm
 
 # Console tool that watches a Chromium page load: uia.c's page_busy and the
@@ -111,14 +111,14 @@ tools/flush_probe.exe: tools/flush_probe.c uia.c common.h
 # vim_post, which opens or closes the running vim mouse's hints by message
 loadprobe: tools/load_probe.exe tools/vim_post.exe
 
-tools/load_probe.exe: tools/load_probe.c uia.c common.h
+tools/load_probe.exe: tools/load_probe.c uia.c common.h scrollpick.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/load_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
 # Console tool that times content a Chromium page shows late: when it reaches
 # UI Automation and what the browser reports (late_probe.mjs drives it)
 lateprobe: tools/late_probe.exe
 
-tools/late_probe.exe: tools/late_probe.c uia.c common.h
+tools/late_probe.exe: tools/late_probe.c uia.c common.h scrollpick.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/late_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32 -loleacc
 
 tools/vim_post.exe: tools/vim_post.c common.h
@@ -127,7 +127,7 @@ tools/vim_post.exe: tools/vim_post.c common.h
 # Console tool that compares Chrome's DOM with what the scan finds (hint_check.mjs)
 check: tools/hint_check.exe
 
-tools/hint_check.exe: tools/hint_check.c uia.c common.h labelbox.h visscan.h
+tools/hint_check.exe: tools/hint_check.c uia.c common.h labelbox.h visscan.h scrollpick.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/hint_check.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
 # Console check of popupkind.h, whether an owned window above the foreground counts as an open menu (input.c
@@ -312,6 +312,7 @@ clean:
 	-@del /Q *.o 2>nul || true
 	-@del /Q vim-uiaccess.exe 2>nul || true
 	-@del /Q tools\uia_probe.exe 2>nul || true
+	-@del /Q tools\scrollpick_test.exe 2>nul || true
 	-@del /Q tools\focus_probe.exe tools\latescroll_test.exe 2>nul || true
 	-@del /Q tools\hint_check.exe 2>nul || true
 	-@del /Q tools\flush_probe.exe 2>nul || true
@@ -325,7 +326,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check focusprobe latescroll-test icon bubble-preview popup-test menu-steer-test visscan-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check focusprobe latescroll-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

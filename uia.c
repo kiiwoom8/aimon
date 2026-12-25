@@ -6239,11 +6239,15 @@ static void scroll_collect(IUIAutomation *automation,
     IUIAutomationElement *root_el = NULL;
     IUIAutomationElementArray *array = NULL;
     RECT win;
+    DWORD pid = 0;
     int i, n = 0;
 
     *items = NULL;
     *count = 0;
     *cap = 0;
+    GetWindowThreadProcessId(root, &pid);
+    if (pid == GetCurrentProcessId())
+        return;
     if (!GetWindowRect(root, &win))
         return;
     if (FAILED(automation->lpVtbl->ElementFromHandle(
@@ -6709,6 +6713,12 @@ HWND uia_scroll_root(POINT pt)
     if (!root) {
         root = GetForegroundWindow();
         root = root ? GetAncestor(root, GA_ROOT) : NULL;
+        if (root) {
+            pid = 0;
+            GetWindowThreadProcessId(root, &pid);
+            if (pid == GetCurrentProcessId())
+                root = NULL;
+        }
     }
     return root;
 }
@@ -6999,6 +7009,12 @@ static BOOL scroll_end_pick(IUIAutomation *automation,
     root = uia_scroll_root(pt);
     if (!root || !IsWindow(root))
         return FALSE;
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(root, &pid);
+        if (pid == GetCurrentProcessId())
+            return FALSE;
+    }
     has_win = GetWindowRect(root, &win);
     if (!has_win)
         return FALSE;

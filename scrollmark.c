@@ -5,7 +5,6 @@
 // SendMessage. Fades out over ~450 ms; suppresses repeats for the same rect
 // within 2 s.
 #include "common.h"
-#include "aimon_theme.h"
 #include <stdlib.h>
 #include <string.h>
 
