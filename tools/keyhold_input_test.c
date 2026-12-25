@@ -225,11 +225,28 @@ int main(void)
     CHECK(down('K') && typed("j+ j-") && !s_keys.n, L"hints came: the held key is typed, the next is a hint letter");
 
     fresh();
-    down('F'); up('F'); down('J'); up('J'); down('J'); up('J');
+    down('F'); up('F');
+    CHECK(down('J') && typed("f+ f-") && !flag_get(&s_capture), L"f then j: nothing waits behind the hint key");
+    answer(FOCUS_OTHER);
+    CHECK(!flag_get(&s_capture) && scrolling(act_j), L"... f was typed, j scrolls");
+    up('J');
+
+    fresh();
+    down('J'); up('J');
+    CHECK(down('F') && typed("j+ j-"), L"j then f: j is typed, f waits alone");
+    answer(FOCUS_OTHER);
+    CHECK(flag_get(&s_capture) && g_nsent == 2, L"... and opens the hints");
+
+    fresh();
+    down('F'); up('F');
+    for (i = 0; i < 2; ++i) {       // behind the hint key all the same: the keys after it are hint letters
+        kh_push(&s_keys, 'J', 30, 0, 0, GetTickCount(), s_keys.focus);
+        kh_push(&s_keys, 'J', 30, 0, 1, GetTickCount(), s_keys.focus);
+    }
     before = taps(act_j);
     answer(FOCUS_OTHER);
     CHECK(flag_get(&s_capture) && !g_nsent && taps(act_j) == before,
-          L"f j j: hint letters, and no scroll count left behind");
+          L"hints opened mid-queue: no key scrolls, no scroll count left behind");
 
     fresh();
     g_pending = 0;

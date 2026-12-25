@@ -3164,11 +3164,12 @@ static BOOL hold_start(UINT vk)
 
 // A fresh press while keys are held: TRUE if it waits behind them (no second wait for the answer). Anything else
 // types them first, as does any key once hints, mouse mode or a pause came from elsewhere (tray, control window).
+// The hint key opens the hints at once, so no key waits behind it and it waits behind none.
 static BOOL hold_more(UINT vk)
 {
     if (vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) ||
         is_modifier(vk) || current_mods() != 0 || vk == g_cfg.mouse_mode_key ||
-        (!bare_hint_key(vk) && alt_key_action(vk) == ACT_NONE) ||
+        bare_hint_key(vk) || bare_hint_key(s_keys.ev[0].vk) || alt_key_action(vk) == ACT_NONE ||
         (const void *)focus_hwnd_now() != s_keys.focus ||
         !kh_push(&s_keys, vk, s_ev_scan, s_ev_extended, 0, GetTickCount(), s_keys.focus))
         return FALSE;
