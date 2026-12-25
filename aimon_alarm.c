@@ -623,7 +623,7 @@ static BOOL fetch_due(const char *k)
         }
         if (!g_ftry[i].k[0]) free_at = i;
     }
-    snprintf(g_ftry[free_at].k, sizeof(g_ftry[free_at].k), "%s", k);
+    snprintf(g_ftry[free_at].k, sizeof(g_ftry[free_at].k), "%.64s", k);   // a key is 64 hex digits; the bound is for the compiler
     g_ftry[free_at].at = now | 1;
     return TRUE;
 }

@@ -900,7 +900,7 @@ int tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int 
     aimon_buf_str(&a, t->k);
     aimon_buf_str(&a, "\",\"n\":");
     aimon_buf_json(&a, t->n);
-    snprintf(args, sizeof(args), ",\"size\":%I64d}", (long long)sz.QuadPart);
+    snprintf(args, sizeof(args), ",\"size\":%ld}", (long)sz.QuadPart);   // at most TONE_MAX_BYTES (checked above): a long holds it
     aimon_buf_str(&a, args);
     u8 = a.failed ? NULL : a.p;
     ans = u8 ? tailmon_call("alarmToneBegin", u8, slot, why, cch) : NULL;

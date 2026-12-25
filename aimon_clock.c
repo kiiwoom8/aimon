@@ -576,6 +576,8 @@ static void set_patch(const char *id, int mask, const ClItem *p) { set_patch_fil
 
 static BOOL ready(void) { return aimon_signed_in() && g_cfg.module_alarm; }
 
+static void put_ll(AimonBuf *b, long long v);
+
 static void put_json_item_patch(AimonBuf *a, const ClJob *j)
 {
     char u8[400];
@@ -595,13 +597,15 @@ static void put_json_item_patch(AimonBuf *a, const ClJob *j)
     if (j->mask & PM_TONE) {
         SEP();
         if (j->p.has_tone) {
-            char pt[64];
             aimon_buf_str(a, "\"tone\":{\"k\":");
             aimon_buf_json(a, j->p.tone.k);
             aimon_buf_str(a, ",\"n\":");
             aimon_buf_json(a, j->p.tone.n);
-            snprintf(pt, sizeof(pt), ",\"s\":%I64d,\"e\":%I64d}", j->p.tone.s, j->p.tone.e);
-            aimon_buf_str(a, pt);
+            aimon_buf_str(a, ",\"s\":");   // by hand: %I64d fails mingw-w64's format check, %lld the msvcrt of MinGW.org
+            put_ll(a, j->p.tone.s);
+            aimon_buf_str(a, ",\"e\":");
+            put_ll(a, j->p.tone.e);
+            aimon_buf_str(a, "}");
         } else aimon_buf_str(a, "\"tone\":null");
     }
     aimon_buf_str(a, "}");
