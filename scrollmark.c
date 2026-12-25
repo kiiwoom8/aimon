@@ -3,7 +3,7 @@
 // One layered, click-through, no-activate, topmost window on the UI thread,
 // driven by WM_APP_SCROLL_MARK posted from the movement thread. No UIA and no
 // SendMessage. Fades out over ~450 ms; suppresses repeats for the same rect
-// within 2 s.
+// until SM_QUIET_MS of quiet on that rect.
 #include "common.h"
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +13,9 @@
 #define SM_FRAME_MS      16
 #define SM_HOLD_MS       90
 #define SM_TOTAL_MS      450
-#define SM_COOLDOWN_MS   2000
+// Guess: flash again on the same rect only after this much quiet between
+// redirected presses (refreshed on every request, shown or suppressed).
+#define SM_QUIET_MS      8000
 #define SM_MAX_DIM       8192
 #define SM_PEAK_ALPHA    224
 
@@ -29,7 +31,8 @@ void scrollmark_post(const RECT *rc)
     HWND wnd = g_main_wnd;
     RECT *copy;
 
-    if (!rc || !wnd || rc->right <= rc->left || rc->bottom <= rc->top)
+    if (!g_cfg.scroll_frame || !rc || !wnd ||
+        rc->right <= rc->left || rc->bottom <= rc->top)
         return;
     copy = (RECT *)malloc(sizeof(*copy));
     if (!copy)
@@ -240,7 +243,8 @@ static void scrollmark_show(const RECT *rc)
     UINT dpi;
     DWORD now;
 
-    if (!rc || rc->right <= rc->left || rc->bottom <= rc->top)
+    if (!g_cfg.scroll_frame || !rc ||
+        rc->right <= rc->left || rc->bottom <= rc->top)
         return;
     mon = MonitorFromRect(rc, MONITOR_DEFAULTTONEAREST);
     ZeroMemory(&mi, sizeof(mi));
@@ -257,9 +261,12 @@ static void scrollmark_show(const RECT *rc)
         return;
 
     now = GetTickCount();
-    if (g_has_last && EqualRect(&r, &g_last_rc) &&
-        (DWORD)(now - g_last_tick) < SM_COOLDOWN_MS)
-        return;
+    if (g_has_last && EqualRect(&r, &g_last_rc)) {
+        BOOL quiet = (DWORD)(now - g_last_tick) >= SM_QUIET_MS;
+        g_last_tick = now;
+        if (!quiet)
+            return;
+    }
 
     if (!ensure_window())
         return;

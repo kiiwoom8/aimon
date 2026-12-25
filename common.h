@@ -249,7 +249,9 @@ typedef struct {
     int    smooth_scroll;      // 1 = small steps once per display frame; default 1
     int    alt_scroll;         // 1 = Alt + move keys scroll anywhere, Alt + u/d fast; default 1
     int    alt_scroll_auto;    // 1 = Alt scrolling goes to the nearest scrollable area in
-                               // line with the pointer; default 1
+                               // line with the pointer (or the window's dominant area); default 1
+    int    scroll_frame;       // 1 = flash a thin frame around the picked area when a scroll
+                               // or top/bottom jump is redirected away from the pointer; default 1
     int    alt_nav;            // 1 = Alt + key_left / key_right go back / forward (Alt+Left /
                                // Alt+Right) and Alt + the side scroll keys scroll sideways;
                                // default 1

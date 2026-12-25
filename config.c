@@ -618,6 +618,7 @@ void config_set_defaults(Config *c)
     c->smooth_scroll = 1;
     c->alt_scroll = 1;
     c->alt_scroll_auto = 1;
+    c->scroll_frame = 1;
     c->alt_nav = 1;
     c->bare_keys = 1;
     c->shortcut_paste = 1;
@@ -1360,6 +1361,8 @@ static void process_mouse(Config *c, int line, const WCHAR *key,
         apply_bool(&c->alt_scroll, line, key, val);
     else if (_wcsicmp(key, L"alt_scroll_auto") == 0)
         apply_bool(&c->alt_scroll_auto, line, key, val);
+    else if (_wcsicmp(key, L"scroll_frame") == 0)
+        apply_bool(&c->scroll_frame, line, key, val);
     else if (_wcsicmp(key, L"alt_nav") == 0)
         apply_bool(&c->alt_nav, line, key, val);
     else if (_wcsicmp(key, L"bare_keys") == 0)
@@ -2246,6 +2249,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; only an area in line with the pointer or right beside it counts. The\r\n");
     appendf(buf, cch, L"; scroll starts under the pointer at once and moves there once found.\r\n");
     appendf(buf, cch, L"alt_scroll_auto = %d\r\n", d.alt_scroll_auto ? 1 : 0);
+    appendf(buf, cch, L"; 1 = flash a thin frame around the picked area when a scroll or\r\n");
+    appendf(buf, cch, L"; top/bottom jump is redirected away from the pointer; 0 = no frame.\r\n");
+    appendf(buf, cch, L"scroll_frame = %d\r\n", d.scroll_frame ? 1 : 0);
     appendf(buf, cch, L"; 1 = Alt + h / Alt + l go back / forward (as Alt+Left / Alt+Right) in\r\n");
     appendf(buf, cch, L"; browsers, Explorer and most apps, and Alt + , / Alt + . scroll left /\r\n");
     appendf(buf, cch, L"; right instead. 0 = Alt + h / Alt + l scroll left / right.\r\n");
