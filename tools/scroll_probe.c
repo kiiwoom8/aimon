@@ -30,7 +30,7 @@ static void set_dpi_awareness(void)
     if (!user32)
         return;
     ctx_fn = (SetDpiCtxFn)(void *)GetProcAddress(user32, "SetProcessDpiAwarenessContext");
-    if (ctx_fn && ctx_fn((HANDLE)-4))
+    if (ctx_fn && ctx_fn((HANDLE)(INT_PTR)-4))
         return;
     aware_fn = (SetDpiAwareFn)(void *)GetProcAddress(user32, "SetProcessDPIAware");
     if (aware_fn)
