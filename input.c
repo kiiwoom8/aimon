@@ -4386,6 +4386,14 @@ static DWORD WINAPI movement_thread(LPVOID param)
     HCURSOR hand = NULL;
     RECT target_rc = { 0, 0, 0, 0 };
     BOOL aim_is_jump = FALSE;
+    // A4 smooth scroll: 0 = run, 1 = tap ease-out, 2 = held soft stop.
+    unsigned char scrMode[6] = { 0 };
+    DWORD scrEaseStartUs[6] = { 0 };
+    double scrEaseBase[6] = { 0 };
+    double scrEaseSpan[6] = { 0 };
+    double scrEaseDurUs[6] = { 0 };
+    double scrCoastDone[6] = { 0 };
+    double scrLastSp[6] = { 0 };
     BOOL magArmed = FALSE, magHold = FALSE, magFixed = FALSE;
     BOOL magBackDue = FALSE;
     POINT magBack = { 0, 0 };
@@ -4523,9 +4531,12 @@ static DWORD WINAPI movement_thread(LPVOID param)
                             scrFed[idx] -= owed;
                             if (scrFed[idx] < 0.0)
                                 scrFed[idx] = 0.0;
+                            scrMode[idx] = 0;
                         } else if (!(sf & (1 << idx))) {
                             scrMin[idx] = owed;
                             scrFed[idx] = 0.0;
+                            scrMode[idx] = 0;
+                            scrLastSp[idx] = 0.0;
                             scrStartUs[idx] = now_us;
                             scrLastUs[idx] = now_us;
                             scrActive[idx] = 1;
@@ -4565,10 +4576,14 @@ static DWORD WINAPI movement_thread(LPVOID param)
                 magArmed = FALSE;
                 magPrevKeys = 0;
                 trail.count = 0;
-                // A glide does not survive a suspend; the gap would otherwise
-                // arrive all at once.
+                // A glide or soft stop does not survive a suspend; the gap
+                // would otherwise arrive all at once.
                 for (idx = 0; idx < 6; idx++) {
                     scrOwed[idx] = 0.0;
+                    if (scrMode[idx] == 2) {
+                        scrMode[idx] = 0;
+                        scrActive[idx] = 0;
+                    }
                     if (!scrJump[idx])
                         continue;
                     scrJump[idx] = 0;
@@ -4808,10 +4823,23 @@ static DWORD WINAPI movement_thread(LPVOID param)
                     // path too, so a count never stays for a later one.
                     taps = InterlockedExchange(&s_scroll_taps[idx], 0);
 
-                    // Any new press ends a jump still gliding there; its
-                    // accumulator is dropped so the next stream starts clean.
-                    // Jumps are vertical only.
+                    // Any new press ends a jump still gliding there and any
+                    // soft-stop coast on the same axis so reversing feels instant.
                     for (j = 0; j < 6; j++) {
+                        if (scrMode[j] == 2 &&
+                            scroll_vertical(j) == scroll_vertical(idx)) {
+                            scrMode[j] = 0;
+                            scrActive[j] = 0;
+                            if (scroll_vertical(idx)) {
+                                if ((scroll_notch(idx) > 0 && scrAccY < 0.0) ||
+                                    (scroll_notch(idx) < 0 && scrAccY > 0.0))
+                                    scrAccY = 0.0;
+                            } else {
+                                if ((scroll_notch(idx) > 0 && scrAccX < 0.0) ||
+                                    (scroll_notch(idx) < 0 && scrAccX > 0.0))
+                                    scrAccX = 0.0;
+                            }
+                        }
                         if (!scrJump[j])
                             continue;
                         scrJump[j] = 0;
@@ -4858,6 +4886,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                                 // time.
                                 scrActive[0] = scrActive[1] = 0;
                                 scrActive[4] = scrActive[5] = 0;
+                                scrMode[0] = scrMode[1] = 0;
+                                scrMode[4] = scrMode[5] = 0;
                                 scrAccY = 0.0;
                                 QueryPerformanceCounter(&now);
                                 prev = now;
@@ -4943,6 +4973,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                                 // does, and leave the rest to UI Automation.
                                 scrActive[0] = scrActive[1] = 0;
                                 scrActive[4] = scrActive[5] = 0;
+                                scrMode[0] = scrMode[1] = 0;
+                                scrMode[4] = scrMode[5] = 0;
                                 scrAccY = 0.0;
                                 continue;
                             }
@@ -4952,6 +4984,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                             // the whole jump at once.
                             scrActive[0] = scrActive[1] = 0;
                             scrActive[4] = scrActive[5] = 0;
+                            scrMode[0] = scrMode[1] = 0;
+                            scrMode[4] = scrMode[5] = 0;
                             scrAccY = 0.0;
                             delta = idx == 4 ? 32760 : -32760;
                             dir_aimed = (aimed & (1 << idx)) != 0;
@@ -4971,6 +5005,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                             scrollmark_post(&target_rc);
                         scrActive[0] = scrActive[1] = 0;
                         scrActive[idx == 4 ? 5 : 4] = 0;
+                        scrMode[0] = scrMode[1] = 0;
+                        scrMode[4] = scrMode[5] = 0;
                         scrActive[idx] = 1;
                         scrJump[idx] = 1;
                         scrJumpStartUs[idx] = now_us;
@@ -4981,6 +5017,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                     }
                     scrMin[idx] = (double)abs(scroll_notch(idx)) * (taps > 1 ? taps : 1);
                     scrFed[idx] = 0.0;
+                    scrMode[idx] = 0;
+                    scrLastSp[idx] = 0.0;
                     scrStartUs[idx] = now_us;
                     scrLastUs[idx] = now_us;
                     scrActive[idx] = 1;
@@ -5040,9 +5078,153 @@ static DWORD WINAPI movement_thread(LPVOID param)
                     }
                     continue;
                 }
-                if (!held && scrFed[idx] >= scrMin[idx]) {
-                    // Released after the minimum: stop right away.
-                    scrActive[idx] = 0;
+                if (!g_cfg.smooth_scroll) {
+                    if (scrMode[idx] == 2) {
+                        scrMode[idx] = 0;
+                        scrActive[idx] = 0;
+                        continue;
+                    }
+                    scrMode[idx] = 0;
+                }
+                if (idx == 4 || idx == 5) {
+                    base = fast_base;
+                    maximum = fast_max;
+                } else {
+                    base = scroll_base;
+                    maximum = scroll_max;
+                }
+                if (!held && scrMode[idx] == 0) {
+                    if (!g_cfg.smooth_scroll) {
+                        if (scrFed[idx] >= scrMin[idx]) {
+                            scrActive[idx] = 0;
+                            continue;
+                        }
+                    } else if (scrFed[idx] >= scrMin[idx]) {
+                        // Held key released: brief exponential soft stop
+                        // (<= 60 wheel units, tau = 50 ms) instead of a cut.
+                        double v0 = scrLastSp[idx] > 0.0 ? scrLastSp[idx] : base;
+                        double span = v0 * 0.050;
+
+                        if (span > 60.0)
+                            span = 60.0;
+                        if (span < 1.0) {
+                            scrActive[idx] = 0;
+                            continue;
+                        }
+                        scrMode[idx] = 2;
+                        scrEaseStartUs[idx] = now_us;
+                        scrEaseSpan[idx] = span;
+                        scrCoastDone[idx] = 0.0;
+                        scrLastUs[idx] = now_us;
+                        continue;
+                    } else {
+                        // Tap released before its notch finished: ease-out curve
+                        // matching current velocity, landing on scrMin[idx] exact.
+                        double rem = scrMin[idx] - scrFed[idx];
+                        double v0 = scrLastSp[idx] > 0.0 ? scrLastSp[idx] : base;
+                        double dur_us;
+
+                        if (rem <= SCROLL_EPS) {
+                            scrFed[idx] = scrMin[idx];
+                            scrActive[idx] = 0;
+                            continue;
+                        }
+                        dur_us = v0 > 1.0 ? (2.0 * rem / v0 * 1000000.0) : 100000.0;
+                        if (dur_us > 250000.0)
+                            dur_us = 250000.0;
+                        if (dur_us < 20000.0 && rem > 1.0)
+                            dur_us = 20000.0;
+                        scrMode[idx] = 1;
+                        scrEaseStartUs[idx] = now_us;
+                        scrEaseBase[idx] = scrFed[idx];
+                        scrEaseSpan[idx] = rem;
+                        scrEaseDurUs[idx] = dur_us;
+                        scrLastUs[idx] = now_us;
+                        continue;
+                    }
+                }
+                if (scrMode[idx] == 2) {
+                    double t_us, done, cdelta;
+
+                    last_us = scrLastUs[idx];
+                    scrLastUs[idx] = now_us;
+                    if (held || (DWORD)(now_us - last_us) >
+                                (DWORD)(SUSPEND_RESET_SEC * 1000000.0)) {
+                        scrMode[idx] = 0;
+                        if (!held)
+                            scrActive[idx] = 0;
+                        continue;
+                    }
+                    t_us = (double)(DWORD)(now_us - scrEaseStartUs[idx]);
+                    done = scrEaseSpan[idx] * (1.0 - exp(-t_us / 50000.0));
+                    cdelta = done - scrCoastDone[idx];
+                    if (cdelta > 0.0) {
+                        scrCoastDone[idx] = done;
+                        dir = scroll_notch(idx) < 0 ? -1.0 : 1.0;
+                        dir_aimed = (aimed & (1 << idx)) != 0;
+                        if (scroll_vertical(idx)) {
+                            scrAccY += dir * cdelta;
+                            if (dir_aimed)
+                                scrAimY = TRUE;
+                        } else {
+                            scrAccX += dir * cdelta;
+                            if (dir_aimed)
+                                scrAimX = TRUE;
+                        }
+                    }
+                    if (t_us >= 200000.0 ||
+                        scrEaseSpan[idx] - scrCoastDone[idx] < 0.5) {
+                        scrMode[idx] = 0;
+                        scrActive[idx] = 0;
+                    }
+                    continue;
+                }
+                if (scrMode[idx] == 1) {
+                    double t_us, u;
+
+                    last_us = scrLastUs[idx];
+                    scrLastUs[idx] = now_us;
+                    if ((DWORD)(now_us - last_us) >
+                        (DWORD)(SUSPEND_RESET_SEC * 1000000.0)) {
+                        delta = scrMin[idx] - scrFed[idx];
+                        scrFed[idx] = scrMin[idx];
+                        scrMode[idx] = 0;
+                        scrActive[idx] = 0;
+                    } else {
+                        t_us = (double)(DWORD)(now_us - scrEaseStartUs[idx]);
+                        u = scrEaseDurUs[idx] > 0.0 ? t_us / scrEaseDurUs[idx] : 1.0;
+                        if (u >= 1.0) {
+                            delta = scrMin[idx] - scrFed[idx];
+                            scrFed[idx] = scrMin[idx];
+                            scrMode[idx] = 0;
+                            scrActive[idx] = 0;
+                        } else {
+                            double k = 1.0 - u;
+                            double want = scrEaseBase[idx] +
+                                          scrEaseSpan[idx] * (1.0 - k * k);
+                            if (want > scrMin[idx])
+                                want = scrMin[idx];
+                            delta = want - scrFed[idx];
+                            if (delta < 0.0)
+                                delta = 0.0;
+                            scrFed[idx] += delta;
+                        }
+                    }
+                    if (delta > 0.0) {
+                        if (aim_asking && (auto_bits & (1 << idx)))
+                            scrOwed[idx] += delta;
+                        dir = scroll_notch(idx) < 0 ? -1.0 : 1.0;
+                        dir_aimed = (aimed & (1 << idx)) != 0;
+                        if (scroll_vertical(idx)) {
+                            scrAccY += dir * delta;
+                            if (dir_aimed)
+                                scrAimY = TRUE;
+                        } else {
+                            scrAccX += dir * delta;
+                            if (dir_aimed)
+                                scrAimX = TRUE;
+                        }
+                    }
                     continue;
                 }
 
@@ -5055,15 +5237,9 @@ static DWORD WINAPI movement_thread(LPVOID param)
                 if (dt_i <= 0.0)
                     continue;
                 elapsed_ms = (double)(DWORD)(now_us - scrStartUs[idx]) / 1000.0;
-                if (idx == 4 || idx == 5) {
-                    base = fast_base;
-                    maximum = fast_max;
-                } else {
-                    base = scroll_base;
-                    maximum = scroll_max;
-                }
                 sp = scroll_speed_for(elapsed_ms, base, maximum,
                                       accel_time, curve);
+                scrLastSp[idx] = sp;
                 delta = sp * dt_i;
                 if (!held) {
                     // A tap keeps going until its minimum is delivered, and
@@ -5141,6 +5317,17 @@ static DWORD WINAPI movement_thread(LPVOID param)
                             send_wheel(FALSE, part);
                         dx -= part;
                     }
+                    // Drop sub-unit fractional dust left by a finished soft
+                    // stop once its axis is idle, so the next tap stays exact.
+                    if (!scrActive[0] && !scrActive[1] &&
+                        !scrActive[4] && !scrActive[5] &&
+                        scrAccY > -1.0 + SCROLL_EPS &&
+                        scrAccY < 1.0 - SCROLL_EPS)
+                        scrAccY = 0.0;
+                    if (!scrActive[2] && !scrActive[3] &&
+                        scrAccX > -1.0 + SCROLL_EPS &&
+                        scrAccX < 1.0 - SCROLL_EPS)
+                        scrAccX = 0.0;
                 }
             } else {
                 // Whole notches only, one per event, rounding up.
