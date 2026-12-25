@@ -6291,6 +6291,153 @@ static void scroll_collect(IUIAutomation *automation,
     root_el->lpVtbl->Release(root_el);
 }
 
+// Win32 descendant-window fallback (guess): runs only when UI Automation found
+// 0 scroll areas for root (e.g. KakaoTalk's custom-drawn lists). Pure read-only
+// window queries only (GetClassNameW, GetWindowRect, GetWindowLongW,
+// IsWindowVisible, GetWindow/GetParent); never sends a message to the app.
+static BOOL scroll_child_visible(HWND child, HWND root, BOOL allow_hidden_root)
+{
+    HWND w;
+
+    if (!allow_hidden_root)
+        return IsWindowVisible(child);
+    for (w = child; w && w != root; w = GetParent(w)) {
+        if (!(GetWindowLongW(w, GWL_STYLE) & WS_VISIBLE))
+            return FALSE;
+    }
+    return w == root;
+}
+
+static BOOL scroll_class_has_scroll(const WCHAR *cls)
+{
+    static const WCHAR needle[] = L"scroll";
+    int i, j;
+
+    for (i = 0; cls[i]; ++i) {
+        for (j = 0; needle[j]; ++j) {
+            WCHAR c = cls[i + j];
+            if (c >= L'A' && c <= L'Z')
+                c = (WCHAR)(c - L'A' + L'a');
+            if (c != needle[j])
+                break;
+        }
+        if (!needle[j])
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static int scroll_win32_bars(HWND parent, HWND root, const RECT *win,
+                             SpRect prc, int dpi, BOOL allow_hidden_root)
+{
+    HWND c;
+    int seen = 0, mask = 0;
+
+    for (c = GetWindow(parent, GW_CHILD); c && seen < 32 && mask != 3;
+         c = GetWindow(c, GW_HWNDNEXT), ++seen) {
+        WCHAR cls[64];
+        RECT br;
+        SpRect brc;
+
+        if (!scroll_child_visible(c, root, allow_hidden_root))
+            continue;
+        cls[0] = 0;
+        if (!GetClassNameW(c, cls, 64) || !scroll_class_has_scroll(cls))
+            continue;
+        if (!GetWindowRect(c, &br) || !IntersectRect(&br, &br, win))
+            continue;
+        brc.l = (int)br.left;
+        brc.t = (int)br.top;
+        brc.r = (int)br.right;
+        brc.b = (int)br.bottom;
+        mask |= sp_bar_kind(prc, brc, dpi);
+    }
+    return mask;
+}
+
+typedef struct {
+    HWND        root;
+    RECT        win;
+    int         dpi;
+    BOOL        allow_hidden_root;
+    int         visited;
+    ScrollArea **items;
+    int        *count;
+    int        *cap;
+} ScrollWin32Ctx;
+
+static BOOL CALLBACK scroll_win32_enum(HWND child, LPARAM lp)
+{
+    ScrollWin32Ctx *ctx = (ScrollWin32Ctx *)lp;
+    RECT rc;
+    SpRect prc;
+    LONG style;
+    int v = 0, h = 0, bars;
+    ScrollArea area;
+
+    if (ctx->visited >= 512)
+        return FALSE;
+    ++ctx->visited;
+    if (!scroll_child_visible(child, ctx->root, ctx->allow_hidden_root))
+        return TRUE;
+    if (!GetWindowRect(child, &rc) || !IntersectRect(&rc, &rc, &ctx->win))
+        return TRUE;
+    if (rc.right - rc.left < SCROLL_MIN_SIZE ||
+        rc.bottom - rc.top < SCROLL_MIN_SIZE)
+        return TRUE;
+
+    style = GetWindowLongW(child, GWL_STYLE);
+    if (style & WS_VSCROLL)
+        v = 1;
+    if (style & WS_HSCROLL)
+        h = 1;
+    prc.l = (int)rc.left;
+    prc.t = (int)rc.top;
+    prc.r = (int)rc.right;
+    prc.b = (int)rc.bottom;
+    if (!v || !h) {
+        bars = scroll_win32_bars(child, ctx->root, &ctx->win, prc, ctx->dpi,
+                                 ctx->allow_hidden_root);
+        if (bars & 1)
+            v = 1;
+        if (bars & 2)
+            h = 1;
+    }
+    if (!v && !h)
+        return TRUE;
+    area.rc = prc;
+    area.vertical = v;
+    area.horizontal = h;
+    if (!scroll_list_add(ctx->items, ctx->count, ctx->cap, &area))
+        return FALSE;
+    return TRUE;
+}
+
+static void scroll_collect_win32(HWND root, BOOL allow_hidden_root,
+                                 ScrollArea **items, int *count, int *cap)
+{
+    ScrollWin32Ctx ctx;
+    DWORD pid = 0;
+    HMONITOR mon;
+
+    GetWindowThreadProcessId(root, &pid);
+    if (pid == GetCurrentProcessId())
+        return;
+    if (!allow_hidden_root && (!IsWindowVisible(root) || IsIconic(root)))
+        return;
+    ZeroMemory(&ctx, sizeof(ctx));
+    if (!GetWindowRect(root, &ctx.win))
+        return;
+    ctx.root = root;
+    mon = MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+    ctx.dpi = mon ? (int)dpi_for_monitor(mon) : 96;
+    ctx.allow_hidden_root = allow_hidden_root;
+    ctx.items = items;
+    ctx.count = count;
+    ctx.cap = cap;
+    EnumChildWindows(root, scroll_win32_enum, (LPARAM)&ctx);
+}
+
 static ScrollCache *scroll_cache_find(HWND root)
 {
     int i;
@@ -6569,6 +6716,8 @@ static DWORD WINAPI scroll_worker(void *arg)
         if (ready)
             scroll_collect(automation, condition, cache, root,
                            &items, &count, &cap);
+        if (count == 0)
+            scroll_collect_win32(root, FALSE, &items, &count, &cap);
 
         EnterCriticalSection(&g_sc_cs);
         {

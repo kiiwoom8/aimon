@@ -159,11 +159,48 @@ static void test_empty_client_fallback(void)
     }
 }
 
+static void test_win32_bar_heuristic(void)
+{
+    // KakaoTalk measured tree (main 392x642, shown list 325x524, _EVA_CustomScrollCtrl 14x524)
+    SpRect kt_win  = { 0, 0, 392, 642 };
+    SpRect kt_cl   = { 1, 1, 391, 641 };
+    SpRect kt_list = { 66, 84, 391, 608 };     // 325x524 = 170,300 (67.7% of 392x642)
+    SpRect kt_bar  = { 377, 84, 391, 608 };    // 14x524
+    SpRect zero_bar = { 391, 84, 391, 84 };    // 0x0 bar (nothing to scroll)
+    SpRect hdr     = { 66, 0, 391, 40 };       // 325x40 header
+    SpRect hdr_bar = { 66, 40, 391, 40 };      // 325x0 bar
+    SpRect h_bar   = { 66, 594, 370, 608 };    // 304x14 horizontal bar
+    SpRect wide_ch = { 331, 84, 391, 608 };    // 60x524 (> 40px at 96 dpi, <= 60px at 144 dpi)
+    SpRect short_b = { 377, 84, 391, 200 };    // 14x116 (< half of 524)
+    SpArea kt_areas[1] = { { kt_list, 1, 0 } };
+    SpPick p;
+
+    CHECK(sp_bar_kind(kt_list, kt_bar, 96) == 1, "KakaoTalk 14x524 bar in 325x524 list is vertical");
+    CHECK(sp_bar_kind(kt_list, zero_bar, 96) == 0, "0x0 bar is ignored");
+    CHECK(sp_bar_kind(hdr, hdr_bar, 96) == 0, "325x40 header with 325x0 bar is ignored");
+    CHECK(sp_bar_kind(kt_list, h_bar, 96) == 2, "wide flat bar is horizontal");
+    CHECK(sp_bar_kind(kt_list, wide_ch, 96) == 0, "60px bar rejected at 96 dpi");
+    CHECK(sp_bar_kind(kt_list, wide_ch, 144) == 1, "60px bar accepted at 150% (144 dpi)");
+    CHECK(sp_bar_kind(kt_list, short_b, 96) == 0, "bar shorter than half parent height rejected");
+
+    // Pick rule on KakaoTalk list (67.7% of window):
+    // Pointer on left tab strip at x=0 (side_gap = 66 > 64) -> DOMINANT; at x=30 (gap 36 <= 64) -> NEAR
+    p = scrollpick_choose(kt_areas, 1, 1, 300, 1, kt_win, 1, kt_cl, 1);
+    CHECK(p.redirect && p.reason == SP_PICK_DOMINANT && p.index == 0, "KakaoTalk far left edge redirects DOMINANT to list");
+    p = scrollpick_choose(kt_areas, 1, 30, 300, 1, kt_win, 1, kt_cl, 1);
+    CHECK(p.redirect && p.reason == SP_PICK_NEAR && p.index == 0, "KakaoTalk left tab strip redirects NEAR to list");
+    p = scrollpick_choose(kt_areas, 1, 200, 40, 1, kt_win, 1, kt_cl, 1);
+    CHECK(p.redirect && p.reason == SP_PICK_NEAR && p.index == 0, "KakaoTalk header redirects NEAR to list");
+    p = scrollpick_choose(kt_areas, 1, 200, 300, 1, kt_win, 1, kt_cl, 1);
+    CHECK(!p.redirect && p.reason == SP_STAY_INSIDE && p.index == 0, "KakaoTalk inside list stays at pointer");
+}
+
 int main(void)
 {
     test_inside_and_near();
     test_dominant_and_teams();
     test_empty_client_fallback();
+    test_win32_bar_heuristic();
     printf("scrollpick_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

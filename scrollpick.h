@@ -210,4 +210,37 @@ static inline SpPick scrollpick_choose(const SpArea *areas, int count,
     return out;
 }
 
+// Guess: Win32 child-window scrollbar geometry heuristic, used only when UIA
+// returns 0 scroll areas for a window (e.g. KakaoTalk's custom scrollbars).
+// Returns a bitmask: 1 = vertical bar, 2 = horizontal bar, 0 = neither.
+#define SP_BAR_MAX_96 40   // max scrollbar thickness in px at 96 DPI (guess)
+
+static inline int sp_bar_max_px(int dpi)
+{
+    int d = dpi > 0 ? dpi : 96;
+    int m = (SP_BAR_MAX_96 * d + 48) / 96;
+    return m > 0 ? m : 1;
+}
+
+static inline int sp_bar_kind(SpRect parent, SpRect bar, int dpi)
+{
+    int pw, ph, bw, bh, lim;
+    int kind = 0;
+
+    if (!sp_rect_valid(parent) || !sp_rect_valid(bar))
+        return 0;
+    pw = parent.r - parent.l;
+    ph = parent.b - parent.t;
+    bw = bar.r - bar.l;
+    bh = bar.b - bar.t;
+    if (pw < SP_MIN_SIZE || ph < SP_MIN_SIZE)
+        return 0;
+    lim = sp_bar_max_px(dpi);
+    if (bw <= lim && bh > bw && bh * 2 >= ph)
+        kind |= 1;  // vertical
+    if (bh <= lim && bw > bh && bw * 2 >= pw)
+        kind |= 2;  // horizontal
+    return kind;
+}
+
 #endif
