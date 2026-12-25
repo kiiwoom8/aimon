@@ -36,6 +36,9 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `labelbox.h` | 95 | Where a label box goes: at its element's top-left corner, inside the monitor, and clear of the boxes already placed (`labels_apart`). Pure geometry shared by `hint.c` and `tools/hint_check.c`, so the checker reports the boxes the overlay draws. | `labelbox_natural`, `labelbox_apart`, `LABEL_PLACE_TRIES` |
 | `popupkind.h` | 79 | Whether an owned window above the foreground window counts as an open menu (`popup_open` in `input.c`): pure, so `tools/popup_test.c` checks it in CI. | `popup_kind`, `popup_kind_needs_capture`, `PK_MENU`, `PK_FURNITURE` |
 | `latescroll.h` | 142 | The rules for a scroll key without Alt that typed while the focus was not known (2026-12-25): which presses wait for the focus answer and what the answer makes of them (`late_answer` in `input.c`), and when the notice that names Alt shows. Pure, so `tools/latescroll_test.c` checks it in CI. | `ls_end`, `ls_resume`, `ls_press`, `ls_decide`, `bn_press`, `bn_held`, `bn_answer`, `bn_take` |
+| `keyhold.h` | 137 | Keys without Alt kept from the app while the focus is being asked for (2026-12-25): the queue of up to 8 presses, what ends the wait (act or type), and the shut gate after a time limit. Pure; `input.c` does the hold and the replay (`hold_start`, `hold_more`, `keys_replay`, `keys_act`). | `kh_push`, `kh_decide`, `kh_replayed`, `kh_gate_open`, `kh_next`, `KH_MS` |
+| `scrollpick.h` | 213 | Which area a redirected wheel or top / bottom jump goes to when the pointer is over nothing that scrolls that way (`uia.c` `scroll_area_answer`, `scroll_end_pick`). Pure. | `scrollpick_choose`, `SP_SIDE_REACH`, `SP_DOMINANT_PCT` |
+| `scrollmark.c` | 308 | The thin frame flashed around the area a scroll was redirected to: one layered click-through no-activate window on the UI thread (`[mouse] scroll_frame`). No UI Automation, no `SendMessage`. | `scrollmark_post`, `scrollmark_on_msg`, `SM_QUIET_MS` |
 | `main.c` | 1054 | Entry point, single instance (waits for the old instance after an update), DPI awareness, main window and message routing, settings-file watcher thread, logging, startup and shutdown order, leaving the job of the program that started it, the run record (how the last run ended) and the crash filter (phase 27). | `main`, `main_wnd_proc`, `app_log`, `log_always`, `app_reload_config`, `app_config_written`, `watch_thread_proc`, `dpi_for_monitor`, `leave_starters_job`, `started_by_explorer`, `run_record_start`, `run_record_clear`, `crash_filter`, `crash_note_thread` |
 | `stuck.c` | 426 | Where a hung thread of another Aimon process is, as one line read from outside (ReadProcessMemory): the instruction it stopped at and the return addresses found on its stack, each as module!function+offset (our exe from its COFF symbol table, also under `.old` after a swap; a DLL from its nearest export). The guard takes it before it ends a hung run; `tools/stuck_test.c` checks it. | `stuck_where`, `symbol_at`, `export_at`, `after_call` |
 | `config.c` | 2450 | `vim.ini` location (exe folder or `%APPDATA%\vim mouse`), defaults, parsing, warnings, key-name parsing and formatting, default-file template, text-shortcut table (locked) and the `[shortcuts]` rewrite, import and export. | `config_set_defaults`, `config_load`, `config_path`, `process_general` / `process_mouse` / `process_hints`, `apply_*`, `build_default_ini`, `read_text_file`, `shortcuts_save`, `parse_key`, `parse_hotkey`, `parse_clock` |
@@ -58,7 +61,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `vim.rc`, `vim.manifest`, `vim.ico` | | Resources: icon, manifest (Common Controls v6, per-monitor DPI, supported OS), version info. `vim.ico` is written by `tools/aimon_icons.py` from the ChatGPT picture `assets/icon/aimon-icon.png` and committed. | |
 | `vim.uiaccess.manifest`, `tools/uiaccess_setup.ps1` | | The UIAccess build (`make uiaccess`): the manifest with `uiAccess="true"`, and the script that signs the exe with a certificate made on the machine, trusts it, installs the exe under Program Files and restarts vim mouse (phase 11). | `app_has_uiaccess` |
 | `tools/uia_probe.c` | 320 | Console tool: lists what the scan finds on the monitor under the cursor (`-v` for every target, `-d` for every element of the active window with what became of it, as `log = 2`; `-n` runs, `-w` seconds before each, `-o` file). Read-only. `make probe`. | |
-| `tools/focus_probe.c` | 269 | Console tool: what the keys without Alt would decide (text field, no text field, unknown) for every element that can take the keyboard focus in each visible window, through `uia.c`'s own `focus_element_kind` (`-v` one line per element, `-o` file, `hwnd <hex>` one window). Read-only: no input, no focus change. `make focusprobe`. | |
+| `tools/focus_probe.c` | 384 | Console tool: what the keys without Alt would decide (text field, no text field, unknown) for every element that can take the keyboard focus in each visible window, through `uia.c`'s own `focus_element_kind` (`-v` one line per element, `-o` file, `hwnd <hex>` one window). `tree <class prefix>` lists the child windows, focus and caret of every window of a class, `watch <seconds>` the front window's focus window and caret as they change (window functions only). Read-only: no input, no focus change. `make focusprobe`. | |
 | `tools/hint_check.c`, `tools/hint_check.mjs` | 1941, 804 | Compares Chrome's DOM clickables (over CDP) with the real scan and reports misses with the drop reason. `make check`, then `node tools/hint_check.mjs [url ...]`. | `g_scan_debug` hook in `uia.c` |
 | `tools/ax_sim/` | 364 | Linux check of the element filters: Chromium's real tree for a mock page (headful, AT-SPI) run through `uia.c`'s own `filter_containers`, `cover_overlays`, `rescue_pick` and `target_add`, plus a copy of the focusable-only test. `tools/ax_sim/run.sh <page> [steps]`, `OLD=<rev>` diffs against an older `uia.c`, `INPUT=<file>` replays a saved input (one written from a Windows scan: `pages/google_menu_win.txt`). | `run.sh`, `mk.py`, `conv.py`, `pages/` |
 | `tools/late_probe.c`, `tools/late_probe.mjs` | 236, 223 | What a page that is in reports when it adds, shows or moves content: the element's arrival in UI Automation (polled every 10 ms) against the page's own change and every WinEvent of the browser on its page window, optionally with an MSAA hit test every few ms (`--flush`). `--open` is the live test of `scan_watch` through `vim_post` (`--lead=ms` changes the page before the open; with `log = 2` it prints the open's `vim.log` lines in ms from the change). `make lateprobe`, then `node tools/late_probe.mjs`. | |
@@ -67,6 +70,8 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tools/visscan_test.c` | 187 | Console check of `visscan.h` on drawn pictures with known answers (16 checks; CI runs it on Linux). `make visscan-test`. | |
 | `tools/popup_test.c` | 151 | Console check of `popupkind.h` (23 cases; CI runs it on Linux) and, with `--live [pid]`, every owned popup of a running process with its styles and the verdict. Read-only. `make popup-test`. | |
 | `tools/latescroll_test.c` | 122 | Console check of `latescroll.h` (44 checks; CI runs it on Linux): the answer decides, another key, a modifier or another path of the same key ends it, the notice's pair and hold, once per process. `make latescroll-test`. | |
+| `tools/keyhold_test.c`, `tools/keyhold_input_test.c` | 120, 257 | Console checks of `keyhold.h` (the rules) and of the hold and replay through `input.c`'s own handlers with the focus answer stubbed. `make keyhold-test`; CI runs the rule test. | |
+| `tools/scrollpick_test.c` | 169 | Console check of `scrollpick.h` on made layouts (29 checks; CI runs it). `make scrollpick-test`. | |
 | `tools/shutdown_test.c` | 459 | Console check of `shutdown.c` with a fake clock and a fake `ExitWindowsEx` (never shuts down): typed times, `vim.ini` values, daylight saving, sleep, late wake, the one-off against `shutdown_at`. `make shutdown-test`; runs on Windows or under Wine. | |
 | `tools/snip_test.c` | 750 | Console check of `snip.c` over a made picture and a hidden overlay window (no screen read, no clipboard, no Pictures folder): the lasso mask, the four modes through the overlay's own mouse and key handling, the worker's crop, mask, CF_DIB and PNG, every way the overlay closes, the card; `mingw32-make snip-test`, `snip-preview` saves the overlay as PNGs in both themes |
 | `tools/record_test.c` | 132 | Console check of `recorder.c` alone (stubs for the rest): `record_test <screen|window|aimon> <seconds> [folder] [fps] [noaudio]`, `REC_REPEAT=n` for warm starts; prints the recorder's timing lines; check the MP4 with ffprobe. `make record-test` (CI builds it). | |
@@ -6411,6 +6416,52 @@ a section of a song.
   `j`; the timing above is read from the source and Kim's keyboard is the first real run. With `log = 1`, `vim.log` has
   the lines "bare keys: a scroll key typed, the focus is not known ..." and "late scroll: ...".
 
+### 2026-12-25: a key waits for the focus answer instead of typing, and a scroll that finds nothing under the pointer picks the window's main area (`keyhold.h`, `scrollpick.h`, `scrollmark.c`, `input.c`, `uia.c`)
+
+- Kim: "still i have to manually press alt for scroll and move to top or bottom on aimon vim where mouse cursor cannot
+  detect scrollable tab and there's no feedback or auto detect for it. implement the most advanced tech for achieving the
+  smooth experience. sometimes when i'm on korean language, at the left top the letter i typed appears instead of doing
+  proper functions". Team job: scroll target (사나), held keys and KakaoTalk (히메키), design and merge (시리), review
+  (지현).
+- **Cause, read in the code (scroll target):** the wheel left the pointer only for an area in line with it or at most 64 px
+  beside it (`scroll_area_answer`). From a side panel, a title bar or a pane that says it does not scroll, it stayed on a
+  dead spot, and nothing said so. `g g` / `Shift+g` started only at the element under the pointer, and a window that
+  reports no scroll area had no fallback.
+- **Cause, read in the code (the letter at the top left):** a key without Alt acts only on `FOCUS_OTHER`. While the answer
+  was pending (150 ms after a click, 100 ms after Tab / Enter / Esc / F6, 400 ms after a shortcut or a typed key) the key
+  went to the app. With Hangul on and no caret, the IME draws the composing jamo at the screen's top left. The late
+  scroll (below) scrolled only after the letter had gone.
+- **Target (`scrollpick.h`, pure):** pointer inside an area scrolling that way: stay (as before). Else the nearest one in
+  line or within 64 px (as before). Else, new, the largest one scrolling that way if it covers at least 40 % of the window
+  (Chrome's side panel to the page, Explorer's details pane to the file list); a smaller one stays at the pointer, for
+  Teams (section 5). Where no area is reported at all and the pointer is outside the client rectangle (title bar,
+  border), the middle of the client area. `uia_scroll_end` tries the pointer's chain first, then the same pick
+  (`scroll_end_pick`, `SetScrollPercent`).
+- **Feedback (`scrollmark.c`):** a redirected scroll or jump flashes a frame in her accent colour around the area (about
+  450 ms; the same area again only after 8 s of quiet, `SM_QUIET_MS`, a guess). `[mouse] scroll_frame = 0` turns it off.
+- **Smoother stop (`smooth_scroll = 1`):** a released held key coasts (tau 50 ms, at most 60 wheel units, over by 200 ms);
+  a tap let go before its notch is out eases out and still sends exactly its minimum.
+- **Held keys (`keyhold.h`):** after its 0.1 s wait the hook keeps an unmodified bare key while the answer is still to
+  come, at most 250 ms (`KH_MS`) and 8 presses. No text field: it acts (`j k u d` with the taps counted, `f g h l , .`
+  as fresh presses). Anything else types the queue in order with one `SendInput` and lets the event in hand follow. After
+  a time limit nothing more is held in that window until an answer settles, and a window that stayed unknown is never
+  held.
+- **KakaoTalk:** UI Automation sees one bare Pane, so its lists stayed unknown. Its text boxes are real `Edit` /
+  `RICHEDIT50W` windows, already text by class; a focus in one of its `EVA_` / `_EVA_` windows under an `EVA_Window*` top
+  window, with no caret, is now "no text field" (`kakao_drawn_focus`). A web view inside it is asked as before.
+- **Measured:** `focus_probe tree EVA_` on the running KakaoTalk marks its 22 `EVA` windows and none of the `Edit` ones;
+  its search boxes are `Edit`. The chat input's class (`RICHEDIT50W`) is from public automation code, not measured. The
+  `watch` run observed nothing.
+- **Review (지현 and 시리), fixed before the push:** a key pressed after hints, mouse mode or a pause came is no longer
+  queued behind the held ones; a tap count is set only for a press that will scroll; a key the app gets after all keeps
+  its scan code and count; an unknown focus settles once, after the last retry; nothing waits behind the hint key and it
+  waits behind none; our own process is never asked by the scroll target or the jump.
+- **Checked:** `keyhold-test` (60 rule checks, 33 through `input.c`'s handlers), `scrollpick-test` 29, `latescroll-test`
+  44, `lock-test` 38, `menu-steer` 26, GCC 6.3 with `-Werror`. **Only reasoned, not run:** the live Korean IME on typed-again
+  keys, the order of `SendInput` from inside the hook, UI Automation's real pending and settle timing, typing on a focused
+  KakaoTalk list. The hook ignores injected keys, so Kim's keyboard is the first real run; with `log = 1`, `vim.log` has
+  "bare keys: held while the focus is asked for", "... the held keys act" and "... held keys typed (reason)".
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
@@ -7072,6 +7123,17 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   field (`latescroll.h`). Keep the exception to those four keys: `f g h l ,
   .` and every other key can open a text field as an app's own hotkey.
   Never answer the missed scroll by treating unknown as "no text field".
+- **A bare key is not let through while the focus is being asked for** (2026-12-25). With Hangul on, the app's IME
+  draws the jamo at the screen's top left where there is no caret, and a late scroll cannot take it back. Hold it
+  (`keyhold.h`) and then act or type it; never type first. Every way out of a hold types the queue or acts on it: a
+  new event that ends one (lock, pause, a click, a mode) has to reach `keys_replay`. The late scroll above is what
+  is left for a key that the time limit let through.
+- **Every replay runs on the input thread, in one `SendInput`.** From inside the hook that puts the held keys ahead
+  of the event being handled; from another thread or key by key, a later key can overtake them (ㅇ ㅓ ㅏ order).
+  Never inject a modifier: any modifier going down ends the hold first.
+- **The hint key is held only alone** (2026-12-25). Its action opens the hints at once, so a key queued behind it
+  would become a hint letter or be typed into the overlay: `hold_more` refuses a key behind it and refuses it behind
+  another.
 - **What waits for the focus answer belongs to the last key press only.**
   The answer's message is handled right after the hook returns, with the
   next press already down: the same key can have scrolled by itself by
@@ -7119,6 +7181,9 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 
 ### UI Automation
 
+- **UI Automation never asks our own process** (2026-12-25). Our windows answer through our UI thread, and they hold
+  nothing to scroll: `uia_scroll_root` returns NULL for our own foreground window, and `scroll_collect` and
+  `scroll_end_pick` skip our pid. A new query of "the front window" needs the same check.
 - **A fix that compiles and fails silently looks done.** `pinch_refresh` (2026-12-10) built, passed `zoom-test` and did nothing on a
   live Chrome: it was handed a cache whose elements cannot be called, and every call returned E_FAIL without a word. A step that
   can fail for a reason outside our code logs it (`log = 1`) with the HRESULT, and a change to what the page reports is checked
@@ -8257,7 +8322,12 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | `;` switches between the element labels and the grid while the hints are open (`key_grid = none` restores) | `1b6a156` | The grid only with `hint_mode = grid` |
 | A right, double or middle hint click is sent once Shift and Ctrl are up; `Alt` + label moves only; `Ctrl+Shift` + label middle-clicks | `1b6a156` | Clicks sent with the modifier still down (Ctrl+click semantics in the app) |
 | Bare keys outside text fields (`bare_keys = 0` restores) | `b474c89` | Alt always needed |
-| A `j k u d` without Alt that typed while the focus was still being asked for scrolls once the answer says no text field, and does not restart the ask; where the app never says (KakaoTalk, a game, a remote desktop) the letter still types and a notice names Alt + the key once per app per run | 2026-12-25 (Kim: "i should use alt when scroll even though no focus on text input ... user should get a feedback for this or auto alt apply") | The typed key asked again: `j j j` right after a click never scrolled, a held key typed for the whole hold, and nothing said why |
+| A key without Alt pressed while the focus is being asked for is kept from the app up to 250 ms after the 0.1 s wait, then acts or is typed in order; never after a time limit ran out in that window, never in a window that stayed unknown | 2026-12-25 (Kim: "sometimes when i'm on korean language, at the left top the letter i typed appears instead of doing proper functions") | Typed at once after 0.1 s: Hangul showed at the top left and the scroll came late or not at all |
+| In KakaoTalk's own drawn windows (`EVA_Window*` with focus in `EVA_` / `_EVA_`, no caret) the keys work without Alt | 2026-12-25 | Unknown: the letters typed and only Alt scrolled |
+| With the pointer over nothing that scrolls that way, Alt scrolling and `g g` / `Shift+g` go to the area in line or within 64 px, else the window's largest area if it covers 40 % of it, else (no area at all, pointer outside the client rectangle) the middle of the client area | 2026-12-25 (Kim: "still i have to manually press alt for scroll and move to top or bottom on aimon vim where mouse cursor cannot detect scrollable tab") | Only the area in line or within 64 px (`e987c6a`), else the wheel stayed on a dead spot; the jumps looked only under the pointer |
+| A redirected scroll flashes a frame around its area (`scroll_frame = 0` turns it off) | 2026-12-25 (same order: "there's no feedback") | Nothing showed where it went |
+| With `smooth_scroll = 1` a released held scroll key coasts to a stop within 0.2 s | 2026-12-25 (same order: "smooth experience") | It stopped dead |
+| A `j k u d` without Alt that typed (since 2026-12-25 only past the hold's time limit, below) while the focus was still being asked for scrolls once the answer says no text field, and does not restart the ask; where the app never says (a game, a remote desktop) the letter still types and a notice names Alt + the key once per app per run | 2026-12-25 (Kim: "i should use alt when scroll even though no focus on text input ... user should get a feedback for this or auto alt apply") | The typed key asked again: `j j j` right after a click never scrolled, a held key typed for the whole hold, and nothing said why |
 | Text shortcuts are pasted through the clipboard (`shortcut_method = type` restores) | `5b3d7e4` | Typed with `KEYEVENTF_UNICODE` |
 | Settings next to the exe, else `%APPDATA%\vim mouse` | `e04d6a0` | Exe folder only |
 | Defaults: movement 600 to 2400 px/s over 0.45 s; scroll 10 to 40 notches/s; `scan_timeout` 400 ms | `f6cb7d4` | 500 to 1500 over 0.65 s; 5 to 20 notches/s; 1000 ms |
@@ -8351,10 +8421,18 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   unknown, and `tools/focus_probe.exe` (`mingw32-make focusprobe`) lists
   what Explorer's elements report.
 - **Apps that never say where the focus is still need Alt** (2026-12-25).
-  KakaoTalk's windows are one bare Pane to UI Automation, so the keys
-  without Alt type there and only the notice helps. Telling its chat list
-  from its message box would need another source than UI Automation (the
-  picture scan of `visscan.h`, or the caret's place); not tried.
+  Games and remote desktops; the letters type there and only the notice helps.
+  KakaoTalk was one of them and is now told apart by window class; another app
+  of one bare Pane would need its own class rule or a source other than UI
+  Automation.
+- **Held keys and KakaoTalk: not tried live** (2026-12-25). To try with a real
+  keyboard: Hangul on, a click, then `j` at once (no letter at the top left, the
+  page scrolls); a click into a text box then `d j k u` fast (ㅇ ㅓ ㅏ ㅕ in that
+  order); KakaoTalk's chat input still types (`focus_probe watch` should show
+  `RICHEDIT50W` there); typing on a focused KakaoTalk list (if KakaoTalk
+  forwards letters into a box, they now act as keys). Keys in the first ~150 ms
+  after a shortcut or a typed key outside a text field are still not held (the
+  ask starts 400 ms later, more than `KH_MS` away) and type as before.
 - **Zendesk autocomplete fields** (`1c0a83b`, the browser caret check in
   `focus_classify`, section 5) was built and reasoned from Chromium's source,
   not tried on Windows. If bare keys still scroll in a Zendesk field, set
@@ -8650,7 +8728,11 @@ jumps to an end: `uia.c` `scroll_end_at` (`uia_scroll_end`, its `top` flag),
 asked by the movement thread before any wheel glide.
 Targeting and its cache: `uia.c` `uia_scroll_aim` (never waits; the movement
 thread polls it each tick and re-aims the streams, `aim_asking`, `scrOwed`),
-`scroll_area_answer`, `scroll_side_gap`, the `SCROLL_*_MS` constants.
+`scroll_area_answer`, the `SCROLL_*_MS` constants. Which area: `scrollpick.h`
+(`scrollpick_choose`, `make scrollpick-test`); the frame: `scrollmark.c`; the
+jump's own pick: `uia.c` `scroll_end_pick`. When a bare key is held:
+`keyhold.h`, `input.c` `hold_start` / `hold_more` / `keys_replay` / `keys_act`,
+`uia.c` `uia_focus_pending` (`make keyhold-test`).
 Re-check the Teams cases in section 5 after any targeting change. The mode
 indicator: `indicator_update`, `indicator_moved`. The magnet (phase 16):
 `magHold` and its neighbours in `movement_thread`, `cursor_is_hand`,

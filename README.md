@@ -62,7 +62,7 @@ is read-only), and reloads that file as soon as you save it.
 | `Alt+h` / `Alt+l` | Go back / forward (sent as `Alt+Left` / `Alt+Right`: browsers, Explorer, VS Code and most apps) |
 | `Alt+,` / `Alt+.` | Scroll left / right |
 | `Alt+u` / `Alt+d` | Fast scroll up / down (tap = 5 notches, hold = fast continuous) |
-| `Alt+g g` / `Alt+Shift+g` | Scroll to the top (two quick taps) / bottom (on press). Both go through UI Automation, exactly and at once; where that cannot scroll the area, the wheel does it (for the bottom once Shift is released, so browsers do not scroll sideways) |
+| `Alt+g g` / `Alt+Shift+g` | Scroll to the top (two quick taps) / bottom (on press). Both go through UI Automation, exactly and at once; where that cannot scroll the area, the wheel does it (for the bottom once Shift is released, so browsers do not scroll sideways). Where the pointer is over nothing that scrolls, they go to the [area Alt scrolling picks](#alt-scroll-target) |
 | `Alt+=` / `Alt+-` | Zoom in / out around the pointer like spreading / pinching two fingers on a touchpad (hold = keep zooming, tap = one step). Not the page zoom of `Ctrl+=` / `Ctrl+-`. `Alt+Shift+=` (`Alt` + `+`) and the number pad's `+` / `-` work too |
 | `0` `0` | Move the pointer to the middle of the active window's screen (two quick taps, outside text fields; `0` still reaches the app) |
 | `Alt+0 0` | The same anywhere, text fields included (both taps swallowed) |
@@ -159,30 +159,45 @@ permission prompts) do not count as an open menu, while Chrome's menus do; nor
 do the windows an app keeps above its own (KakaoTalk's banner, its self-framed
 chat windows): an owned window counts as a menu when it is topmost, does not
 take the focus, is a tool window or holds the mouse. vim
-mouse asks UI Automation where the focus is after every focus change; while it
-is not sure (right after a click, in a game or a remote desktop, with a menu
-open) the letters type as usual. A shortcut that reaches the app (`Ctrl+Shift+M`
+mouse asks UI Automation where the focus is after every focus change; where it
+gets no clear answer (a game or a remote desktop, with a menu open) the letters
+type as usual. A shortcut that reaches the app (`Ctrl+Shift+M`
 opening a search box, or an Alt shortcut replayed over a popup) or a key
 typed outside a text field makes it ask again
-once the keys pause for 0.4 s, and the letters type until then, so typing fast
-into a box a shortcut has just opened never scrolls. A key pressed while it is still asking waits
-up to 0.1 s for the answer instead of typing at once. A `g` that typed while
-it was still asking still counts as the first of `g g`: the second `g` scrolls
-to the top once the answer says the focus is outside a text field, and when
-the second `g` typed for the same reason the jump still comes once the
-answer arrives (within a second, unless another key or a focus change comes
-first).
-The scroll keys `j` `k` `u` `d` work the same way: one that typed while vim
-mouse was still asking does not make it ask again, and scrolls as soon as the
-answer says the focus is outside a text field (within a second, in the same
-window, unless another key or a modifier comes first). Several quick taps
-scroll that many steps (up to five), and a key still held goes on scrolling. The letter it
-typed stays where it went, which outside a text field is nowhere.
-Where an app never says where the focus is (KakaoTalk, a game, a remote
-desktop) the letters keep typing and Alt is the way to scroll. A notice says
-so, "Scroll here with Alt", when the same scroll key is pressed again half a
-second to 3 s later, or held for half a second, there; it shows once per app
-until Aimon restarts.
+once the keys pause for 0.4 s. A letter in the first 0.15 s of that pause
+types; a later one waits for the answer as below, so typing into a box a
+shortcut has just opened does not scroll.
+
+**A key pressed while it is still asking is not typed at once.** vim mouse
+waits 0.1 s for the answer, then keeps the key from the app for up to 0.25 s
+more. If the focus turns out to be outside a text field, the key does its job
+(scrolling as many steps as you tapped, `f` opening the hints). Otherwise it is
+typed, in order, as you pressed it: in a text field, with no clear answer, when
+the time is up, or when something else happens first (another key, a click, a
+focus change, a menu, a modifier, mouse mode, lock, pause, quit). So with the
+keyboard in Korean a key meant to scroll no longer shows up as a half-composed
+letter at the top left of the screen. Up to 8 presses are kept; `f` is kept
+only on its own. After the time has run out once in a window, keys there type
+at once until an answer arrives. Keys with Shift (`Shift+g`, `>`, `<`) are
+never kept.
+
+A scroll key `j` `k` `u` `d` that did type while vim mouse was still asking does
+not make it ask again, and scrolls as soon as the answer says the focus is
+outside a text field (within a second, in the same window, unless another key
+or a modifier comes first). Several quick taps scroll that many steps (up to
+five), and a key still held goes on scrolling. A `g` that typed the same way
+still counts as the first of `g g`, and when both typed, the jump to the top
+comes once the answer arrives (within a second, unless another key or a focus
+change comes first). The letter stays where it went, which outside a text field
+is nowhere.
+
+KakaoTalk's own drawn windows (the friend and chat lists, a chat's messages)
+count as outside a text field, so the keys work there without Alt; its search
+box and chat input type as usual. Where an app never says where the focus is (a
+game, a remote desktop) the letters keep typing and Alt is the way to scroll. A
+notice says so, "Scroll here with Alt", when the same scroll key is pressed
+again half a second to 3 s later, or held for half a second, there; it shows
+once per app until Aimon restarts.
 Text shortcuts always need Alt. `bare_keys = 0` turns this off.
 
 **`>>` and `<<` move the browser tab** right and left, as in Vimium: two
@@ -305,17 +320,27 @@ without mouse mode; `alt_scroll = 0` turns it off and lets those Alt
 combinations reach the app again. `alt_nav = 0` makes `Alt+h` / `Alt+l` scroll
 left / right again instead of going back / forward.
 
+<a id="alt-scroll-target"></a>
 Alt scrolling finds what to scroll by itself: when the pointer is not over
-something that scrolls that way, it scrolls the scrollable area nearest to the
-pointer in that window (a web page's side panel, a list, a document), found
-through UI Automation, without moving the pointer. Within the window it only
-picks an area in line with the pointer (a list below its toolbar) or right
-beside it; over another panel the wheel stays with the pointer, since some
-apps (Teams) do not report everything that scrolls. Over the desktop or the
-taskbar it uses the active window. The scroll starts under the pointer the
-moment the key goes down, like a wheel, and moves to that area as soon as it
-is found (at once in a window scrolled lately; a tap's notch arrives there in
-full). `alt_scroll_auto = 0` always scrolls what is under the pointer.
+something that scrolls that way, it scrolls a scrollable area of that window,
+found through UI Automation, without moving the pointer. It picks the area in
+line with the pointer (a list below its toolbar) or right beside it; failing
+that, the window's main area: the largest one that scrolls that way, if it
+covers at least 40 % of the window (the page next to Chrome's side panel,
+Explorer's file list next to its details pane). A smaller area elsewhere is
+left alone and the wheel stays with the pointer, since some apps (Teams) do not
+report everything that scrolls. Where the window reports nothing that scrolls
+and the pointer is outside its content (the title bar or border), the wheel
+goes to the middle of the window. Over the desktop or the taskbar it uses the
+active window. The scroll starts under the pointer the moment the key goes
+down, like a wheel, and moves to that area as soon as it is found (at once in a
+window scrolled lately; a tap's notch arrives there in full). A thin frame in
+her accent colour flashes around the area whenever the scroll goes somewhere
+other than under the pointer, once per area until 8 s of quiet (`scroll_frame
+= 0` under `[mouse]` turns it off). The jumps to the top and bottom
+(`g g` / `Shift+g`, with or without Alt) go to the same area. With `smooth_scroll = 1`, a held scroll key
+let go coasts to a soft stop within 0.2 s and a tap eases out. `alt_scroll_auto
+= 0` always scrolls what is under the pointer.
 
 ### Mouse mode
 
@@ -1105,8 +1130,10 @@ ones:
   per display frame, default; 0 = whole notches only)
 - `alt_scroll` (1 = Alt + `jk` scroll, Alt + `hl` back / forward, Alt +
   `u`/`d` fast scroll and Alt + `g g` / Alt + `Shift+g` top / bottom
-  anywhere), `alt_scroll_auto` (1 = scroll the nearest scrollable area in
-  line with the pointer when it is not over one),
+  anywhere), `alt_scroll_auto` (1 = when the pointer is not over something
+  that scrolls, scroll the [area picked in its window](#alt-scroll-target),
+  default), `scroll_frame` (under `[mouse]`; 1 = flash a frame around that
+  area, default; 0 = no frame),
   `alt_nav` (1 = Alt + `h`/`l` go back / forward and Alt + `,`/`.` scroll
   sideways, default; 0 = Alt + `h`/`l` scroll sideways),
   `bare_keys` (1 = outside text fields the Alt keys work without Alt,
@@ -1489,9 +1516,11 @@ user's store.
 - **A letter types instead of scrolling outside a text field.** With
   `log = 1`, `vim.log` says why on the first such key ("bare keys: off, popup
   ... is open" or "bare keys: off, focus text field in ..." with the window
-  class and any caret). Right after a click or a shortcut it is still asking
-  where the focus is: `j` `k` `u` `d` scroll a moment later, when the answer
-  comes ("late scroll: ..." in the log). The notice "Scroll here with Alt"
+  class and any caret). While it is still asking where the
+  focus is, the key is kept ("bare keys: held while the focus is asked for",
+  then "the held keys act" or "held keys typed" with the reason); one that
+  typed anyway scrolls when a late answer says so ("late scroll: ..."). The
+  notice "Scroll here with Alt"
   means the app never says where the focus is, so only Alt + the key scrolls
   there. `mingw32-make focusprobe` builds `tools\focus_probe.exe`, which lists
   for every open window what each element that can take the focus would be
