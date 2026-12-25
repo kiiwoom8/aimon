@@ -6487,6 +6487,13 @@ a section of a song.
   the next start reported as "ended from outside". The new code starts no program and writes no task or registry
   value (`git diff 4077572` adds no such call); the later builds ran clean, and six watched quits of the final build
   cleared the record and ended with exit code 0. Section 5 ("Ended from outside with no guard text") and section 7.
+- **The strict build was run by hand, and three older lines failed it:** `build.yml` (`-Werror`, mingw-w64, 32 and
+  64 bit) skips `master`, so the release's run (32 bit, no `-Werror`) was the only compile CI had made of this work.
+  The pushed commit went to a branch `ci-check-64bit` to run it: every file of this work compiled, and
+  `aimon_tone.c` (the upload's size), `aimon_clock.c` (a tone's part) and `aimon_alarm.c` (the retry key) from
+  2026-12-14 and 2026-12-24 did not. They are fixed with the same bytes written (`8236f86`; `clock-test` 355,
+  `alarm-test` 247), the check passed on both and the branch is deleted. Section 5, "The strict build runs only when
+  someone asks for it".
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -7896,6 +7903,18 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   quit that works clears the record before the main window goes (watched six times: record gone, window gone, exit
   code 0 nine milliseconds later). Defender's own detail (`MPLog`) needs administrator rights. Section 7 has what
   would stop it.
+- **The strict build runs only when someone asks for it** (2026-12-25). `build.yml` builds with `-Werror` on 32 and
+  64 bit on every branch but `master`, and work goes straight to `master`: the release compiles 32 bit without
+  `-Werror`, and the PC's GCC 6.3 has none of the newer warnings. So lines that fail it pile up unseen: a `%s` into a
+  fixed buffer (format truncation; `aimon_notes.c` 2026-12-08, `aimon_alarm.c` 2026-12-24) and `%I64d` (mingw-w64
+  reads it as `%d` with a width; `aimon_tone.c`, `aimon_clock.c`). After new C code, run it:
+  `git push origin HEAD:refs/heads/ci-check`, the me repo's `tools/ci_wait.py`, read "Build check", then
+  `git push origin --delete ci-check` (2.2 minutes; the errors are in the run's annotations, readable without a
+  sign-in). A 64-bit number is written by hand (`put_ll`) or cast to a `long` it is known to fit, never `%I64d` or
+  `%lld`; a copy into a fixed buffer names its bound (`%.64s`, `lstrcpynA`). Running it on every push to `master`
+  would cost two jobs of about 2 minutes a push, about 1,000 minutes a month at the 241 building pushes in 28 days
+  counted on 2026-12-06, which the private repository's allowance cannot carry ("The repository goes private"): not
+  done.
 - **The exe folder may be read-only.** `e04d6a0`: `vim.ini` and `vim.log`
   move to `%APPDATA%\vim mouse`. `main.c` calls `config_path()` once before
   any worker thread can ask for it.
