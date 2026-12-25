@@ -996,6 +996,7 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 #define WM_APP_SNIP_DONE        (WM_APP + 97) // lParam = malloc'd result of snip.c's worker -> snip_on_done
 #define WM_APP_ALARM            (WM_APP + 75) // aimon_alarm.c's worker: the list of alarms changed -> alarm_step
 #define WM_APP_NOTICE           (WM_APP + 74) // wParam = NOTICE_*: a state notice (notice.c); any thread posts it
+#define WM_APP_SCROLL_MARK      (WM_APP + 76) // lParam = malloc'd RECT* (scrollmark.c): redirected scroll target -> scrollmark_on_msg
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
 void handoff_start(void);                       // tailmon_presence_start: the phone-state worker
 void handoff_stop_begin(void);                  // tailmon_presence_stop: the worker is told to stop (no wait)
@@ -1101,18 +1102,21 @@ void uia_forget_slow(void);
 enum { SCROLL_AIM_POINTER = 0, SCROLL_AIM_TARGET = 1, SCROLL_AIM_ASKING = -1 };
 HWND uia_scroll_window(POINT pt, BOOL *over_pet);
 HWND uia_scroll_root(POINT pt);        // resolve the window once at the press
-int  uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms, POINT *target);
+int  uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms, POINT *target, RECT *picked);
 void uia_scroll_prefetch(POINT pt);     // start caching that window, never waits
 void uia_scroll_stop(void);
 // g g (top) and Shift + g (bottom) through UI Automation: scrolls the area at
 // pt to that end through its ScrollPattern on its own thread, exactly and at
 // once, so neither a held Shift nor the app's own wheel handling matters.
+// When allow_redirect is TRUE and nothing vertical is found in the pointer
+// chain, runs the A1 scrollpick rule on the window and sets *redirected / *picked.
 // Waits up to timeout_ms. TRUE when it scrolled, or when every vertically
 // scrollable area there was already at that end; FALSE when UI Automation
 // could not scroll there, and the caller falls back to the wheel (for the
 // bottom once Shift is released). One caller thread at a time (the movement
 // thread). uia_scroll_stop (and so uia_stop) stops it too.
-BOOL uia_scroll_end(POINT pt, BOOL top, DWORD timeout_ms);
+BOOL uia_scroll_end(POINT pt, BOOL top, DWORD timeout_ms, BOOL allow_redirect,
+                    RECT *picked, BOOL *redirected);
 // Bare keys: whether the keyboard focus is in a text field (UI Automation, on
 // its own thread). uia_focus_changed forgets the answer and asks again, not
 // before delay_ms from now (a click the app has not handled yet); the first
@@ -1308,6 +1312,12 @@ void notice_show(int id);               // UI thread: WM_APP_NOTICE
 void notice_state_changed(void);        // UI thread, WM_APP_STATE_CHANGED: pause, lock and the Vim module
 void notice_warm(void);                 // UI thread, at start: loads the fonts a little later, shows nothing
 void notice_shutdown(void);             // at quit
+
+// Redirected scroll target highlight (scrollmark.c): one layered click-through
+// no-activate topmost frame on the UI thread, posted from the movement thread.
+void scrollmark_post(const RECT *rc);   // any thread: posts WM_APP_SCROLL_MARK
+void scrollmark_on_msg(LPARAM lp);      // UI thread: WM_APP_SCROLL_MARK (frees lp)
+void scrollmark_shutdown(void);         // UI thread: at quit
 
 // ---------------------------------------------------------------------------
 // Touchpad (touchpad.c). Main/UI thread.

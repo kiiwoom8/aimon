@@ -4,7 +4,7 @@ WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
 SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c aimon_calrem.c aimon_empty.c
-SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_tone.c aimon_clock.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c snip.c
+SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_tone.c aimon_clock.c aimon_aware.c aimon_web.c notice.c scrollmark.c stuck.c zlinks.c snip.c
 OBJS = $(SRCS:.c=.o)
 # Every module but main.c and secretary.c, for the tests and previews that link them. Defined here, above its first use: make
 # expands a rule's prerequisites as it reads the rule, so a later definition left the alarm, calrem, snip and zlinks tests
@@ -27,7 +27,7 @@ $(TARGET): $(OBJS) $(RESOBJ)
 
 hint.o: labelbox.h
 input.o: popupkind.h latescroll.h
-uia.o: visscan.h
+uia.o: visscan.h scrollpick.h
 tray.o update.o zsync.o aimon_net.o: version.h
 
 # update.o carries the commit time: rebuilt every time so a new commit is never stamped with an old one
@@ -148,6 +148,13 @@ tools/latescroll_test.exe: tools/latescroll_test.c latescroll.h
 visscan-test: tools/visscan_test.exe
 tools/visscan_test.exe: tools/visscan_test.c visscan.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/visscan_test.c
+
+# Pure scroll-target picking rules (scrollpick.h): inside, near/in-line, >=40% dominant, Teams non-hijack, empty-list client fallback.
+scrollpick-test: tools/scrollpick_test.exe
+	tools\scrollpick_test.exe
+
+tools/scrollpick_test.exe: tools/scrollpick_test.c scrollpick.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/scrollpick_test.c
 
 # Console check of stuck.c (the guard's line for a hung run): a thread of its own blocked in a known function must be
 # named, the wait first. Needs the symbol table, so not on a stripped build.

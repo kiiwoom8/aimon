@@ -1405,6 +1405,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     case WM_APP_NOTICE:
         notice_show((int)wp);
         return 0;
+    case WM_APP_SCROLL_MARK:
+        scrollmark_on_msg(lp);
+        return 0;
     case WM_APP_TOUCHPAD_WAKE:
         touchpad_wake();
         return 0;
@@ -1583,6 +1586,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         // After input_stop: the wait for the quit hotkey's keys blocks no hook.
         QUIT_STEP(L"touchpad", touchpad_stop());
         QUIT_STEP(L"notices", notice_shutdown());
+        QUIT_STEP(L"scroll mark", scrollmark_shutdown());
         QUIT_STEP(L"tray", tray_shutdown());
         run_record_clear();
         g_quit_step = L"message loop end";

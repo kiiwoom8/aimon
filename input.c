@@ -4384,6 +4384,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
     // press began at magPressUs, when a move key went down with none held
     // (magPrevKeys, the keys of the last tick).
     HCURSOR hand = NULL;
+    RECT target_rc = { 0, 0, 0, 0 };
+    BOOL aim_is_jump = FALSE;
     BOOL magArmed = FALSE, magHold = FALSE, magFixed = FALSE;
     BOOL magBackDue = FALSE;
     POINT magBack = { 0, 0 };
@@ -4473,9 +4475,12 @@ static DWORD WINAPI movement_thread(LPVOID param)
             // meanwhile gets its own lookup.
             if (gen != seen_gen) {
                 LONG bits = InterlockedCompareExchange(&s_scroll_pending, 0, 0);
+                LONG jump_bits = InterlockedCompareExchange(&s_scroll_jump, 0, 0);
 
                 seen_gen = gen;
                 target_ok = FALSE;
+                SetRectEmpty(&target_rc);
+                aim_is_jump = bits != 0 && (bits & ~jump_bits) == 0;
                 aim_root = GetCursorPos(&aim_pt) ? uia_scroll_root(aim_pt) : NULL;
                 aim_asking = aim_root != NULL;
                 aim_vertical = !(bits & (SCR_LEFT | SCR_RIGHT));
@@ -4492,13 +4497,16 @@ static DWORD WINAPI movement_thread(LPVOID param)
 
                 QueryPerformanceCounter(&now);
                 since_ms = (DWORD)(qpc_us_from(now, freq) - aim_start_us) / 1000;
-                answer = uia_scroll_aim(aim_root, aim_pt, aim_vertical, since_ms, &target);
+                answer = uia_scroll_aim(aim_root, aim_pt, aim_vertical, since_ms,
+                                        &target, &target_rc);
                 if (answer == SCROLL_AIM_ASKING &&
                     since_ms >= AUTO_TARGET_TIMEOUT_MS)
                     answer = SCROLL_AIM_POINTER;
                 if (answer != SCROLL_AIM_ASKING) {
                     aim_asking = FALSE;
                     target_ok = answer == SCROLL_AIM_TARGET;
+                    if (target_ok && !aim_is_jump)
+                        scrollmark_post(&target_rc);
                     now_us = qpc_us_from(now, freq);
                     for (idx = 0; idx < 6; idx++) {
                         double owed = scrOwed[idx];
@@ -4821,17 +4829,30 @@ static DWORD WINAPI movement_thread(LPVOID param)
                         // Only where that finds nothing to scroll does the
                         // wheel go out, as before.
                         if (idx == 4) {
+                            BOOL allow_redirect = (auto_bits & (1 << idx)) != 0;
                             POINT pt = { 0, 0 };
+                            RECT picked;
+                            BOOL redirected = FALSE;
 
-                            if ((aimed & (1 << idx)) && target_ok)
-                                pt = target;
+                            SetRectEmpty(&picked);
+                            if (allow_redirect && aim_root)
+                                pt = aim_pt;
                             else
                                 GetCursorPos(&pt);
-                            if (uia_scroll_end(pt, TRUE, SCROLL_END_UIA_MS)) {
-                                page_acted_at(PAGE_SCROLL, &pt);
+                            if (uia_scroll_end(pt, TRUE, SCROLL_END_UIA_MS,
+                                               allow_redirect, &picked,
+                                               &redirected)) {
+                                POINT acted = redirected
+                                    ? (POINT){ picked.left + (picked.right - picked.left) / 2,
+                                               picked.top + (picked.bottom - picked.top) / 2 }
+                                    : pt;
+                                if (redirected)
+                                    scrollmark_post(&picked);
+                                page_acted_at(PAGE_SCROLL, &acted);
                                 if (g_cfg.log)
                                     app_log(L"g g: top through UI Automation "
-                                            L"at %ld,%ld", pt.x, pt.y);
+                                            L"at %ld,%ld%ls", acted.x, acted.y,
+                                            redirected ? L" (redirected)" : L"");
                                 // Stop the vertical streams, as a wheel jump
                                 // does; the wait does not count as scrolling
                                 // time.
@@ -4863,16 +4884,27 @@ static DWORD WINAPI movement_thread(LPVOID param)
                             BOOL send_wheel = TRUE;
 
                             if (prev_uia == END_UIA_ASK) {
+                                BOOL allow_redirect = (auto_bits & (1 << idx)) != 0;
                                 POINT pt = { 0, 0 };
+                                RECT picked;
+                                BOOL redirected = FALSE;
                                 LONG after;
 
-                                if ((aimed & (1 << idx)) && target_ok)
-                                    pt = target;
+                                SetRectEmpty(&picked);
+                                if (allow_redirect && aim_root)
+                                    pt = aim_pt;
                                 else
                                     GetCursorPos(&pt);
-                                if (uia_scroll_end(pt, FALSE,
-                                                   SCROLL_END_UIA_MS)) {
-                                    page_acted_at(PAGE_SCROLL, &pt);
+                                if (uia_scroll_end(pt, FALSE, SCROLL_END_UIA_MS,
+                                                   allow_redirect, &picked,
+                                                   &redirected)) {
+                                    POINT acted = redirected
+                                        ? (POINT){ picked.left + (picked.right - picked.left) / 2,
+                                                   picked.top + (picked.bottom - picked.top) / 2 }
+                                        : pt;
+                                    if (redirected)
+                                        scrollmark_post(&picked);
+                                    page_acted_at(PAGE_SCROLL, &acted);
                                     after = InterlockedCompareExchange(
                                         &s_end_uia, END_UIA_DONE,
                                         END_UIA_ASKING);
@@ -4924,6 +4956,7 @@ static DWORD WINAPI movement_thread(LPVOID param)
                             delta = idx == 4 ? 32760 : -32760;
                             dir_aimed = (aimed & (1 << idx)) != 0;
                             if (dir_aimed && target_ok) {
+                                scrollmark_post(&target_rc);
                                 for (k = 0; k < 64; k++)
                                     post_wheel(target, TRUE, delta);
                             } else {
@@ -4934,6 +4967,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                         // Smooth: glide on this direction's fast stream from
                         // wherever the axis is, while the other vertical
                         // streams stop.
+                        if ((aimed & (1 << idx)) && target_ok)
+                            scrollmark_post(&target_rc);
                         scrActive[0] = scrActive[1] = 0;
                         scrActive[idx == 4 ? 5 : 4] = 0;
                         scrActive[idx] = 1;

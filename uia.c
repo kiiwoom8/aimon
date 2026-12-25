@@ -6134,22 +6134,18 @@ void uia_cancel(void)
 #ifndef UIA_ScrollVerticallyScrollablePropertyId
 #define UIA_ScrollVerticallyScrollablePropertyId 30058
 #endif
+#include "scrollpick.h"
 #define SCROLL_MIN_SIZE 16
 #define SCROLL_CACHE_ROOTS 8
 #define SCROLL_STALE_MS 10000   // older than this: refresh and wait
 #define SCROLL_FRESH_MS 1000    // older than this: refresh in the background
 #define SCROLL_STALE_WAIT_MS 150 // how long a stale list waits for its refresh
-#define SCROLL_SIDE_REACH 64    // px a redirect may reach across the scroll
 #define SCROLL_WARM_MS 8000     // keep the cache warm this long after a press
 #define SCROLL_WARM_POLL_MS 700 // how often the idle worker warms it
 #define SCROLL_WARM_REFRESH_MS 600 // a hotter list is still fresh next press
 #define SCROLL_ENGINE_RETRY_MS 5000 // retry a failed engine this often
 
-typedef struct {
-    RECT rc;
-    BOOL vertical;      // scrolls vertically
-    BOOL horizontal;    // scrolls horizontally
-} ScrollArea;
+typedef SpArea ScrollArea;
 
 typedef struct {
     BOOL        used;
@@ -6177,42 +6173,41 @@ static ScrollCache g_sc_cache[SCROLL_CACHE_ROOTS];
 static HWND g_sc_req_root;
 static BOOL g_sc_req_pending;
 
-static LONG64 point_rect_distance2(POINT pt, const RECT *rc)
+// Screen-coordinate client rect of root, intersected with win (and its monitor
+// when available). FALSE when minimized, hidden or smaller than SCROLL_MIN_SIZE.
+static BOOL scroll_client_rect(HWND root, const RECT *win, RECT *out)
 {
-    LONG64 dx = 0, dy = 0;
+    RECT cl;
+    HMONITOR mon;
+    MONITORINFO mi;
 
-    if (pt.x < rc->left)
-        dx = rc->left - pt.x;
-    else if (pt.x >= rc->right)
-        dx = pt.x - (rc->right - 1);
-    if (pt.y < rc->top)
-        dy = rc->top - pt.y;
-    else if (pt.y >= rc->bottom)
-        dy = pt.y - (rc->bottom - 1);
-    return dx * dx + dy * dy;
-}
-
-// The point in rc nearest to pt, kept a little inside the edge so it lands on
-// the scrolling area itself and not on its border or scroll bar.
-static POINT point_into_rect(POINT pt, const RECT *rc)
-{
-    int inset_x = (rc->right - rc->left) / 4;
-    int inset_y = (rc->bottom - rc->top) / 4;
-    POINT out = pt;
-
-    if (inset_x > 24)
-        inset_x = 24;
-    if (inset_y > 24)
-        inset_y = 24;
-    if (out.x < rc->left + inset_x)
-        out.x = rc->left + inset_x;
-    if (out.x > rc->right - 1 - inset_x)
-        out.x = rc->right - 1 - inset_x;
-    if (out.y < rc->top + inset_y)
-        out.y = rc->top + inset_y;
-    if (out.y > rc->bottom - 1 - inset_y)
-        out.y = rc->bottom - 1 - inset_y;
-    return out;
+    if (!IsWindowVisible(root) || IsIconic(root))
+        return FALSE;
+    if (!GetClientRect(root, &cl))
+        return FALSE;
+    if (cl.right - cl.left < SCROLL_MIN_SIZE ||
+        cl.bottom - cl.top < SCROLL_MIN_SIZE)
+        return FALSE;
+    MapWindowPoints(root, NULL, (POINT *)&cl, 2);
+    if (win && !IntersectRect(&cl, &cl, win))
+        return FALSE;
+    mon = MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+    if (mon) {
+        ZeroMemory(&mi, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(mon, &mi)) {
+            RECT clipped;
+            if (IntersectRect(&clipped, &cl, &mi.rcMonitor) &&
+                clipped.right - clipped.left >= SCROLL_MIN_SIZE &&
+                clipped.bottom - clipped.top >= SCROLL_MIN_SIZE)
+                cl = clipped;
+        }
+    }
+    if (cl.right - cl.left < SCROLL_MIN_SIZE ||
+        cl.bottom - cl.top < SCROLL_MIN_SIZE)
+        return FALSE;
+    *out = cl;
+    return TRUE;
 }
 
 static BOOL scroll_list_add(ScrollArea **items, int *count, int *cap,
@@ -6269,15 +6264,18 @@ static void scroll_collect(IUIAutomation *automation,
         if (FAILED(array->lpVtbl->GetElement(array, i, &el)) || !el)
             continue;
         area.vertical = cached_bool_property(
-            el, UIA_ScrollVerticallyScrollablePropertyId);
+            el, UIA_ScrollVerticallyScrollablePropertyId) ? 1 : 0;
         area.horizontal = cached_bool_property(
-            el, UIA_ScrollHorizontallyScrollablePropertyId);
+            el, UIA_ScrollHorizontallyScrollablePropertyId) ? 1 : 0;
         if ((area.vertical || area.horizontal) &&
             SUCCEEDED(el->lpVtbl->get_CachedBoundingRectangle(el, &rc)) &&
             IntersectRect(&rc, &rc, &win) &&
             rc.right - rc.left >= SCROLL_MIN_SIZE &&
             rc.bottom - rc.top >= SCROLL_MIN_SIZE) {
-            area.rc = rc;
+            area.rc.l = (int)rc.left;
+            area.rc.t = (int)rc.top;
+            area.rc.r = (int)rc.right;
+            area.rc.b = (int)rc.bottom;
             if (!scroll_list_add(items, count, cap, &area)) {
                 el->lpVtbl->Release(el);
                 break;
@@ -6364,62 +6362,45 @@ static void scroll_queue_locked(HWND root, DWORD now)
     SetEvent(g_sc_wake);
 }
 
-// How far rc lies beside pt across the scroll direction: 0 when it is
-// directly above or below pt (left or right of it when scrolling sideways).
-static LONG scroll_side_gap(POINT pt, const RECT *rc, BOOL vertical)
-{
-    LONG p = vertical ? pt.x : pt.y;
-    LONG lo = vertical ? rc->left : rc->top;
-    LONG hi = vertical ? rc->right : rc->bottom;
-
-    if (p < lo)
-        return lo - p;
-    if (p >= hi)
-        return p - (hi - 1);
-    return 0;
-}
-
-// The same decision scroll_find used to make, from a cached area list.
-// Over the window, the wheel goes only to an area in line with the pointer
-// (a list under its toolbar) or just beside it. One further across is
-// another panel, and the panel under the pointer may scroll without UI
-// Automation saying so (Teams' conversation), as a plain wheel shows.
+// Pure A1 pick rule (scrollpick.h) over a cached area list: inside -> pointer,
+// in line / <=64 px beside -> nearest, else largest >=40% of window -> target,
+// else empty list outside client rect -> client centre.
 static BOOL scroll_area_answer(const ScrollCache *e, POINT pt, BOOL vertical,
-                               POINT *target)
+                               POINT *target, RECT *picked)
 {
-    LONG64 best_dist = -1, inside_area = -1;
-    RECT best;
-    RECT win;
-    BOOL over_window;
-    int i;
+    RECT win, client;
+    SpRect sp_win = { 0, 0, 0, 0 }, sp_client = { 0, 0, 0, 0 };
+    BOOL has_win, has_client;
+    SpPick pick;
 
-    over_window = GetWindowRect(e->root, &win) && PtInRect(&win, pt);
-    SetRectEmpty(&best);
-    for (i = 0; i < e->count; ++i) {
-        const ScrollArea *a = &e->areas[i];
-
-        if (!(vertical ? a->vertical : a->horizontal))
-            continue;
-        if (PtInRect(&a->rc, pt)) {
-            LONG64 area = rect_area(&a->rc);
-            if (inside_area < 0 || area < inside_area)
-                inside_area = area;
-        } else {
-            LONG64 d;
-
-            if (over_window &&
-                scroll_side_gap(pt, &a->rc, vertical) > SCROLL_SIDE_REACH)
-                continue;
-            d = point_rect_distance2(pt, &a->rc);
-            if (best_dist < 0 || d < best_dist) {
-                best_dist = d;
-                best = a->rc;
-            }
-        }
+    has_win = GetWindowRect(e->root, &win);
+    if (has_win) {
+        sp_win.l = (int)win.left;
+        sp_win.t = (int)win.top;
+        sp_win.r = (int)win.right;
+        sp_win.b = (int)win.bottom;
     }
-    if (inside_area >= 0 || best_dist < 0)
+    has_client = scroll_client_rect(e->root, has_win ? &win : NULL, &client);
+    if (has_client) {
+        sp_client.l = (int)client.left;
+        sp_client.t = (int)client.top;
+        sp_client.r = (int)client.right;
+        sp_client.b = (int)client.bottom;
+    }
+    pick = scrollpick_choose(e->areas, e->count, (int)pt.x, (int)pt.y,
+                             vertical ? 1 : 0,
+                             sp_win, has_win ? 1 : 0,
+                             sp_client, has_client ? 1 : 0);
+    if (!pick.redirect)
         return FALSE;
-    *target = point_into_rect(pt, &best);
+    target->x = pick.x;
+    target->y = pick.y;
+    if (picked) {
+        picked->left = pick.rc.l;
+        picked->top = pick.rc.t;
+        picked->right = pick.rc.r;
+        picked->bottom = pick.rc.b;
+    }
     return TRUE;
 }
 
@@ -6737,12 +6718,15 @@ HWND uia_scroll_root(POINT pt)
 // felt late, and h/j/k/l held at the same time stopped. Now it never waits.
 // The stream scrolls under the pointer meanwhile and asks again every tick;
 // the caller gives up on a search after its own time limit.
-int uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms, POINT *target)
+int uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms,
+                   POINT *target, RECT *picked)
 {
     ScrollCache *e;
     DWORD now;
     int answer;
 
+    if (picked)
+        SetRectEmpty(picked);
     if (!IsWindow(root))
         return SCROLL_AIM_POINTER;
     if (!scroll_worker_start_nonblocking()) {
@@ -6763,7 +6747,7 @@ int uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms, POINT *ta
         if (!fresh && !e->refreshing)
             scroll_queue_locked(root, now);
         e->last_used = now;
-        redirect = scroll_area_answer(e, pt, vertical, target);
+        redirect = scroll_area_answer(e, pt, vertical, target, picked);
         // Only a fresh list may send the wheel away from the pointer at
         // once: the area under it may be new since (another chat opened in
         // Teams), and an older list would aim at a side panel instead. A
@@ -6884,9 +6868,10 @@ typedef struct {
     BOOL  set;
     LONG  seq;
     POINT pt;
-    BOOL  top;      // the top (g g); otherwise the bottom (Shift + g)
-    DWORD queued;   // GetTickCount() when the caller queued it
-    DWORD timeout;  // how long the caller waits; later the answer is unwanted
+    BOOL  top;            // the top (g g); otherwise the bottom (Shift + g)
+    BOOL  allow_redirect; // try A1 pick on root when pointer chain has no vertical scroller
+    DWORD queued;         // GetTickCount() when the caller queued it
+    DWORD timeout;        // how long the caller waits; later the answer is unwanted
 } ScrollEndRequest;
 
 static HANDLE g_se_thread;
@@ -6901,94 +6886,277 @@ static ScrollEndRequest g_se_req;
 static LONG g_se_seq;
 static LONG g_se_answer_seq;
 static BOOL g_se_answer;
+static BOOL g_se_answer_redirect;
+static RECT g_se_answer_rect;
+
+enum { SE_EL_NONE = 0, SE_EL_THERE = 1, SE_EL_SCROLLED = 2, SE_EL_FAILED = 3 };
+
+// Tries SetScrollPercent on one element if it scrolls vertically.
+static int scroll_end_element(IUIAutomationElement *el, BOOL top,
+                              DWORD queued, DWORD timeout)
+{
+    IUIAutomationScrollPattern *sp = NULL;
+    BOOL vertical = FALSE;
+    double pct = 0.0;
+    BOOL there;
+    HRESULT hr;
+
+    if (FAILED(el->lpVtbl->GetCurrentPatternAs(
+            el, UIA_ScrollPatternId, &g_iid_scroll_pattern,
+            (void **)&sp)) || !sp)
+        return SE_EL_NONE;
+    if (FAILED(sp->lpVtbl->get_CurrentVerticallyScrollable(sp, &vertical)) ||
+        !vertical) {
+        sp->lpVtbl->Release(sp);
+        return SE_EL_NONE;
+    }
+    // Unreadable counts as "not at that end": try the scroll.
+    if (FAILED(sp->lpVtbl->get_CurrentVerticalScrollPercent(sp, &pct)))
+        there = FALSE;
+    else
+        there = top ? pct <= UIA_SCROLL_END_ABOVE
+                    : pct >= UIA_SCROLL_END_BELOW;
+    if (there) {
+        sp->lpVtbl->Release(sp);
+        return SE_EL_THERE;
+    }
+    // The caller gave up on this request: scrolling a pane now, at a pointer
+    // position that is old, would surprise the user.
+    if ((DWORD)(GetTickCount() - queued) > timeout) {
+        sp->lpVtbl->Release(sp);
+        return SE_EL_FAILED;
+    }
+    hr = sp->lpVtbl->SetScrollPercent(
+        sp, SCROLL_PERCENT_UNCHANGED, top ? 0.0 : 100.0);
+    sp->lpVtbl->Release(sp);
+    return SUCCEEDED(hr) ? SE_EL_SCROLLED : SE_EL_FAILED;
+}
+
+// Builds the scroll-end worker's own condition and Full-mode cache request
+// (Full mode keeps live element references so SetScrollPercent can run on the
+// picked element).
+static BOOL scroll_end_cache_init(IUIAutomation *automation,
+                                  IUIAutomationCondition **condition,
+                                  IUIAutomationCacheRequest **cache)
+{
+    IUIAutomationCondition *conds[2];
+
+    *condition = NULL;
+    *cache = NULL;
+    conds[0] = property_condition(automation,
+                                  UIA_IsScrollPatternAvailablePropertyId,
+                                  VT_BOOL, 1);
+    conds[1] = property_condition(automation, UIA_IsOffscreenPropertyId,
+                                  VT_BOOL, 0);
+    if (conds[0] && conds[1])
+        automation->lpVtbl->CreateAndConditionFromNativeArray(
+            automation, conds, 2, condition);
+    if (conds[0])
+        conds[0]->lpVtbl->Release(conds[0]);
+    if (conds[1])
+        conds[1]->lpVtbl->Release(conds[1]);
+    if (*condition &&
+        SUCCEEDED(automation->lpVtbl->CreateCacheRequest(automation, cache)) &&
+        *cache &&
+        SUCCEEDED((*cache)->lpVtbl->AddProperty(
+            *cache, UIA_BoundingRectanglePropertyId)) &&
+        SUCCEEDED((*cache)->lpVtbl->AddProperty(
+            *cache, UIA_ScrollVerticallyScrollablePropertyId)) &&
+        SUCCEEDED((*cache)->lpVtbl->AddProperty(
+            *cache, UIA_ScrollHorizontallyScrollablePropertyId)))
+        return TRUE;
+
+    if (*cache)
+        (*cache)->lpVtbl->Release(*cache);
+    if (*condition)
+        (*condition)->lpVtbl->Release(*condition);
+    *condition = NULL;
+    *cache = NULL;
+    return FALSE;
+}
+
+// Fallback when the pointer chain has no vertical ScrollPattern: FindAll on the
+// target window, apply the A1 pick rule, and SetScrollPercent on that element.
+static BOOL scroll_end_pick(IUIAutomation *automation,
+                            IUIAutomationCondition *condition,
+                            IUIAutomationCacheRequest *cache,
+                            POINT pt, BOOL top, DWORD queued, DWORD timeout,
+                            RECT *picked, BOOL *redirected)
+{
+    HWND root;
+    RECT win, client;
+    SpRect sp_win = { 0, 0, 0, 0 }, sp_client = { 0, 0, 0, 0 };
+    BOOL has_win, has_client;
+    IUIAutomationElement *root_el = NULL;
+    IUIAutomationElementArray *array = NULL;
+    SpArea *areas = NULL;
+    IUIAutomationElement **elems = NULL;
+    int i, n = 0, count = 0;
+    BOOL ok = FALSE;
+
+    if (!condition || !cache || (DWORD)(GetTickCount() - queued) > timeout)
+        return FALSE;
+    root = uia_scroll_root(pt);
+    if (!root || !IsWindow(root))
+        return FALSE;
+    has_win = GetWindowRect(root, &win);
+    if (!has_win)
+        return FALSE;
+    sp_win.l = (int)win.left;
+    sp_win.t = (int)win.top;
+    sp_win.r = (int)win.right;
+    sp_win.b = (int)win.bottom;
+    has_client = scroll_client_rect(root, &win, &client);
+    if (has_client) {
+        sp_client.l = (int)client.left;
+        sp_client.t = (int)client.top;
+        sp_client.r = (int)client.right;
+        sp_client.b = (int)client.bottom;
+    }
+    if (FAILED(automation->lpVtbl->ElementFromHandle(
+            automation, (UIA_HWND)root, &root_el)) || !root_el)
+        return FALSE;
+    if (FAILED(root_el->lpVtbl->FindAllBuildCache(
+            root_el, UIA_TREESCOPE_SUBTREE, condition, cache, &array)) ||
+        !array) {
+        root_el->lpVtbl->Release(root_el);
+        return FALSE;
+    }
+    array->lpVtbl->get_Length(array, &n);
+    if (n > 0 && (DWORD)(GetTickCount() - queued) <= timeout) {
+        areas = (SpArea *)malloc((size_t)n * sizeof(*areas));
+        elems = (IUIAutomationElement **)malloc((size_t)n * sizeof(*elems));
+        if (areas && elems) {
+            SpPick pick;
+
+            for (i = 0; i < n; ++i) {
+                IUIAutomationElement *el = NULL;
+                SpArea area;
+                RECT rc;
+
+                if (FAILED(array->lpVtbl->GetElement(array, i, &el)) || !el)
+                    continue;
+                area.vertical = cached_bool_property(
+                    el, UIA_ScrollVerticallyScrollablePropertyId) ? 1 : 0;
+                area.horizontal = cached_bool_property(
+                    el, UIA_ScrollHorizontallyScrollablePropertyId) ? 1 : 0;
+                if ((area.vertical || area.horizontal) &&
+                    SUCCEEDED(el->lpVtbl->get_CachedBoundingRectangle(el, &rc)) &&
+                    IntersectRect(&rc, &rc, &win) &&
+                    rc.right - rc.left >= SCROLL_MIN_SIZE &&
+                    rc.bottom - rc.top >= SCROLL_MIN_SIZE) {
+                    area.rc.l = (int)rc.left;
+                    area.rc.t = (int)rc.top;
+                    area.rc.r = (int)rc.right;
+                    area.rc.b = (int)rc.bottom;
+                    areas[count] = area;
+                    elems[count] = el;
+                    ++count;
+                } else {
+                    el->lpVtbl->Release(el);
+                }
+            }
+            pick = scrollpick_choose(areas, count, (int)pt.x, (int)pt.y, 1,
+                                     sp_win, 1, sp_client, has_client ? 1 : 0);
+            if (pick.index >= 0 && pick.index < count) {
+                int r = scroll_end_element(elems[pick.index], top,
+                                           queued, timeout);
+                if (r == SE_EL_SCROLLED || r == SE_EL_THERE) {
+                    ok = TRUE;
+                    if (pick.redirect) {
+                        *redirected = TRUE;
+                        picked->left = pick.rc.l;
+                        picked->top = pick.rc.t;
+                        picked->right = pick.rc.r;
+                        picked->bottom = pick.rc.b;
+                    }
+                }
+            }
+            for (i = 0; i < count; ++i)
+                elems[i]->lpVtbl->Release(elems[i]);
+        }
+        free(elems);
+        free(areas);
+    }
+    array->lpVtbl->Release(array);
+    root_el->lpVtbl->Release(root_el);
+    return ok;
+}
 
 // Scrolls the area at pt to the top or the bottom, chaining up like a wheel
-// does: an element already at that end passes the ask to its parent. TRUE
-// when a vertically scrollable element was found at all (all at that end).
-static BOOL scroll_end_at(IUIAutomation *automation, POINT pt, BOOL top,
-                          DWORD queued, DWORD timeout)
+// does: an element already at that end passes the ask to its parent. When
+// nothing vertical is found in the pointer chain and allow_redirect is TRUE,
+// falls back to the A1 pick rule on the target window.
+static BOOL scroll_end_at(IUIAutomation *automation,
+                          IUIAutomationCondition *condition,
+                          IUIAutomationCacheRequest *cache,
+                          POINT pt, BOOL top, BOOL allow_redirect,
+                          DWORD queued, DWORD timeout,
+                          RECT *picked, BOOL *redirected)
 {
     IUIAutomationElement *el = NULL;
     IUIAutomationTreeWalker *walker = NULL;
     HWND hwnd;
     DWORD pid = 0;
     BOOL found = FALSE;
-    BOOL over_pet;
+    BOOL over_pet = FALSE;
     int depth;
 
+    SetRectEmpty(picked);
+    *redirected = FALSE;
     hwnd = uia_scroll_window(pt, &over_pet);
-    // ElementFromPoint sees the pet. Fall back to the normal wheel jump,
-    // which can reach a specific pane in the app under the pointer.
-    if (!hwnd || over_pet)
-        return FALSE;
-    GetWindowThreadProcessId(hwnd, &pid);
-    if (pid == GetCurrentProcessId())
-        return FALSE;
-    if (FAILED(automation->lpVtbl->ElementFromPoint(automation, pt, &el)) ||
-        !el)
-        return FALSE;
-    if (FAILED(automation->lpVtbl->get_RawViewWalker(automation, &walker)) ||
-        !walker) {
-        el->lpVtbl->Release(el);
-        return FALSE;
-    }
-    for (depth = 0; depth < SCROLL_END_TREE_MAX; ++depth) {
-        IUIAutomationScrollPattern *sp = NULL;
-        IUIAutomationElement *parent = NULL;
-        BOOL vertical = FALSE;
-        HRESULT hr;
+    if (hwnd && !over_pet) {
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid != GetCurrentProcessId() &&
+            SUCCEEDED(automation->lpVtbl->ElementFromPoint(automation, pt, &el)) &&
+            el) {
+            if (SUCCEEDED(automation->lpVtbl->get_RawViewWalker(
+                    automation, &walker)) && walker) {
+                for (depth = 0; depth < SCROLL_END_TREE_MAX; ++depth) {
+                    IUIAutomationElement *parent = NULL;
+                    int r = scroll_end_element(el, top, queued, timeout);
+                    HRESULT hr;
 
-        if (SUCCEEDED(el->lpVtbl->GetCurrentPatternAs(
-                el, UIA_ScrollPatternId, &g_iid_scroll_pattern,
-                (void **)&sp)) && sp) {
-            if (SUCCEEDED(sp->lpVtbl->get_CurrentVerticallyScrollable(
-                    sp, &vertical)) && vertical) {
-                double pct = 0.0;
-                BOOL there;
-
-                found = TRUE;
-                // Unreadable counts as "not at that end": try the scroll.
-                if (FAILED(sp->lpVtbl->get_CurrentVerticalScrollPercent(
-                        sp, &pct)))
-                    there = FALSE;
-                else
-                    there = top ? pct <= UIA_SCROLL_END_ABOVE
-                                : pct >= UIA_SCROLL_END_BELOW;
-                // The caller gave up on this request: scrolling a pane now,
-                // at a pointer position that is old, would surprise the user.
-                if (!there && (DWORD)(GetTickCount() - queued) > timeout) {
-                    sp->lpVtbl->Release(sp);
+                    if (r == SE_EL_SCROLLED) {
+                        el->lpVtbl->Release(el);
+                        walker->lpVtbl->Release(walker);
+                        return TRUE;
+                    }
+                    if (r == SE_EL_FAILED) {
+                        el->lpVtbl->Release(el);
+                        walker->lpVtbl->Release(walker);
+                        return FALSE;
+                    }
+                    if (r == SE_EL_THERE)
+                        found = TRUE;
+                    hr = walker->lpVtbl->GetParentElement(walker, el, &parent);
                     el->lpVtbl->Release(el);
-                    walker->lpVtbl->Release(walker);
-                    return FALSE;
+                    el = NULL;
+                    if (FAILED(hr) || !parent)
+                        break;
+                    el = parent;
                 }
-                if (!there) {
-                    hr = sp->lpVtbl->SetScrollPercent(
-                        sp, SCROLL_PERCENT_UNCHANGED, top ? 0.0 : 100.0);
-                    sp->lpVtbl->Release(sp);
+                if (el)
                     el->lpVtbl->Release(el);
-                    walker->lpVtbl->Release(walker);
-                    return SUCCEEDED(hr);
-                }
+                walker->lpVtbl->Release(walker);
+            } else {
+                el->lpVtbl->Release(el);
             }
-            sp->lpVtbl->Release(sp);
         }
-        hr = walker->lpVtbl->GetParentElement(walker, el, &parent);
-        el->lpVtbl->Release(el);
-        el = NULL;
-        if (FAILED(hr) || !parent)
-            break;
-        el = parent;
     }
-    if (el)
-        el->lpVtbl->Release(el);
-    walker->lpVtbl->Release(walker);
-    return found;
+    if (found)
+        return TRUE;
+    if (allow_redirect)
+        return scroll_end_pick(automation, condition, cache, pt, top,
+                               queued, timeout, picked, redirected);
+    return FALSE;
 }
 
 static DWORD WINAPI scroll_end_worker(void *arg)
 {
     UiaEngine engine;
+    IUIAutomationCondition *se_cond = NULL;
+    IUIAutomationCacheRequest *se_cache = NULL;
     HRESULT hr;
     BOOL ready = FALSE, com_ready;
     DWORD last_engine_try;
@@ -6998,16 +7166,22 @@ static DWORD WINAPI scroll_end_worker(void *arg)
     hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     com_ready = hr == S_OK || hr == S_FALSE;
     // uia_engine_init takes the engine lock itself; it is not reentrant.
-    if (com_ready)
+    if (com_ready) {
         ready = uia_engine_init(&engine, FALSE);
+        if (ready)
+            scroll_end_cache_init(engine.automation, &se_cond, &se_cache);
+    }
     last_engine_try = GetTickCount();
 
     for (;;) {
         ScrollEndRequest req;
         BOOL answered = FALSE;
+        BOOL redirected = FALSE;
+        RECT picked;
         DWORD now, wait_ms;
         DWORD woke;
 
+        SetRectEmpty(&picked);
         // Without an engine, wake up now and then to retry it; while it runs,
         // a request is the only thing that wakes the worker. A failed COM
         // start can never get one, so there is nothing to wake up for.
@@ -7017,8 +7191,12 @@ static DWORD WINAPI scroll_end_worker(void *arg)
             break;
         if (woke == WAIT_TIMEOUT) {
             now = GetTickCount();
-            if (com_ready)
+            if (com_ready) {
                 ready = uia_engine_init(&engine, FALSE);
+                if (ready)
+                    scroll_end_cache_init(engine.automation, &se_cond,
+                                          &se_cache);
+            }
             last_engine_try = now;
             if (InterlockedCompareExchange(&g_se_quit, 0, 0))
                 break;
@@ -7038,21 +7216,31 @@ static DWORD WINAPI scroll_end_worker(void *arg)
         if (!ready && com_ready &&
             (DWORD)(now - last_engine_try) >= SCROLL_ENGINE_RETRY_MS) {
             ready = uia_engine_init(&engine, FALSE);
+            if (ready)
+                scroll_end_cache_init(engine.automation, &se_cond, &se_cache);
             last_engine_try = now;
         }
         // A request older than its caller's wait is dead: the caller already
         // fell back to the wheel jump, so scrolling now would double it.
         if (ready && (DWORD)(GetTickCount() - req.queued) <= req.timeout)
-            answered = scroll_end_at(engine.automation, req.pt, req.top,
-                                     req.queued, req.timeout);
+            answered = scroll_end_at(engine.automation, se_cond, se_cache,
+                                     req.pt, req.top, req.allow_redirect,
+                                     req.queued, req.timeout,
+                                     &picked, &redirected);
 
         EnterCriticalSection(&g_se_cs);
         g_se_answer_seq = req.seq;
         g_se_answer = answered;
+        g_se_answer_redirect = redirected;
+        g_se_answer_rect = picked;
         LeaveCriticalSection(&g_se_cs);
         SetEvent(g_se_answered);
     }
 
+    if (se_cache)
+        se_cache->lpVtbl->Release(se_cache);
+    if (se_cond)
+        se_cond->lpVtbl->Release(se_cond);
     uia_engine_cleanup(&engine);
     if (com_ready)
         CoUninitialize();
@@ -7066,6 +7254,8 @@ static BOOL scroll_end_worker_init(void)
     g_se_seq = 0;
     g_se_answer_seq = 0;
     g_se_answer = FALSE;
+    g_se_answer_redirect = FALSE;
+    SetRectEmpty(&g_se_answer_rect);
     g_se_quit = 0;
     g_se_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_se_answered = CreateEventW(NULL, FALSE, FALSE, NULL);
@@ -7120,17 +7310,23 @@ static void scroll_end_stop(void)
     InterlockedExchange(&g_se_state, 0);
 }
 
-BOOL uia_scroll_end(POINT pt, BOOL top, DWORD timeout_ms)
+BOOL uia_scroll_end(POINT pt, BOOL top, DWORD timeout_ms, BOOL allow_redirect,
+                    RECT *picked, BOOL *redirected)
 {
     DWORD start;
     LONG seq;
 
+    if (picked)
+        SetRectEmpty(picked);
+    if (redirected)
+        *redirected = FALSE;
     if (!scroll_end_worker_start())
         return FALSE;
     EnterCriticalSection(&g_se_cs);
     seq = ++g_se_seq;
     g_se_req.pt = pt;
     g_se_req.top = top;
+    g_se_req.allow_redirect = allow_redirect;
     g_se_req.seq = seq;
     g_se_req.queued = GetTickCount();
     g_se_req.timeout = timeout_ms;
@@ -7145,6 +7341,10 @@ BOOL uia_scroll_end(POINT pt, BOOL top, DWORD timeout_ms)
         EnterCriticalSection(&g_se_cs);
         if (g_se_answer_seq == seq) {
             BOOL answer = g_se_answer;
+            if (picked)
+                *picked = g_se_answer_rect;
+            if (redirected)
+                *redirected = g_se_answer_redirect;
 
             LeaveCriticalSection(&g_se_cs);
             return answer;

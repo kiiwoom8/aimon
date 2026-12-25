@@ -94,6 +94,11 @@ jobs:
           gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o visscan_test tools/visscan_test.c
           ./visscan_test
 
+      - name: Scroll target pick test
+        run: |
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o scrollpick_test tools/scrollpick_test.c
+          ./scrollpick_test
+
       # Every shipped pack (assets/species/packs.list) in species mode (docs/SPECIES.md 8): 3 simulated hours with holds
       # and taps, every clip played in order, no pose pops, every hub reached (tools/species_sim.c, the zlib pack).
       - name: Species brain test
