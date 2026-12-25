@@ -273,6 +273,15 @@ menu-steer-test: tools/menu_steer_test.exe
 tools/menu_steer_test.exe: tools/menu_steer_test.c input.c $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/menu_steer_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# The scroll stream of input.c's movement thread, run for real with SendInput kept: it starts with the press, stops when
+# the key is let go and a tap sends its notch at its running speed (no coast, no ease-out). It measures time: run it by
+# hand on an idle PC after a change to the stream, not in CI.
+scrollstop-test: tools/scrollstop_test.exe
+	tools/scrollstop_test.exe
+
+tools/scrollstop_test.exe: tools/scrollstop_test.c input.c $(LOCK_TEST_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/scrollstop_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # The 메모 panel (aimon_notes.c) in its states as PNGs, drawn by the real window: tools/notes_preview.exe <folder> [ko|en|ja]
 NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))
 notes-preview: tools/notes_preview.exe
@@ -355,7 +364,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check focusprobe scrollprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe replayprobe uiaccess tailmon-export
+.PHONY: all clean probe check focusprobe scrollprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test scrollstop-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe replayprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

@@ -72,6 +72,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tools/latescroll_test.c` | 122 | Console check of `latescroll.h` (44 checks; CI runs it on Linux): the answer decides, another key, a modifier or another path of the same key ends it, the notice's pair and hold, once per process. `make latescroll-test`. | |
 | `tools/keyhold_test.c`, `tools/keyhold_input_test.c` | 123, 304 | Console checks of `keyhold.h` (the rules) and of the hold and replay through `input.c`'s own handlers with the focus answer stubbed. `make keyhold-test`; CI runs the rule test. | |
 | `tools/scrollpick_test.c` | 222 | Console check of `scrollpick.h` on made layouts (51 checks; CI runs it). `make scrollpick-test`. | |
+| `tools/scrollstop_test.c` | 164 | Console check of the scroll stream itself: `input.c`'s movement thread run for real with `SendInput` kept (nothing reaches Windows), 18 checks on when the wheel starts and stops: a let-go key stops within a frame, a tap's notch is out in 0.1 s, no coast or ease-out. It measures time: by hand on an idle PC, not in CI. `make scrollstop-test`. | |
 | `tools/scroll_probe.c` | 372 | Console tool: the scroll areas of each visible window (UI Automation, else the child-window fallback, marked `W`) and what `scrollpick_choose` picks from 5 points. No input, no window messaged. `hwnd <hex> [hidden]`, `-o` file. `make scrollprobe`. | |
 | `tools/replay_probe.c` | 436 | Console tool: whether keys a low-level hook held and sent again reach a window before the key that came after them (what `keys_replay` rests on), with its own hook on its own thread and its own window (F13 / F14), only after 30 s without input; it stops at the first real key. Exit 0 = every round in order, 1 = some not, 2 = not measured. `make replayprobe`. | |
 | `tools/shutdown_test.c` | 459 | Console check of `shutdown.c` with a fake clock and a fake `ExitWindowsEx` (never shuts down): typed times, `vim.ini` values, daylight saving, sleep, late wake, the one-off against `shutdown_at`. `make shutdown-test`; runs on Windows or under Wine. | |
@@ -6442,7 +6443,8 @@ a section of a song.
 - **Feedback (`scrollmark.c`):** a redirected scroll or jump flashes a frame in her accent colour around the area (about
   450 ms; the same area again only after 8 s of quiet, `SM_QUIET_MS`, a guess). `[mouse] scroll_frame = 0` turns it off.
 - **Smoother stop (`smooth_scroll = 1`):** a released held key coasts (tau 50 ms, at most 60 wheel units, over by 200 ms);
-  a tap let go before its notch is out eases out and still sends exactly its minimum.
+  a tap let go before its notch is out eases out and still sends exactly its minimum. **Taken out the same evening**
+  (the next entry): Kim did not want it.
 - **Held keys (`keyhold.h`):** after its 0.1 s wait the hook keeps an unmodified bare key while the answer is still to
   come, at most 250 ms (`[mouse] bare_hold_ms`, default `KH_MS`) and 8 presses. No text field: it acts (`j k u d` with the taps counted, `f g h l , .`
   as fresh presses). Anything else types the queue in order with one `SendInput` and lets the event in hand follow. After
@@ -6494,6 +6496,40 @@ a section of a song.
   2026-12-14 and 2026-12-24 did not. They are fixed with the same bytes written (`8236f86`; `clock-test` 355,
   `alarm-test` 247), the check passed on both and the branch is deleted. Section 5, "The strict build runs only when
   someone asks for it".
+
+### 2026-12-25: the scroll's coast and tap ease-out are taken out again (`input.c`, `tools/scrollstop_test.c`)
+
+- Kim, the same evening: "currently scrolling with aimom vim makes gradual movement rather than immediate start and end
+  unlike before? if so, return the the past version. i don't want smooth animations".
+- **Found: yes, at the end, not at the start.** `56da042` (19:12, the "Smoother stop" of the entry above) had put two
+  things into the scroll stream of `movement_thread`: a held key let go kept scrolling up to 60 wheel units (half a
+  notch) for up to 0.2 s, and a tap let go before its notch was out finished it on a curve of up to 250 ms. The local
+  build of 20:59 that Kim used had it. Nothing else that day changed the stream's shape (`ab3a921` only where it goes,
+  the held keys only when a key without Alt starts).
+- **Measured** (`tools/scrollstop_test`: the real movement thread, `SendInput` kept, on this PC), the build with
+  `56da042` against the one without:
+
+  | | with `56da042` | without |
+  |---|---|---|
+  | `j` held 400 ms: last wheel event after the key is up | 177 ms (`k` 184 ms, `d` 188 ms) | 3 ms (`k` 0 ms, `d` 4 ms) |
+  | `j` tapped: its notch (120 units) is out after | 201 ms | 101 ms |
+  | `d` tapped: its 5 notches are out after | 252 ms | 169 ms |
+  | first wheel event after the press | 2 to 6 ms | 2 to 6 ms |
+
+- **Fix:** `git revert` of that one commit (it touched only `input.c` and applied clean: 202 lines out, the 15 old ones
+  back; `git diff 56da042~1 -- input.c` shows no line of the stream). A press starts the stream on the next frame, the
+  release stops it, a tap sends its notch at its running speed, as since `3615694`. The scroll target, the frame, the
+  held keys, KakaoTalk and the child-window fallback of the same day stay. Not touched, because older and asked for:
+  the growing speed of a held key (`f6cb7d4`) and the glide of `g g` / `Shift+g` where UI Automation finds nothing to
+  scroll (`aad1eaa`).
+- **PC only.** The phone, the extension and the Mac have no key scrolling. The web page's one
+  `scrollIntoView({ behavior: 'smooth' })` (`web.html`, the jump to a module's row, 2026-12-11) is a page move, not a key
+  scroll, and is left.
+- **Checked:** `mingw32-make scrollstop-test` (new, 18 checks: it passes on this code and fails 5 on `56da042`'s),
+  `latescroll-test` 44, `keyhold-test` 63 and 44, `scrollpick-test` 51, `lock-test` 38, `menu-steer-test` 26; GCC 6.3
+  build, swapped in with `tools/aimon_swap.py`. **Not pressed by hand:** the hook ignores injected keys, so the numbers
+  are the movement thread's, not a page's; Kim's keyboard is the first real run. Section 5, "\"Smooth\" in an order is
+  not an animation"; section 6.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -7671,6 +7707,14 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - **Do not burst a long scroll.** `aad1eaa`: with Windows animations off,
   Chrome applied a 64-event burst in one frame. Glide with growing speed, and
   split large frame amounts into several 16-bit wheel deltas.
+- **"Smooth" in an order is not an animation** (2026-12-25). Kim asked for "the most advanced tech for achieving the
+  smooth experience" about scrolls that went nowhere and letters that typed. The team read an animation into it and put
+  a coast and an ease-out into the scroll stream (`56da042`); Kim had them taken out the same evening ("i don't want
+  smooth animations"): a page that still moves after the key is up reads as lag. Rule: a scroll key starts its stream at
+  the press and stops it at the release (a tap sends its notch at its running speed), with no easing, coast or inertia.
+  Motion nobody asked for by name is not added to an input path; "smooth" there means nothing missed and nothing late.
+  Check after any change to the stream: `mingw32-make scrollstop-test` (it runs the movement thread with `SendInput`
+  kept and measures when the wheel starts and stops; by hand on an idle PC, since it measures time).
 - **Jump to an end through UI Automation, not the wheel.** The glide to the
   top (2 M wheel units over half a second) came out in Chrome as a few
   screens up, then nothing, mostly on a first try, while the bottom through
@@ -8396,7 +8440,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | In KakaoTalk's own drawn windows (`EVA_Window*` with focus in `EVA_` / `_EVA_`, no caret) the keys work without Alt | 2026-12-25 | Unknown: the letters typed and only Alt scrolled |
 | With the pointer over nothing that scrolls that way, Alt scrolling and `g g` / `Shift+g` go to the area in line or within 64 px, else the window's largest area if it covers 40 % of it, else (no area at all, pointer outside the client rectangle) the middle of the client area | 2026-12-25 (Kim: "still i have to manually press alt for scroll and move to top or bottom on aimon vim where mouse cursor cannot detect scrollable tab") | Only the area in line or within 64 px (`e987c6a`), else the wheel stayed on a dead spot; the jumps looked only under the pointer |
 | A redirected scroll flashes a frame around its area (`scroll_frame = 0` turns it off) | 2026-12-25 (same order: "there's no feedback") | Nothing showed where it went |
-| With `smooth_scroll = 1` a released held scroll key coasts to a stop within 0.2 s | 2026-12-25 (same order: "smooth experience") | It stopped dead |
+| A scroll key's stream stops the moment the key is up and a tap sends its notch at its running speed: no coast, ease-out or inertia | 2026-12-25 (Kim: "i don't want smooth animations") | A coast of up to half a notch within 0.2 s and a tap ease-out of up to 250 ms (`56da042`, the same day, read out of "smooth experience" in the order above) |
 | A `j k u d` without Alt that typed (since 2026-12-25 only past the hold's time limit, below) while the focus was still being asked for scrolls once the answer says no text field, and does not restart the ask; where the app never says (a game, a remote desktop) the letter still types and a notice names Alt + the key once per app per run | 2026-12-25 (Kim: "i should use alt when scroll even though no focus on text input ... user should get a feedback for this or auto alt apply") | The typed key asked again: `j j j` right after a click never scrolled, a held key typed for the whole hold, and nothing said why |
 | Text shortcuts are pasted through the clipboard (`shortcut_method = type` restores) | `5b3d7e4` | Typed with `KEYEVENTF_UNICODE` |
 | Settings next to the exe, else `%APPDATA%\vim mouse` | `e04d6a0` | Exe folder only |
@@ -8804,7 +8848,9 @@ ends with each open's `vim.log` lines in ms from the change.
 ### Change scrolling or movement
 
 `input.c` `movement_thread` (streams, glides, timer), `scroll_press` /
-`scroll_release`, `scroll_end_press`, `post_wheel`, `send_wheel_jump`. The
+`scroll_release`, `scroll_end_press`, `post_wheel`, `send_wheel_jump`; after a
+change to a stream's timing run `make scrollstop-test` (no coast, no ease-out:
+section 6). The
 jumps to an end: `uia.c` `scroll_end_at` (`uia_scroll_end`, its `top` flag),
 asked by the movement thread before any wheel glide.
 Targeting and its cache: `uia.c` `uia_scroll_aim` (never waits; the movement

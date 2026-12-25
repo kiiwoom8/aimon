@@ -345,8 +345,8 @@ her accent colour flashes around the area whenever the scroll goes somewhere
 other than under the pointer, once per area until 8 s of quiet (`scroll_frame
 = 0` under `[mouse]` turns it off). The jumps to the top and bottom
 (`g g` / `Shift+g`, with or without Alt) go to the same area (on the wheel where
-the area is a child window found that way). With `smooth_scroll = 1`, a held scroll key
-let go coasts to a soft stop within 0.2 s and a tap eases out. `alt_scroll_auto
+the area is a child window found that way). A scroll starts with the key and stops
+the moment it is let go: nothing coasts or eases. `alt_scroll_auto
 = 0` always scrolls what is under the pointer.
 
 ### Mouse mode
