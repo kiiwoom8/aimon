@@ -172,6 +172,17 @@ to the top once the answer says the focus is outside a text field, and when
 the second `g` typed for the same reason the jump still comes once the
 answer arrives (within a second, unless another key or a focus change comes
 first).
+The scroll keys `j` `k` `u` `d` work the same way: one that typed while vim
+mouse was still asking does not make it ask again, and scrolls as soon as the
+answer says the focus is outside a text field (within a second, in the same
+window, unless another key or a modifier comes first). Several quick taps
+scroll that many steps (up to five), and a key still held goes on scrolling. The letter it
+typed stays where it went, which outside a text field is nowhere.
+Where an app never says where the focus is (KakaoTalk, a game, a remote
+desktop) the letters keep typing and Alt is the way to scroll. A notice says
+so, "Scroll here with Alt", when the same scroll key is pressed again half a
+second to 3 s later, or held for half a second, there; it shows once per app
+until Aimon restarts.
 Text shortcuts always need Alt. `bare_keys = 0` turns this off.
 
 **`>>` and `<<` move the browser tab** right and left, as in Vimium: two
@@ -1478,7 +1489,13 @@ user's store.
 - **A letter types instead of scrolling outside a text field.** With
   `log = 1`, `vim.log` says why on the first such key ("bare keys: off, popup
   ... is open" or "bare keys: off, focus text field in ..." with the window
-  class and any caret).
+  class and any caret). Right after a click or a shortcut it is still asking
+  where the focus is: `j` `k` `u` `d` scroll a moment later, when the answer
+  comes ("late scroll: ..." in the log). The notice "Scroll here with Alt"
+  means the app never says where the focus is, so only Alt + the key scrolls
+  there. `mingw32-make focusprobe` builds `tools\focus_probe.exe`, which lists
+  for every open window what each element that can take the focus would be
+  taken for (text field, no text field, unknown) and changes nothing.
 - **A letter scrolls or goes back instead of typing.** vim mouse did not
   recognise that text field. With `log = 1`, `vim.log` shows what it decided
   after each focus change ("focus: text field" or "focus: no text field").
