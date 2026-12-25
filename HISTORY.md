@@ -6482,6 +6482,11 @@ a section of a song.
   foreground window), so it exited 2, "not measured". Run it on an unlocked, idle PC; its header comment describes
   its two paths (the held keys sent again from inside the hook call, and from a posted message while the next key
   arrives); in both the window must get the held key first.
+- **One local build was quarantined by Microsoft Defender, not by a fault of ours:** the build of 19:25 (the first
+  with this work) was flagged `Behavior:Win32/Execution.A!ml` at 19:27 and removed with both tasks at 19:29, which
+  the next start reported as "ended from outside". The new code starts no program and writes no task or registry
+  value (`git diff 4077572` adds no such call); the later builds ran clean, and six watched quits of the final build
+  cleared the record and ended with exit code 0. Section 5 ("Ended from outside with no guard text") and section 7.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -7872,6 +7877,25 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   a quit leaves a trace the next start reads (`run_record_start`,
   `crash_filter`). New ways to quit must end in `WM_DESTROY` or delete the
   record, or the next start reports an end from outside.
+- **"Ended from outside" with no guard text: read Microsoft Defender's log before the code** (2026-12-25). `vim.log`
+  said "the last run (since 19:25) was ended from outside" after a build with new key and scroll code, and the quit
+  path looked like the suspect. It was Defender: `Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows
+  Defender/Operational'; Id=1116,1117}` showed `Behavior:Win32/Execution.A!ml` (Severe) on `Aimon.exe` 2 min 15 s
+  after it started, and 2 minutes later the quarantine of the exe, both processes (Aimon and its guard, so nothing
+  started her again and the record has no `guard=`) and the tasks `Aimon` and `Aimon alarms`. It is a cloud verdict on
+  what an unsigned program with no reputation does, here `schtasks.exe /Create` for tasks that start itself
+  (`aimon_alarm_sched.c`); other unsigned programs that register a task meet the same name
+  (https://github.com/wslkit/wslkit/blob/main/docs/install.md, measured 2026-10-05, the same command not flagged
+  there on 2026-09-14; https://github.com/FlyCockpit/ws-model-proxy/issues/254, 2026-10-29; Microsoft's naming:
+  https://learn.microsoft.com/en-us/defender-endpoint/client-behavioral-blocking, read 2026-12-25). Of about ten
+  starts that evening (19:25 to 19:58) only the first was flagged, the first Aimon detection in a log that goes back
+  to 2026-04-29; the next builds, with the same code and more, were not, and a file scan of the exe
+  (`MpCmdRun -Scan -ScanType 3 -File Aimon.exe -DisableRemediation`) finds nothing: the verdict is on behaviour, not
+  on the file. Two signs tell it from a failed quit without the event log:
+  `tools/aimon_swap.py` prints no "the running Aimon.exe is now Aimon.exe.old" (nothing ran; it now says so), and a
+  quit that works clears the record before the main window goes (watched six times: record gone, window gone, exit
+  code 0 nine milliseconds later). Defender's own detail (`MPLog`) needs administrator rights. Section 7 has what
+  would stop it.
 - **The exe folder may be read-only.** `e04d6a0`: `vim.ini` and `vim.log`
   move to `%APPDATA%\vim mouse`. `main.c` calls `config_path()` once before
   any worker thread can ask for it.
@@ -8414,6 +8438,15 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 
 ## 7. Open threads
 
+- **Defender can quarantine an unsigned Aimon that registers its tasks** (2026-12-25; section 5, "Ended from outside
+  with no guard text"). Seen once, on a local build; a release is as unsigned, so a PC that gets a flagged build
+  loses the exe and both tasks until someone restores it in Windows Security (Protection history, Allow on device)
+  and starts her again, and no update can reach it meanwhile. What would stop it, none done: a signed exe (the
+  findings of 2026-12-14 on certificates, and docs/LAUNCH.md); writing the tasks only when they are missing or name
+  another exe instead of at a start (fewer `schtasks.exe` runs by a new exe: a guess at what the verdict weighs, to
+  be checked by counting flagged starts before and after); reporting a flagged file to Microsoft
+  (https://www.microsoft.com/en-us/wdsi/filesubmission). After a release, the Defender log of a PC that installed it
+  says whether that build was flagged.
 - **Android CI: the emulator dies in `PairingTest`** (2026-12-05). Since the web page deployed 2026-12-04 20:09 UTC
   (말풍선 구성), `googleOnlyGateAndSignInPage` fails on most attempts: about 2 s after `MainActivity`'s WebView starts
   loading the live page the emulator process is gone (`qemu-system` count 0, host memory free, no app crash in logcat)

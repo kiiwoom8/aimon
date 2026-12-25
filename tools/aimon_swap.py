@@ -93,7 +93,8 @@ def main() -> int:
     subprocess.run([str(EXE), "--probe"], timeout=180)
     print(f"Windows checked the new build in {time.monotonic() - t:.1f} s (she stayed on screen meanwhile)")
 
-    if main_up():
+    was_up = main_up()
+    if was_up:
         # her alarm guard (Aimon.exe --alarms) stays: the quit hands the alarms to it, and the new build takes them back from it
         subprocess.run([str(POST), "quit"], capture_output=True)
         if not wait_for(lambda: not main_up(), 20):
@@ -102,8 +103,11 @@ def main() -> int:
     os.startfile(str(EXE))   # as a double click; Aimon leaves the starter's job itself (main.c leave_starters_job)
     had_old = OLD.exists()
     started = wait_for(lambda: main_up() and not (had_old and OLD.exists()), 20)
-    print(f"the new build {'started' if started else 'did NOT start'} {time.monotonic() - gone:.1f} s after the old "
-          f"one quit")
+    # No Aimon to quit is worth a line of its own: on 2026-12-25 Microsoft Defender had quarantined the build this tool
+    # started 14 minutes before, and "after the old one quit" hid that nothing was running (HISTORY section 5).
+    after = "after the old one quit" if was_up else ("after its start; no Aimon was running before it (if one should "
+                                                     "have been: vim.log, then Windows Security's protection history)")
+    print(f"the new build {'started' if started else 'did NOT start'} {time.monotonic() - gone:.1f} s {after}")
     return 0 if started else 1
 
 
