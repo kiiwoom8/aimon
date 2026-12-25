@@ -2561,7 +2561,7 @@ static void bare_note_tell(UINT vk)
     if (!fg)
         return;
     GetWindowThreadProcessId(fg, &pid);
-    if (!bn_take(&s_bnote, pid, GetTickCount()))
+    if (!pid || !bn_take(&s_bnote, pid, GetTickCount()))
         return;
     InterlockedExchange(&s_bare_note_vk, (LONG)vk);
     if (g_cfg.log)
@@ -2795,6 +2795,7 @@ static BOOL handle_down(UINT vk)
     BOOL shift;
     BOOL bare;
     BOOL late;
+    LsKept kept;
 
     // Any key ends a pending g g (a second g is armed by end_tap) and a
     // pending 0 0 or > >, a second tap waiting for the focus answer, and drops
@@ -2804,7 +2805,7 @@ static BOOL handle_down(UINT vk)
     s_tabmv_vk = 0;
     s_end_shift = FALSE;
     tap_defer_cancel();
-    ls_key(&s_late, &s_bnote, vk, mods);
+    kept = ls_end(&s_late, &s_bnote);
     // Another key before the Esc release: that Esc leaves nothing. The
     // autorepeat of the held Esc itself is not another key.
     if (vk != VK_ESCAPE)
@@ -3046,8 +3047,10 @@ static BOOL handle_down(UINT vk)
     ahead_key_passed();
     s_owner[vk] = OWN_PASS;
     hold_key_down(vk, mods);
-    if (late)
+    if (late) {
+        ls_resume(&s_late, &s_bnote, kept);
         bare_unknown_down(vk, act);
+    }
     return FALSE;
 }
 
@@ -3279,6 +3282,7 @@ static BOOL handle_key(UINT vk, BOOL down, DWORD flags, UINT scan)
             // Ctrl + Backspace (a word) or worse; it types on instead.
             if (is_modifier(vk)) {
                 hold_cancel();
+                ls_end(&s_late, &s_bnote);    // a late scroll with Ctrl or Shift down would zoom or go sideways
                 prescan_mod_down(vk);
             } else if (vk != g_cfg.hint_hotkey.vk) {
                 prescan_cancel();
@@ -3452,6 +3456,8 @@ static LRESULT CALLBACK kb_proc(int nCode, WPARAM wParam, LPARAM lParam)
 
 static void reset_key_state(void)
 {
+    int i;
+
     prescan_cancel();
     ZeroMemory(s_down, sizeof(s_down));
     ZeroMemory(s_owner, sizeof(s_owner));
@@ -3470,6 +3476,8 @@ static void reset_key_state(void)
     s_defer_act = DEFER_NONE;
     s_late.vk = 0;
     s_bnote.vk = 0;
+    for (i = 0; i < 6; ++i)
+        InterlockedExchange(&s_scroll_taps[i], 0);
     s_pause_tap = FALSE;
     unfocus_cancel();
     hold_cancel();
@@ -3973,14 +3981,16 @@ static void late_answer(void)
 {
     UINT vk = s_late.vk;
     int act = s_late.act;
-    int kind, how;
+    int kind = uia_focus_state();
+    int how;
     BOOL held;
 
+    bn_answer(&s_bnote, kind == FOCUS_UNKNOWN);
     if (!vk)
         return;
-    kind = uia_focus_state();
     how = ls_decide(&s_late, GetTickCount(), TAP_DEFER_MS, (const void *)focus_hwnd_now(),
-                    vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) || popup_open(TRUE, NULL),
+                    vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) || current_mods() != 0 ||
+                        popup_open(TRUE, NULL),
                     kind == FOCUS_UNKNOWN, kind == FOCUS_OTHER);
     if (how == LS_WAIT)
         return;     // still being asked (a retry): the next answer decides
@@ -3988,7 +3998,8 @@ static void late_answer(void)
     if (how != LS_SCROLL) {
         if (g_cfg.log)
             app_log(L"late scroll: dropped, %ls", how == LS_DROP_TEXT ? L"the focus turned out to be in a text field" :
-                    how == LS_DROP_MOVED ? L"the focus moved meanwhile" : L"the focus answer came too late");
+                    how == LS_DROP_MOVED ? L"the focus moved, or a menu, mode or modifier came meanwhile" :
+                    L"the focus answer came too late");
         return;
     }
     held = s_down[vk] && (s_owner[vk] == OWN_PASS || s_owner[vk] == OWN_HOLD);
@@ -4773,7 +4784,7 @@ static DWORD WINAPI movement_thread(LPVOID param)
                 held = (sf & (1 << idx)) != 0;
 
                 if (scrSeenGen[idx] != gen_i) {
-                    LONG jump;
+                    LONG jump, taps;
                     int j, k, delta;
 
                     // A jump through UI Automation is one shot at one
@@ -4785,6 +4796,9 @@ static DWORD WINAPI movement_thread(LPVOID param)
                          (1 << idx)))
                         continue;
                     scrSeenGen[idx] = gen_i;
+                    // A late scroll stands for several presses (late_answer). Taken at every press seen, the jump
+                    // path too, so a count never stays for a later one.
+                    taps = InterlockedExchange(&s_scroll_taps[idx], 0);
 
                     // Any new press ends a jump still gliding there; its
                     // accumulator is dropped so the next stream starts clean.
@@ -4930,12 +4944,7 @@ static DWORD WINAPI movement_thread(LPVOID param)
                         scrLastUs[idx] = now_us;
                         continue;
                     }
-                    {
-                        // A late scroll stands for several presses (late_answer).
-                        LONG taps = InterlockedExchange(&s_scroll_taps[idx], 0);
-
-                        scrMin[idx] = (double)abs(scroll_notch(idx)) * (taps > 1 ? taps : 1);
-                    }
+                    scrMin[idx] = (double)abs(scroll_notch(idx)) * (taps > 1 ? taps : 1);
                     scrFed[idx] = 0.0;
                     scrStartUs[idx] = now_us;
                     scrLastUs[idx] = now_us;

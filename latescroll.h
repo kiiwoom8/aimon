@@ -32,15 +32,31 @@ typedef struct {
     unsigned told_tick;
 } BareNote;
 
+typedef struct {
+    unsigned late, note;        // LateScroll.vk and BareNote.vk as ls_end found them
+} LsKept;
+
 enum { LS_NONE = 0, LS_WAIT, LS_DROP_LATE, LS_DROP_MOVED, LS_DROP_TEXT, LS_SCROLL };
 
-// Every key down but a modifier, before its own rules: another key, or the same one with a modifier, ends both.
-static inline void ls_key(LateScroll *s, BareNote *b, unsigned vk, unsigned mods)
+// Every key down, before its own rules (modifiers too): both end here. Only a press that types unknown again takes
+// them up (ls_resume), so no other path of that key (it scrolls, it types in a text field or a menu) leaves them
+// behind.
+static inline LsKept ls_end(LateScroll *s, BareNote *b)
 {
-    if (mods || vk != s->vk)
-        s->vk = 0;
-    if (mods || vk != b->vk)
-        b->vk = 0;
+    LsKept k;
+
+    k.late = s->vk;
+    k.note = b->vk;
+    s->vk = 0;
+    b->vk = 0;
+    return k;
+}
+
+// This press typed unknown too: what ls_end took stands again (ls_press and bn_press compare the key).
+static inline void ls_resume(LateScroll *s, BareNote *b, LsKept k)
+{
+    s->vk = k.late;
+    b->vk = k.note;
 }
 
 static inline void ls_press(LateScroll *s, unsigned vk, int act, unsigned now, const void *focus, unsigned window_ms)
@@ -58,7 +74,8 @@ static inline void ls_press(LateScroll *s, unsigned vk, int act, unsigned now, c
 }
 
 // A focus answer arrived: what becomes of the pending presses. LS_WAIT and LS_NONE keep the state as it is.
-// blocked: paused, the hints, mouse mode or a menu open. unknown: still not known. other: no text field.
+// blocked: paused, the hints, mouse mode, a menu open or a modifier down.
+// unknown: still not known. other: no text field.
 static inline int ls_decide(const LateScroll *s, unsigned now, unsigned window_ms, const void *focus, int blocked,
                             int unknown, int other)
 {
@@ -84,6 +101,14 @@ static inline int bn_press(BareNote *b, unsigned vk, unsigned now, const void *f
     b->focus = focus;
     b->held_done = 0;
     return again;
+}
+
+// A focus answer arrived. A known one (text field or not) says the app does tell: what typed before it was only
+// early, so it is not the first of a pair (click, j, click, j must say nothing).
+static inline void bn_answer(BareNote *b, int unknown)
+{
+    if (!unknown)
+        b->vk = 0;
 }
 
 // An autorepeat of vk. 1, once per press: it has been held long enough.

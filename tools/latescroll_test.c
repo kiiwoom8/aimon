@@ -28,17 +28,19 @@ static void late_rules(void)
     CHECK(ls_decide(&s, 1100, 1000, WIN, 1, 0, 1) == LS_DROP_MOVED, "a menu or mouse mode drops it");
     CHECK(ls_decide(&s, 2001, 1000, WIN, 0, 0, 1) == LS_DROP_LATE, "a late answer drops it");
     for (i = 0; i < 8; ++i) {
-        ls_key(&s, &b, 'J', 0);             // the same key again keeps it
+        ls_resume(&s, &b, ls_end(&s, &b));  // the same key types unknown again: it stays
         ls_press(&s, 'J', 7, 1100 + (unsigned)i * 50, WIN, 1000);
     }
     CHECK(s.taps == LS_TAPS_MAX && s.tick == 1000, "taps add up to the cap, the first press's time stays");
     ls_press(&s, 'J', 7, 3000, WIN, 1000);
     CHECK(s.taps == 1 && s.tick == 3000, "a press after the window starts over");
-    ls_key(&s, &b, 'S', 0);
-    CHECK(s.vk == 0, "another key drops it");
+    ls_end(&s, &b);
+    CHECK(s.vk == 0, "another key, a modifier or the key on another path drops it");
+    CHECK(ls_decide(&s, 3100, 1000, WIN, 0, 0, 1) == LS_NONE, "... so a held scroll of that key is left alone");
     ls_press(&s, 'J', 7, 4000, WIN, 1000);
-    ls_key(&s, &b, 'J', 1);
-    CHECK(s.vk == 0, "the key with a modifier (Alt+J) drops it");
+    ls_resume(&s, &b, ls_end(&s, &b));
+    ls_press(&s, 'K', 8, 4100, WIN, 1000);
+    CHECK(s.vk == 'K' && s.taps == 1, "another scroll key typing unknown starts its own");
     ls_press(&s, 'J', 7, 0xFFFFFF00u, WIN, 1000);
     CHECK(ls_decide(&s, 0x00000100u, 1000, WIN, 0, 0, 1) == LS_SCROLL, "the tick may wrap");
 }
@@ -49,7 +51,7 @@ static int press(BareNote *b, unsigned vk, unsigned long pid, unsigned now)
     LateScroll s;
 
     memset(&s, 0, sizeof(s));
-    ls_key(&s, b, vk, 0);
+    ls_resume(&s, b, ls_end(&s, b));
     return bn_press(b, vk, now, (const void *)(size_t)pid) && bn_take(b, pid, now);   // a window per process
 }
 
@@ -87,8 +89,20 @@ static void note_rules(void)
     CHECK(bn_held(&b, 'J', 1500), "held 500 ms");
     CHECK(!bn_held(&b, 'J', 1530), "once per press");
     CHECK(!bn_held(&b, 'K', 1600), "another key's repeat is nothing");
-    ls_key(&s, &b, 'S', 0);
+    ls_end(&s, &b);
     CHECK(!bn_held(&b, 'J', 9000), "after another key the held rule is off");
+
+    memset(&b, 0, sizeof(b));
+    CHECK(!press(&b, 'D', 1, 1000), "d typed unknown");
+    ls_end(&s, &b);                         // d scrolls, or types in a text field
+    CHECK(!press(&b, 'D', 1, 1700), "a d on another path in between says nothing");
+
+    memset(&b, 0, sizeof(b));
+    CHECK(!press(&b, 'J', 1, 1000), "click, j typed while the answer is on its way");
+    bn_answer(&b, 0);                       // text field or not: the app does tell
+    CHECK(!press(&b, 'J', 1, 1700), "... a known answer in between: nothing to tell");
+    bn_answer(&b, 1);                       // still unknown
+    CHECK(press(&b, 'J', 1, 2400), "... an answer that stays unknown: the next j says it");
 
     memset(&b, 0, sizeof(b));
     told = 0;
