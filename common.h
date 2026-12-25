@@ -533,6 +533,7 @@ HANDLE create_high_res_timer(void);     // NULL on versions of Windows without i
 void input_set_paused(BOOL paused);     // paused: every key passes through except quit/pause hotkeys
 BOOL input_is_paused(void);             // paused, or the Vim module is off ([modules] vim = 0)
 DWORD input_last_key_tick(void);         // GetTickCount of the last real key press (any thread)
+UINT input_bare_note_key(void);          // the scroll key NOTICE_BARE_UNKNOWN is about, 0 = none yet
 BOOL input_vim_on(void);                // the Vim module is on (any thread)
 // Keyboard lock: every key is swallowed except the lock hotkey, which unlocks.
 void input_set_locked(BOOL locked);
@@ -1299,6 +1300,7 @@ enum {
     NOTICE_STARTUP_OFF,
     NOTICE_STARTUP_RUN,     // on, but the Task Scheduler refused: the Run value (later at sign-in) is used
     NOTICE_STARTUP_FAIL,    // on failed
+    NOTICE_BARE_UNKNOWN,    // a scroll key without Alt keeps typing where the app never says where the focus is
     NOTICE__COUNT
 };
 void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)

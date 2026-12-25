@@ -1768,6 +1768,12 @@ static const TextRow rows[T__COUNT] = {
     /* T_NC_STARTUP_FAIL_H */ {{L"작업 스케줄러와 시작 프로그램 등록이 둘 다 거부됐어요 · 트레이 메뉴에서 다시 켜 봐요",
         L"Both the Task Scheduler and the startup entry were refused · try again in the tray menu",
         L"タスクスケジューラもスタートアップ登録も拒否されました · トレイメニューでもう一度オンにしてください"}},
+    /* T_NC_BARE_UNKNOWN */ {{L"여기서는 Alt와 함께 스크롤해요",
+        L"Scroll here with Alt",
+        L"ここでは Alt を押しながらスクロール"}},
+    /* T_NC_BARE_UNKNOWN_H */ {{L"글자 칸인지 알 수 없어서 %s 글자가 입력됐어요 · %s 누르면 스크롤해요",
+        L"Can't tell if this is a text field, so %s typed · %s scrolls",
+        L"テキスト欄か分からないため %s が入力されました · %s でスクロール"}},
 };
 
 static int auto_lang(void)

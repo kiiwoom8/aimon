@@ -2,6 +2,7 @@
 #include "common.h"
 #include "aimon_text.h"
 #include "popupkind.h"
+#include "latescroll.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -397,6 +398,14 @@ enum { DEFER_NONE, DEFER_TOP, DEFER_CENTER };
 static int   s_defer_act = DEFER_NONE;
 static DWORD s_defer_tick = 0;
 static HWND  s_defer_focus = NULL;
+
+// A scroll key without Alt (j k u d) that typed because the focus was not known (latescroll.h): s_late scrolls it
+// when the answer says "no text field" (late_answer), s_bnote tells the user about Alt where the app never says.
+static LateScroll s_late;
+static BareNote s_bnote;
+static volatile LONG s_bare_note_vk = 0;     // the key the last such notice is about (notice.c)
+// The presses one late scroll stands for; the movement thread takes it with that press's scroll minimum.
+static volatile LONG s_scroll_taps[6];
 
 // Shift + g asked for the bottom while Shift was still held. It scrolls
 // through UI Automation on press (Shift does not matter there); the wheel
@@ -2537,6 +2546,60 @@ static void hold_answer(void)
     scroll_press(s_hold_act, g_cfg.alt_scroll_auto, FALSE);
 }
 
+// The keys that scroll late and get the notice: up, down and the fast ones.
+static BOOL late_act(int act)
+{
+    return act == ACT_SCROLL_UP || act == ACT_SCROLL_DOWN || act == ACT_FAST_UP || act == ACT_FAST_DOWN;
+}
+
+// The notice "Alt + the key scrolls here", once per process (latescroll.h). A post only: the hook calls it.
+static void bare_note_tell(UINT vk)
+{
+    DWORD pid = 0;
+    HWND fg = GetForegroundWindow();
+
+    if (!fg)
+        return;
+    GetWindowThreadProcessId(fg, &pid);
+    if (!bn_take(&s_bnote, pid, GetTickCount()))
+        return;
+    InterlockedExchange(&s_bare_note_vk, (LONG)vk);
+    if (g_cfg.log)
+        app_log(L"bare keys: the app never says where the focus is; telling that Alt scrolls (process %lu)",
+                (unsigned long)pid);
+    notice_post(NOTICE_BARE_UNKNOWN);
+}
+
+UINT input_bare_note_key(void)
+{
+    return (UINT)InterlockedCompareExchange(&s_bare_note_vk, 0, 0);
+}
+
+// An autorepeat of a scroll key that typed unknown: held this long, it did not do what the user wanted.
+static void bare_note_held(UINT vk)
+{
+    if (!bn_held(&s_bnote, vk, GetTickCount()))
+        return;
+    if (vim_idle() || flag_get(&s_mouse_mode) || flag_get(&s_capture) || (const void *)focus_hwnd_now() != s_bnote.focus ||
+        uia_focus_state() != FOCUS_UNKNOWN || popup_open(TRUE, NULL))
+        return;
+    bare_note_tell(vk);
+}
+
+// On the pass-through path of handle_down: a scroll key typed only because the focus is not known.
+static void bare_unknown_down(UINT vk, int act)
+{
+    DWORD now = GetTickCount();
+    const void *focus = (const void *)focus_hwnd_now();
+
+    ls_press(&s_late, vk, act, now, focus, TAP_DEFER_MS);
+    if (g_cfg.log)
+        app_log(L"bare keys: a scroll key typed, the focus is not known; it scrolls if the answer within %d ms says "
+                L"no text field (press %d)", TAP_DEFER_MS, s_late.taps);
+    if (bn_press(&s_bnote, vk, now, focus))
+        bare_note_tell(vk);
+}
+
 // Tab, Enter, Esc and F6 move the focus by keyboard; the app may not report
 // it, so ask again once it has. A shortcut (Ctrl, Alt or Win held) or a typed
 // key that reached the app may move it too (Ctrl+Shift+M or / opening a
@@ -2649,6 +2712,8 @@ static BOOL alt_resolve(UINT vk, UINT scan, DWORD flags)
         s_end_tap = FALSE;
         s_tabmv_vk = 0;
         tap_defer_cancel();
+        s_late.vk = 0;
+        s_bnote.vk = 0;
         unfocus_cancel();
         hold_cancel();
     }
@@ -2729,6 +2794,7 @@ static BOOL handle_down(UINT vk)
     UINT tab_tap = s_tabmv_vk;
     BOOL shift;
     BOOL bare;
+    BOOL late;
 
     // Any key ends a pending g g (a second g is armed by end_tap) and a
     // pending 0 0 or > >, a second tap waiting for the focus answer, and drops
@@ -2738,6 +2804,7 @@ static BOOL handle_down(UINT vk)
     s_tabmv_vk = 0;
     s_end_shift = FALSE;
     tap_defer_cancel();
+    ls_key(&s_late, &s_bnote, vk, mods);
     // Another key before the Esc release: that Esc leaves nothing. The
     // autorepeat of the held Esc itself is not another key.
     if (vk != VK_ESCAPE)
@@ -2970,10 +3037,17 @@ static BOOL handle_down(UINT vk)
     }
     center_key_down(vk, mods, center_tap);
     unfocus_key_down(vk, mods);
-    focus_key_passed(vk, mods);
+    // A scroll key that typed only because the focus is not known leaves the ask that is on its way alone: asking again
+    // at every press kept "j j j" from ever scrolling. Every other key makes the answer old (s_bare_asked is stale
+    // unless bare_key_ok ran for this key, so only without modifiers).
+    late = mods == 0 && s_bare_asked && late_act(act);
+    if (!late)
+        focus_key_passed(vk, mods);
     ahead_key_passed();
     s_owner[vk] = OWN_PASS;
     hold_key_down(vk, mods);
+    if (late)
+        bare_unknown_down(vk, act);
     return FALSE;
 }
 
@@ -3247,6 +3321,8 @@ static BOOL handle_key(UINT vk, BOOL down, DWORD flags, UINT scan)
         }
         if (repeat) {
             owner = s_owner[vk];
+            if (vk == s_bnote.vk && (owner == OWN_PASS || (owner == OWN_HOLD && !s_hold_scroll)))
+                bare_note_held(vk);
             if (owner == OWN_HOLD)
                 return hold_repeat(vk);
             return owner != OWN_PASS && owner != OWN_NONE;
@@ -3392,6 +3468,8 @@ static void reset_key_state(void)
     s_center_tap = FALSE;
     s_tabmv_vk = 0;
     s_defer_act = DEFER_NONE;
+    s_late.vk = 0;
+    s_bnote.vk = 0;
     s_pause_tap = FALSE;
     unfocus_cancel();
     hold_cancel();
@@ -3886,6 +3964,54 @@ static void tap_answer(void)
         scroll_press(ACT_FAST_UP, g_cfg.alt_scroll_auto, TRUE);
     else
         center_pointer();
+}
+
+// WM_INPUT_FOCUS_ANSWER, after tap_answer: the scroll keys that typed while the focus was being asked for scroll now
+// where it turned out to be outside a text field. Released presses scroll one tap's worth each; a key still down takes
+// the hold over (OWN_HOLD: its repeats are swallowed, its release reaches the app, which saw it go down).
+static void late_answer(void)
+{
+    UINT vk = s_late.vk;
+    int act = s_late.act;
+    int kind, how;
+    BOOL held;
+
+    if (!vk)
+        return;
+    kind = uia_focus_state();
+    how = ls_decide(&s_late, GetTickCount(), TAP_DEFER_MS, (const void *)focus_hwnd_now(),
+                    vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) || popup_open(TRUE, NULL),
+                    kind == FOCUS_UNKNOWN, kind == FOCUS_OTHER);
+    if (how == LS_WAIT)
+        return;     // still being asked (a retry): the next answer decides
+    s_late.vk = 0;
+    if (how != LS_SCROLL) {
+        if (g_cfg.log)
+            app_log(L"late scroll: dropped, %ls", how == LS_DROP_TEXT ? L"the focus turned out to be in a text field" :
+                    how == LS_DROP_MOVED ? L"the focus moved meanwhile" : L"the focus answer came too late");
+        return;
+    }
+    held = s_down[vk] && (s_owner[vk] == OWN_PASS || s_owner[vk] == OWN_HOLD);
+    if (s_hold_vk && s_hold_scroll) {
+        if (s_hold_vk == vk)
+            return;         // it left its text field and scrolls already
+        held = FALSE;       // another held key's scroll keeps its state
+    }
+    if (g_cfg.log)
+        app_log(L"late scroll: no text field after all; %d press(es)%ls", s_late.taps, held ? L", still held" : L"");
+    InterlockedExchange(&s_scroll_taps[act - ACT_SCROLL_UP], s_late.taps);
+    if (held) {
+        if (s_hold_vk == vk)
+            uia_focus_leave_cancel();   // a hold_unfocus wait armed for it
+        s_hold_vk = vk;
+        s_hold_act = act;
+        s_hold_scroll = TRUE;
+        s_owner[vk] = OWN_HOLD;
+    }
+    scroll_press(act, g_cfg.alt_scroll_auto, FALSE);
+    if (!held)
+        scroll_release(act);
+    secretary_command(act == ACT_SCROLL_UP || act == ACT_FAST_UP ? SECRETARY_SCROLL_UP : SECRETARY_SCROLL_DOWN);
 }
 
 // The keyboard is in use: the real mouse's last event counts as long ago,
@@ -4804,7 +4930,12 @@ static DWORD WINAPI movement_thread(LPVOID param)
                         scrLastUs[idx] = now_us;
                         continue;
                     }
-                    scrMin[idx] = (double)abs(scroll_notch(idx));
+                    {
+                        // A late scroll stands for several presses (late_answer).
+                        LONG taps = InterlockedExchange(&s_scroll_taps[idx], 0);
+
+                        scrMin[idx] = (double)abs(scroll_notch(idx)) * (taps > 1 ? taps : 1);
+                    }
                     scrFed[idx] = 0.0;
                     scrStartUs[idx] = now_us;
                     scrLastUs[idx] = now_us;
@@ -5894,6 +6025,7 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
             }
             if (msg.message == WM_INPUT_FOCUS_ANSWER) {
                 tap_answer();
+                late_answer();
                 hold_answer();
                 continue;
             }

@@ -83,6 +83,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o popup_test tools/popup_test.c
           ./popup_test
+      # When a scroll key that typed still scrolls, and when the "Alt scrolls" notice shows (latescroll.h).
+      - name: Late scroll rules test
+        run: |
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o latescroll_test tools/latescroll_test.c
+          ./latescroll_test
 
       - name: Picture scan test
         run: |

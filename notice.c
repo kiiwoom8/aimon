@@ -320,6 +320,20 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
         t = T_NC_DISMISSED;
         _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_DISMISSED_H));
         break;
+    case NOTICE_BARE_UNKNOWN: {
+        Hotkey alt;
+
+        alt.vk = input_bare_note_key() ? input_bare_note_key() : g_cfg.key_down;   // none yet: the preview
+        alt.mods = KMOD_ALT;
+        if (!alt.vk)
+            return FALSE;
+        *look = LOOK_WARN;
+        t = T_NC_BARE_UNKNOWN;
+        key_caps(alt.vk, a, 96);
+        hotkey_caps(&alt, b, 96);
+        _snwprintf(hint, (size_t)hcch, TX(T_NC_BARE_UNKNOWN_H), a, b);
+        break;
+    }
     default:
         return FALSE;
     }

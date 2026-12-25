@@ -592,6 +592,8 @@ typedef enum {
     T_NC_STARTUP_RUN_H,
     T_NC_STARTUP_FAIL,
     T_NC_STARTUP_FAIL_H,
+    T_NC_BARE_UNKNOWN,
+    T_NC_BARE_UNKNOWN_H,
     T__COUNT
 } TextId;
 

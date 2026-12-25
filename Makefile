@@ -26,7 +26,7 @@ $(TARGET): $(OBJS) $(RESOBJ)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 hint.o: labelbox.h
-input.o: popupkind.h
+input.o: popupkind.h latescroll.h
 uia.o: visscan.h
 tray.o update.o zsync.o aimon_net.o: version.h
 
@@ -93,6 +93,12 @@ probe: tools/uia_probe.exe
 tools/uia_probe.exe: tools/uia_probe.c uia.c common.h visscan.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/uia_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
+# Read-only: what the keys without Alt would decide for every focusable element of each window (uia.c's own rule)
+focusprobe: tools/focus_probe.exe
+
+tools/focus_probe.exe: tools/focus_probe.c uia.c common.h visscan.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/focus_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
+
 # Console tool that times how the front Chrome window reports a scroll and
 # answers the hit tests of the settle wait (it scrolls the page one notch and back)
 flushprobe: tools/flush_probe.exe
@@ -130,6 +136,13 @@ popup-test: tools/popup_test.exe
 
 tools/popup_test.exe: tools/popup_test.c popupkind.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/popup_test.c -luser32
+
+# Console check of latescroll.h: when a scroll key that typed scrolls after all, and when the "Alt scrolls" notice shows.
+latescroll-test: tools/latescroll_test.exe
+	tools\latescroll_test.exe
+
+tools/latescroll_test.exe: tools/latescroll_test.c latescroll.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/latescroll_test.c
 
 # The picture scan's rules (visscan.h, for apps that tell UI Automation next to nothing) on drawn pictures.
 visscan-test: tools/visscan_test.exe
@@ -292,6 +305,7 @@ clean:
 	-@del /Q *.o 2>nul || true
 	-@del /Q vim-uiaccess.exe 2>nul || true
 	-@del /Q tools\uia_probe.exe 2>nul || true
+	-@del /Q tools\focus_probe.exe tools\latescroll_test.exe 2>nul || true
 	-@del /Q tools\hint_check.exe 2>nul || true
 	-@del /Q tools\flush_probe.exe 2>nul || true
 	-@del /Q tools\load_probe.exe 2>nul || true
@@ -304,7 +318,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test menu-steer-test visscan-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check focusprobe latescroll-test icon bubble-preview popup-test menu-steer-test visscan-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe
