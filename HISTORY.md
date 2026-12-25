@@ -37,7 +37,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `popupkind.h` | 79 | Whether an owned window above the foreground window counts as an open menu (`popup_open` in `input.c`): pure, so `tools/popup_test.c` checks it in CI. | `popup_kind`, `popup_kind_needs_capture`, `PK_MENU`, `PK_FURNITURE` |
 | `latescroll.h` | 142 | The rules for a scroll key without Alt that typed while the focus was not known (2026-12-25): which presses wait for the focus answer and what the answer makes of them (`late_answer` in `input.c`), and when the notice that names Alt shows. Pure, so `tools/latescroll_test.c` checks it in CI. | `ls_end`, `ls_resume`, `ls_press`, `ls_decide`, `bn_press`, `bn_held`, `bn_answer`, `bn_take` |
 | `keyhold.h` | 138 | Keys without Alt kept from the app while the focus is being asked for (2026-12-25): the queue of up to 8 presses, what ends the wait (act or type), and the shut gate after a time limit. Pure; `input.c` does the hold and the replay (`hold_start`, `hold_more`, `keys_replay`, `keys_act`). | `kh_push`, `kh_decide`, `kh_replayed`, `kh_gate_open`, `kh_next`, `KH_MS` |
-| `scrollpick.h` | 246 | Which area a redirected wheel or top / bottom jump goes to when the pointer is over nothing that scrolls that way (`uia.c` `scroll_area_answer`, `scroll_end_pick`). Also which child window passes for a scroll bar, for the windows UI Automation gives no area for (`sp_bar_kind`). Pure. | `scrollpick_choose`, `SP_SIDE_REACH`, `SP_DOMINANT_PCT`, `sp_bar_kind`, `SP_BAR_MAX_96` |
+| `scrollpick.h` | 263 | Which area a redirected wheel or top / bottom jump goes to when the pointer is over nothing that scrolls that way (`uia.c` `scroll_area_answer`, `scroll_end_pick`). Also which child window passes for a scroll bar, for the windows UI Automation gives no area for (`sp_bar_kind`), and whether a standard bar has more than one page to scroll (`sp_range_scrolls`). Pure. | `scrollpick_choose`, `SP_SIDE_REACH`, `SP_DOMINANT_PCT`, `sp_bar_kind`, `SP_BAR_MAX_96`, `sp_range_scrolls` |
 | `scrollmark.c` | 308 | The thin frame flashed around the area a scroll was redirected to: one layered click-through no-activate window on the UI thread (`[mouse] scroll_frame`). No UI Automation, no `SendMessage`. | `scrollmark_post`, `scrollmark_on_msg`, `SM_QUIET_MS` |
 | `main.c` | 1054 | Entry point, single instance (waits for the old instance after an update), DPI awareness, main window and message routing, settings-file watcher thread, logging, startup and shutdown order, leaving the job of the program that started it, the run record (how the last run ended) and the crash filter (phase 27). | `main`, `main_wnd_proc`, `app_log`, `log_always`, `app_reload_config`, `app_config_written`, `watch_thread_proc`, `dpi_for_monitor`, `leave_starters_job`, `started_by_explorer`, `run_record_start`, `run_record_clear`, `crash_filter`, `crash_note_thread` |
 | `stuck.c` | 426 | Where a hung thread of another Aimon process is, as one line read from outside (ReadProcessMemory): the instruction it stopped at and the return addresses found on its stack, each as module!function+offset (our exe from its COFF symbol table, also under `.old` after a swap; a DLL from its nearest export). The guard takes it before it ends a hung run; `tools/stuck_test.c` checks it. | `stuck_where`, `symbol_at`, `export_at`, `after_call` |
@@ -71,9 +71,9 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tools/popup_test.c` | 151 | Console check of `popupkind.h` (23 cases; CI runs it on Linux) and, with `--live [pid]`, every owned popup of a running process with its styles and the verdict. Read-only. `make popup-test`. | |
 | `tools/latescroll_test.c` | 122 | Console check of `latescroll.h` (44 checks; CI runs it on Linux): the answer decides, another key, a modifier or another path of the same key ends it, the notice's pair and hold, once per process. `make latescroll-test`. | |
 | `tools/keyhold_test.c`, `tools/keyhold_input_test.c` | 123, 304 | Console checks of `keyhold.h` (the rules) and of the hold and replay through `input.c`'s own handlers with the focus answer stubbed. `make keyhold-test`; CI runs the rule test. | |
-| `tools/scrollpick_test.c` | 206 | Console check of `scrollpick.h` on made layouts (40 checks; CI runs it). `make scrollpick-test`. | |
+| `tools/scrollpick_test.c` | 222 | Console check of `scrollpick.h` on made layouts (40 checks; CI runs it). `make scrollpick-test`. | |
 | `tools/scroll_probe.c` | 372 | Console tool: the scroll areas of each visible window (UI Automation, else the child-window fallback, marked `W`) and what `scrollpick_choose` picks from 5 points. No input, no window messaged. `hwnd <hex> [hidden]`, `-o` file. `make scrollprobe`. | |
-| `tools/replay_probe.c` | 346 | Console tool: whether keys a low-level hook held and sent again reach a window in the order they passed the hook (what `keys_replay` rests on), with its own hook and window (F13 / F14), only after 30 s without input. Exit 2 = not measured. `make replayprobe`. | |
+| `tools/replay_probe.c` | 436 | Console tool: whether keys a low-level hook held and sent again reach a window before the key that came after them (what `keys_replay` rests on), with its own hook on its own thread and its own window (F13 / F14), only after 30 s without input; it stops at the first real key. Exit 0 = every round in order, 1 = some not, 2 = not measured. `make replayprobe`. | |
 | `tools/shutdown_test.c` | 459 | Console check of `shutdown.c` with a fake clock and a fake `ExitWindowsEx` (never shuts down): typed times, `vim.ini` values, daylight saving, sleep, late wake, the one-off against `shutdown_at`. `make shutdown-test`; runs on Windows or under Wine. | |
 | `tools/snip_test.c` | 750 | Console check of `snip.c` over a made picture and a hidden overlay window (no screen read, no clipboard, no Pictures folder): the lasso mask, the four modes through the overlay's own mouse and key handling, the worker's crop, mask, CF_DIB and PNG, every way the overlay closes, the card; `mingw32-make snip-test`, `snip-preview` saves the overlay as PNGs in both themes |
 | `tools/record_test.c` | 132 | Console check of `recorder.c` alone (stubs for the rest): `record_test <screen|window|aimon> <seconds> [folder] [fps] [noaudio]`, `REC_REPEAT=n` for warm starts; prints the recorder's timing lines; check the MP4 with ffprobe. `make record-test` (CI builds it). | |
@@ -6467,8 +6467,11 @@ a section of a song.
   `scroll_probe` found 0 UI Automation scroll areas in KakaoTalk, so a redirect had nothing to pick there. When the
   list comes back empty the scroll worker now reads the window's child windows: `WS_VSCROLL` / `WS_HSCROLL`, or a
   visible direct child with "scroll" in its class that is bar-shaped (at most 40 px thick at 96 dpi, at least half
-  the parent's length). No message is sent to the app; it is a guess from styles and shapes. The pick rule is the
-  same. It feeds the wheel's target (so `g g` / `Shift+g` reach it on the wheel), not `scroll_end_pick`.
+  the parent's length). A `WS_VSCROLL` / `WS_HSCROLL` child counts only while its bar's range is longer than one
+  page (`GetScrollInfo` with `SB_VERT` / `SB_HORZ`, `sp_range_scrolls`), so an empty multi-line input box, as in a
+  KakaoTalk chat room, is not picked over the message list (the review's case; reasoned, not tried on a real chat
+  room). No message is sent to the app; it is a guess from styles and shapes. The pick rule is the same. It feeds
+  the wheel's target (so `g g` / `Shift+g` reach it on the wheel), not `scroll_end_pick`.
 - **Hold length (`[mouse] bare_hold_ms`, default 250, 50-500, 0 = never hold):** the 250 ms is a guess nobody has
   measured live, so it is a setting; `vim.log`'s "held keys typed (no answer in time)" is what says it is too short.
   Ini only, like `scroll_frame` (no account sync, web page or tray).
@@ -6477,7 +6480,8 @@ a section of a song.
   `FindAll` at 36.6 ms against the 300 ms `g g` budget. The wheel, `g g` and `G` on a shown KakaoTalk were not tried.
   `tools/replay_probe` (`make replayprobe`) has **not run to the end**: the PC was locked on 2026-12-25 (no
   foreground window), so it exited 2, "not measured". Run it on an unlocked, idle PC; its header comment describes
-  the two paths it compares.
+  its two paths (the held keys sent again from inside the hook call, and from a posted message while the next key
+  arrives); in both the window must get the held key first.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -7199,8 +7203,11 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 ### UI Automation
 
 - **The child-window scroll fallback reads, never asks** (2026-12-25). `scroll_collect_win32` uses only styles, class
-  names and rectangles; a message to the app (`GetScrollInfo` through `SendMessage`, `WM_GETTEXT`) would hang the
-  scroll worker on a hung app.
+  names, rectangles and the standard bar's range (`GetScrollInfo` with `SB_VERT` / `SB_HORZ`, which the window
+  manager answers itself: Microsoft's page names a message, `SBM_GETSCROLLINFO`, only for `SB_CTL`, and Wine and
+  ReactOS read the standard bar in the kernel; checked 2026-12-25,
+  https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getscrollinfo). A message to the app
+  (`SB_CTL`, `SBM_*`, `WM_GETTEXT`) would hang the scroll worker on a hung app.
 - **UI Automation never asks our own process** (2026-12-25). Our windows answer through our UI thread, and they hold
   nothing to scroll: `uia_scroll_root` returns NULL for our own foreground window, and `scroll_collect` and
   `scroll_end_pick` skip our pid. A new query of "the front window" needs the same check.
@@ -8453,7 +8460,8 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   forwards letters into a box, they now act as keys). Keys in the first ~150 ms
   after a shortcut or a typed key outside a text field are still not held (the
   ask starts 400 ms later, more than `bare_hold_ms` away) and type as before. Also untried: the wheel, `g g` and
-  `G` on a shown KakaoTalk (the child-window fallback), and `replay_probe` on an unlocked, idle PC.
+  `G` on a shown KakaoTalk (the child-window fallback), a KakaoTalk chat room (whether the message list is picked
+  and the empty input box skipped; `scroll_probe hwnd <hex>` prints it), and `replay_probe` on an unlocked, idle PC.
 - **Zendesk autocomplete fields** (`1c0a83b`, the browser caret check in
   `focus_classify`, section 5) was built and reasoned from Chromium's source,
   not tried on Windows. If bare keys still scroll in a Zendesk field, set
