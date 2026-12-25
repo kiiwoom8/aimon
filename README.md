@@ -165,13 +165,15 @@ type as usual. A shortcut that reaches the app (`Ctrl+Shift+M`
 opening a search box, or an Alt shortcut replayed over a popup) or a key
 typed outside a text field makes it ask again
 once the keys pause for 0.4 s. A letter in the first 0.15 s of that pause
-types; a later one waits for the answer as below, so typing into a box a
-shortcut has just opened does not scroll.
+(0.4 s less `bare_hold_ms`, below) types; a later one waits for the answer as
+below, so typing into a box a shortcut has just opened does not scroll.
 
 **A key pressed while it is still asking is not typed at once.** vim mouse
 waits 0.1 s for the answer, then keeps the key from the app for up to 0.25 s
-more. If the focus turns out to be outside a text field, the key does its job
-(scrolling as many steps as you tapped, `f` opening the hints). Otherwise it is
+more (`bare_hold_ms` under `[mouse]`, 50-500; 0 = never kept, the key types
+after that 0.1 s). If the focus turns out to be outside a text field, the key
+does its job (scrolling as many steps as you tapped, `f` opening the hints).
+Otherwise it is
 typed, in order, as you pressed it: in a text field, with no clear answer, when
 the time is up, or when something else happens first (another key, a click, a
 focus change, a menu, a modifier, mouse mode, lock, pause, quit). So with the
@@ -329,16 +331,21 @@ that, the window's main area: the largest one that scrolls that way, if it
 covers at least 40 % of the window (the page next to Chrome's side panel,
 Explorer's file list next to its details pane). A smaller area elsewhere is
 left alone and the wheel stays with the pointer, since some apps (Teams) do not
-report everything that scrolls. Where the window reports nothing that scrolls
-and the pointer is outside its content (the title bar or border), the wheel
-goes to the middle of the window. Over the desktop or the taskbar it uses the
+report everything that scrolls. Some programs give UI Automation no scrollable
+area at all (KakaoTalk); there vim mouse looks through the window's own child
+windows for ones that look scrollable (a scroll style, or a narrow scroll bar
+of their own) and picks among those the same way. That is a guess from the
+windows' shapes, and nothing is sent to the app. Where neither finds anything
+that scrolls and the pointer is outside its content (the title bar or border),
+the wheel goes to the middle of the window. Over the desktop or the taskbar it uses the
 active window. The scroll starts under the pointer the moment the key goes
 down, like a wheel, and moves to that area as soon as it is found (at once in a
 window scrolled lately; a tap's notch arrives there in full). A thin frame in
 her accent colour flashes around the area whenever the scroll goes somewhere
 other than under the pointer, once per area until 8 s of quiet (`scroll_frame
 = 0` under `[mouse]` turns it off). The jumps to the top and bottom
-(`g g` / `Shift+g`, with or without Alt) go to the same area. With `smooth_scroll = 1`, a held scroll key
+(`g g` / `Shift+g`, with or without Alt) go to the same area (on the wheel where
+the area is a child window found that way). With `smooth_scroll = 1`, a held scroll key
 let go coasts to a soft stop within 0.2 s and a tap eases out. `alt_scroll_auto
 = 0` always scrolls what is under the pointer.
 
@@ -1137,7 +1144,9 @@ ones:
   `alt_nav` (1 = Alt + `h`/`l` go back / forward and Alt + `,`/`.` scroll
   sideways, default; 0 = Alt + `h`/`l` scroll sideways),
   `bare_keys` (1 = outside text fields the Alt keys work without Alt,
-  default; 0 = always Alt), `fast_scroll_lines` (notches per Alt + `u`/`d` tap, 1-50, default
+  default; 0 = always Alt), `bare_hold_ms` (under `[mouse]`; how long such a key
+  is kept while vim mouse is still asking where the focus is, 50-500 ms, default
+  250; 0 = off), `fast_scroll_lines` (notches per Alt + `u`/`d` tap, 1-50, default
   5), `fast_scroll_speed`, `fast_scroll_max_speed` (while held),
   `scroll_end_tap_ms` (two `g` taps within this many ms scroll to the top,
   0-1000, default 500; 0 = `g g` and `Shift+g` off), `center_tap_ms` (two
@@ -1519,12 +1528,19 @@ user's store.
   class and any caret). While it is still asking where the
   focus is, the key is kept ("bare keys: held while the focus is asked for",
   then "the held keys act" or "held keys typed" with the reason); one that
-  typed anyway scrolls when a late answer says so ("late scroll: ..."). The
+  typed anyway scrolls when a late answer says so ("late scroll: ..."). Where
+  the reason is "no answer in time", a larger `bare_hold_ms` (up to 500) gives
+  a slow app longer. The
   notice "Scroll here with Alt"
   means the app never says where the focus is, so only Alt + the key scrolls
   there. `mingw32-make focusprobe` builds `tools\focus_probe.exe`, which lists
   for every open window what each element that can take the focus would be
   taken for (text field, no text field, unknown) and changes nothing.
+- **The wheel or `g g` goes nowhere, or to the wrong area.** `mingw32-make
+  scrollprobe` builds `tools\scroll_probe.exe`, which lists for every visible
+  window the areas found (`W` marks a child window found without UI Automation)
+  and which one would be picked from five points; it changes nothing
+  (`hwnd <hex>` for one window, `hwnd <hex> hidden` for a hidden one).
 - **A letter scrolls or goes back instead of typing.** vim mouse did not
   recognise that text field. With `log = 1`, `vim.log` shows what it decided
   after each focus change ("focus: text field" or "focus: no text field").

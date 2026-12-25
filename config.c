@@ -5,6 +5,7 @@
 #define _WIN32_IE 0x0601
 #endif
 #include "common.h"
+#include "keyhold.h"      // KH_MS
 
 #include <shlobj.h>
 #include <stdarg.h>
@@ -621,6 +622,7 @@ void config_set_defaults(Config *c)
     c->scroll_frame = 1;
     c->alt_nav = 1;
     c->bare_keys = 1;
+    c->bare_hold_ms = KH_MS;
     c->shortcut_paste = 1;
     c->fast_scroll_lines = 5;
     c->scroll_end_tap_ms = 500;
@@ -1367,6 +1369,13 @@ static void process_mouse(Config *c, int line, const WCHAR *key,
         apply_bool(&c->alt_nav, line, key, val);
     else if (_wcsicmp(key, L"bare_keys") == 0)
         apply_bool(&c->bare_keys, line, key, val);
+    else if (_wcsicmp(key, L"bare_hold_ms") == 0) {
+        long v;
+        if (parse_long(val, &v) && v == 0)
+            c->bare_hold_ms = 0;
+        else
+            apply_int_range(&c->bare_hold_ms, line, key, val, 50, 500);
+    }
     else if (_wcsicmp(key, L"fast_scroll_lines") == 0)
         apply_int_range(&c->fast_scroll_lines, line, key, val, 1, 50);
     else if (_wcsicmp(key, L"scroll_end_tap_ms") == 0)
@@ -2246,8 +2255,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"alt_scroll = %d\r\n", d.alt_scroll ? 1 : 0);
     appendf(buf, cch, L"; 1 = Alt scrolling finds the scrollable area nearest to the pointer\r\n");
     appendf(buf, cch, L"; (when the pointer is not over one) and scrolls that. Within the window\r\n");
-    appendf(buf, cch, L"; only an area in line with the pointer or right beside it counts. The\r\n");
-    appendf(buf, cch, L"; scroll starts under the pointer at once and moves there once found.\r\n");
+    appendf(buf, cch, L"; it takes an area in line with the pointer or right beside it, else the\r\n");
+    appendf(buf, cch, L"; window's main area. The scroll starts under the pointer at once and\r\n");
+    appendf(buf, cch, L"; moves there once found.\r\n");
     appendf(buf, cch, L"alt_scroll_auto = %d\r\n", d.alt_scroll_auto ? 1 : 0);
     appendf(buf, cch, L"; 1 = flash a thin frame around the picked area when a scroll or\r\n");
     appendf(buf, cch, L"; top/bottom jump is redirected away from the pointer; 0 = no frame.\r\n");
@@ -2260,6 +2270,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; work without Alt: f opens the hints, h j k l u d , . g scroll and go\r\n");
     appendf(buf, cch, L"; back / forward. In a text field they need Alt and type as usual.\r\n");
     appendf(buf, cch, L"bare_keys = %d\r\n", d.bare_keys ? 1 : 0);
+    appendf(buf, cch, L"; Ms such a key waits to learn whether a text field has the focus (50-500; 0 = off).\r\n");
+    appendf(buf, cch, L"bare_hold_ms = %d\r\n", d.bare_hold_ms);
     appendf(buf, cch, L"; Notches per Alt + u / Alt + d tap (1-50), and the speeds while held.\r\n");
     appendf(buf, cch, L"fast_scroll_lines = %d\r\n", d.fast_scroll_lines);
     fmt_double(d.fast_scroll_speed, num, sizeof(num) / sizeof(num[0]));

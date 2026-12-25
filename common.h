@@ -257,6 +257,8 @@ typedef struct {
                                // default 1
     int    bare_keys;          // 1 = outside text fields the Alt keys (hint hotkey, Alt
                                // scrolling, back / forward) work without Alt; default 1
+    int    bare_hold_ms;       // such a key waits this long for the focus answer before it types,
+                               // default 250 (50-500; 0 = never held, it types at once)
     int    fast_scroll_lines;  // notches per Alt + u/d tap, default 5 (1-50)
     int    scroll_end_tap_ms;  // Alt + g g within this many ms goes to the top (Alt +
                                // Shift + g to the bottom), default 500 (0 = both off)

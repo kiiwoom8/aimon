@@ -8,7 +8,7 @@
 
 #define KH_PRESSES 8                    // presses held at most; the next one types them all
 #define KH_EVENTS  (2 * KH_PRESSES)     // a press and its release
-#define KH_MS      250                  // no answer this long after the first press: type them
+#define KH_MS      250                  // [mouse] bare_hold_ms: no answer this long after the first press, type them
 
 typedef struct {
     unsigned short vk, scan;
@@ -29,7 +29,7 @@ enum {
     // every other one types them
     KH_TEXT,            // a text field
     KH_UNKNOWN,         // the app never says
-    KH_TIMEOUT,         // no answer in KH_MS
+    KH_TIMEOUT,         // no answer in time
     KH_MOVED,           // another window has the focus
     KH_BLOCKED,         // paused, the hints, mouse mode, a menu or a modifier meanwhile
     KH_OTHER_KEY,       // a key that is not held: they go first
@@ -61,8 +61,9 @@ static inline int kh_push(KeyHold *h, unsigned vk, unsigned scan, int extended, 
 
 // The focus answer as it stands. blocked: paused, the hints, mouse mode, a menu open or a modifier down.
 // pending: still being asked. text / other: a text field / no text field; neither and not pending: never says.
-static inline int kh_decide(const KeyHold *h, unsigned now, const void *focus, int blocked, int pending, int text,
-                            int other)
+// limit: how long after the first press the answer may still come.
+static inline int kh_decide(const KeyHold *h, unsigned now, unsigned limit, const void *focus, int blocked,
+                            int pending, int text, int other)
 {
     if (focus != h->focus)
         return KH_MOVED;
@@ -74,12 +75,12 @@ static inline int kh_decide(const KeyHold *h, unsigned now, const void *focus, i
         return KH_TEXT;
     if (!pending)
         return KH_UNKNOWN;
-    return now - h->tick >= KH_MS ? KH_TIMEOUT : KH_WAIT;
+    return now - h->tick >= limit ? KH_TIMEOUT : KH_WAIT;
 }
 
 // After a replay by the time limit, nothing more is held in that window until an answer settles: an app whose
-// answer is slow would otherwise lag every letter typed there by KH_MS. A replay by another key or a click ends
-// only that queue. settles: how many settled answers there have been (uia_focus_settles).
+// answer is slow would otherwise lag every letter typed there by the whole time limit. A replay by another key or
+// a click ends only that queue. settles: how many settled answers there have been (uia_focus_settles).
 typedef struct { const void *focus; unsigned settles; int shut; } KhGate;
 
 static inline void kh_replayed(KhGate *g, int why, const void *focus, unsigned settles)

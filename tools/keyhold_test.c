@@ -21,18 +21,21 @@ static void decide_rules(void)
 
     memset(&h, 0, sizeof(h));
     down(&h, 'J', 1000);
-    CHECK(kh_decide(&h, 1100, WIN, 0, 1, 0, 0) == KH_WAIT, "still asked: keep holding");
-    CHECK(kh_decide(&h, 1000 + KH_MS, WIN, 0, 1, 0, 0) == KH_TIMEOUT, "no answer in time");
-    CHECK(kh_decide(&h, 1100, WIN, 0, 0, 0, 1) == KH_ACT, "no text field: act");
-    CHECK(kh_decide(&h, 9000, WIN, 0, 0, 0, 1) == KH_ACT, "an answer that is in decides, however late the timer");
-    CHECK(kh_decide(&h, 1100, WIN, 0, 0, 1, 0) == KH_TEXT, "a text field: type them");
-    CHECK(kh_decide(&h, 1100, WIN, 0, 0, 0, 0) == KH_UNKNOWN, "an app that never says: type them");
-    CHECK(kh_decide(&h, 1100, WIN2, 0, 0, 0, 1) == KH_MOVED, "another window: type them");
-    CHECK(kh_decide(&h, 1100, WIN, 1, 0, 0, 1) == KH_BLOCKED, "a menu, a modifier or a pause: type them");
+    CHECK(kh_decide(&h, 1100, KH_MS, WIN, 0, 1, 0, 0) == KH_WAIT, "still asked: keep holding");
+    CHECK(kh_decide(&h, 1000 + KH_MS, KH_MS, WIN, 0, 1, 0, 0) == KH_TIMEOUT, "no answer in time");
+    CHECK(kh_decide(&h, 1100, KH_MS, WIN, 0, 0, 0, 1) == KH_ACT, "no text field: act");
+    CHECK(kh_decide(&h, 9000, KH_MS, WIN, 0, 0, 0, 1) == KH_ACT, "an answer that is in decides, however late the timer");
+    CHECK(kh_decide(&h, 1100, KH_MS, WIN, 0, 0, 1, 0) == KH_TEXT, "a text field: type them");
+    CHECK(kh_decide(&h, 1100, KH_MS, WIN, 0, 0, 0, 0) == KH_UNKNOWN, "an app that never says: type them");
+    CHECK(kh_decide(&h, 1100, KH_MS, WIN2, 0, 0, 0, 1) == KH_MOVED, "another window: type them");
+    CHECK(kh_decide(&h, 1100, KH_MS, WIN, 1, 0, 0, 1) == KH_BLOCKED, "a menu, a modifier or a pause: type them");
+    CHECK(kh_decide(&h, 1399, 400, WIN, 0, 1, 0, 0) == KH_WAIT, "a longer limit: still asked before it");
+    CHECK(kh_decide(&h, 1400, 400, WIN, 0, 1, 0, 0) == KH_TIMEOUT, "... and out at exactly that");
+    CHECK(kh_decide(&h, 1050, 50, WIN, 0, 1, 0, 0) == KH_TIMEOUT, "a shorter one too");
     memset(&h, 0, sizeof(h));
     down(&h, 'J', 0xFFFFFFF0u);
-    CHECK(kh_decide(&h, 0x00000010u, WIN, 0, 1, 0, 0) == KH_WAIT, "the tick may wrap");
-    CHECK(kh_decide(&h, 0x00000200u, WIN, 0, 1, 0, 0) == KH_TIMEOUT, "... and still runs out");
+    CHECK(kh_decide(&h, 0x00000010u, KH_MS, WIN, 0, 1, 0, 0) == KH_WAIT, "the tick may wrap");
+    CHECK(kh_decide(&h, 0x00000200u, KH_MS, WIN, 0, 1, 0, 0) == KH_TIMEOUT, "... and still runs out");
     down(&h, 'K', 0x00000020u);
     CHECK(h.tick == 0xFFFFFFF0u, "the first press's time counts");
 }

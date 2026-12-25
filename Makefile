@@ -27,6 +27,7 @@ $(TARGET): $(OBJS) $(RESOBJ)
 
 hint.o: labelbox.h
 input.o: popupkind.h latescroll.h keyhold.h
+config.o: keyhold.h
 uia.o: visscan.h scrollpick.h
 tray.o update.o zsync.o aimon_net.o: version.h
 

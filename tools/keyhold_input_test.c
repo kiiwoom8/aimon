@@ -31,7 +31,8 @@ static UINT WINAPI keep_input(UINT n, LPINPUT in, int size)
     return n;
 }
 static HHOOK WINAPI no_hook(int id, HOOKPROC fn, HINSTANCE h, DWORD t) { (void)id; (void)fn; (void)h; (void)t; return NULL; }
-static UINT_PTR WINAPI no_timer(HWND h, UINT_PTR id, UINT ms, TIMERPROC fn) { (void)h; (void)id; (void)ms; (void)fn; return 1; }
+static UINT g_timer_ms;      // the limit the last timer was set for
+static UINT_PTR WINAPI no_timer(HWND h, UINT_PTR id, UINT ms, TIMERPROC fn) { (void)h; (void)id; (void)fn; g_timer_ms = ms; return 1; }
 static BOOL WINAPI no_kill(HWND h, UINT_PTR id) { (void)h; (void)id; return TRUE; }
 static BOOL WINAPI no_spi(UINT a, UINT b, PVOID c, UINT d) { (void)a; (void)b; (void)c; (void)d; return TRUE; }
 
@@ -117,6 +118,24 @@ static BOOL typed(const char *want)
 static LONG gen(int act) { return s_scroll_gen[act - ACT_SCROLL_UP]; }
 static LONG taps(int act) { return s_scroll_taps[act - ACT_SCROLL_UP]; }
 static BOOL scrolling(int act) { return (s_scroll_flags & (1 << (act - ACT_SCROLL_UP))) != 0; }
+
+// bare_hold_ms as read from a settings file next to this test (sync off: no shared file is touched).
+static int parsed_hold(const char *value)
+{
+    static Config c;
+    BOOL created = FALSE;
+    FILE *f = _wfopen(config_path(), L"wb");
+    int ms = -1;
+
+    if (!f)
+        return ms;
+    fprintf(f, "[secretary]\r\nsync_folder = off\r\n[mouse]\r\nbare_hold_ms = %s\r\n", value);
+    fclose(f);
+    if (config_load(&c, &created) && !created)
+        ms = c.bare_hold_ms;
+    DeleteFileW(config_path());
+    return ms;
+}
 
 int main(void)
 {
@@ -251,6 +270,34 @@ int main(void)
     fresh();
     g_pending = 0;
     CHECK(!down('J') && !up('J') && !g_nsent, L"an app that never says: nothing is held");
+
+    fresh();
+    g_cfg.bare_hold_ms = 0;
+    CHECK(!down('J') && !up('J') && !g_nsent && !s_keys.n, L"bare_hold_ms = 0: nothing is held");
+
+    fresh();
+    g_cfg.bare_hold_ms = 400;
+    g_timer_ms = 0;
+    CHECK(down('J') && up('J') && g_timer_ms == 400, L"a set value: its time limit");
+    Sleep(300);
+    keys_answer(FALSE);
+    CHECK(!g_nsent && s_keys.n == 2, L"... still held past the default 250 ms");
+    Sleep(150);
+    keys_answer(FALSE);
+    CHECK(typed("j+ j-"), L"... and typed once it ran out");
+
+    fresh();
+    down('J'); up('J');
+    g_cfg.bare_hold_ms = 0;      // the settings changed while a key waited
+    CHECK(!down('K') && typed("j+ j-"), L"switched off meanwhile: typed, the next key passes");
+    g_cfg.bare_hold_ms = KH_MS;
+
+    {
+        static const struct { const char *ini; int ms; } rows[] = {
+            { "0", 0 }, { "400", 400 }, { "1", 50 }, { "49", 50 }, { "9999", 500 }, { "x", KH_MS } };
+        for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); ++i)
+            CHECK(parsed_hold(rows[i].ini) == rows[i].ms, L"vim.ini bare_hold_ms: 0 or 50..500");
+    }
 
     printf("keyhold_input_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

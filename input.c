@@ -3143,16 +3143,18 @@ static void keys_timer_stop(void)
 }
 
 // An unmodified press of a key that does something without Alt, in handle_down: kept while the answer is still to
-// come. FALSE: it goes on as before (no answer coming, or the time limit ran out in this window before).
+// come. FALSE: it goes on as before (bare_hold_ms = 0, no answer coming, or the time limit ran out in this window
+// before).
 static BOOL hold_start(UINT vk)
 {
     const void *focus = (const void *)focus_hwnd_now();
+    UINT limit = (UINT)g_cfg.bare_hold_ms;
 
-    if (s_bare_popup || !focus || !uia_focus_pending(KH_MS) ||
+    if (!limit || s_bare_popup || !focus || !uia_focus_pending(limit) ||
         !kh_gate_open(&s_gate, focus, (unsigned)uia_focus_settles()))
         return FALSE;
     keys_timer_stop();
-    s_keys_timer = SetTimer(NULL, 0, KH_MS, NULL);
+    s_keys_timer = SetTimer(NULL, 0, limit, NULL);
     if (!s_keys_timer)
         return FALSE;       // never without its time limit
     kh_push(&s_keys, vk, s_ev_scan, s_ev_extended, 0, GetTickCount(), focus);
@@ -3167,7 +3169,7 @@ static BOOL hold_start(UINT vk)
 // The hint key opens the hints at once, so no key waits behind it and it waits behind none.
 static BOOL hold_more(UINT vk)
 {
-    if (vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) ||
+    if (!g_cfg.bare_hold_ms || vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) ||
         is_modifier(vk) || current_mods() != 0 || vk == g_cfg.mouse_mode_key ||
         bare_hint_key(vk) || bare_hint_key(s_keys.ev[0].vk) || alt_key_action(vk) == ACT_NONE ||
         (const void *)focus_hwnd_now() != s_keys.focus ||
@@ -3302,14 +3304,15 @@ static void keys_act(void)
 static void keys_answer(BOOL late)
 {
     int kind, why;
+    UINT limit = (UINT)g_cfg.bare_hold_ms;
 
     if (!s_keys.n)
         return;
     kind = uia_focus_state();
-    why = kh_decide(&s_keys, late ? s_keys.tick + KH_MS : GetTickCount(), (const void *)focus_hwnd_now(),
+    why = kh_decide(&s_keys, late ? s_keys.tick + limit : GetTickCount(), limit, (const void *)focus_hwnd_now(),
                     vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) || current_mods() != 0 ||
                         popup_open(TRUE, NULL),
-                    kind == FOCUS_UNKNOWN && (late || uia_focus_pending(KH_MS)), kind == FOCUS_TEXT, kind == FOCUS_OTHER);
+                    kind == FOCUS_UNKNOWN && (late || uia_focus_pending(limit)), kind == FOCUS_TEXT, kind == FOCUS_OTHER);
     if (why == KH_ACT)
         keys_act();
     else if (why != KH_WAIT)
