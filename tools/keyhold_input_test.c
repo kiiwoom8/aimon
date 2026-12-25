@@ -220,6 +220,18 @@ int main(void)
     CHECK(flag_get(&s_capture) && !g_nsent, L"f opens the hints");
 
     fresh();
+    down('J'); up('J');
+    flag_set(&s_capture, TRUE);     // hints opened from the tray while j waited
+    CHECK(down('K') && typed("j+ j-") && !s_keys.n, L"hints came: the held key is typed, the next is a hint letter");
+
+    fresh();
+    down('F'); up('F'); down('J'); up('J'); down('J'); up('J');
+    before = taps(act_j);
+    answer(FOCUS_OTHER);
+    CHECK(flag_get(&s_capture) && !g_nsent && taps(act_j) == before,
+          L"f j j: hint letters, and no scroll count left behind");
+
+    fresh();
     g_pending = 0;
     CHECK(!down('J') && !up('J') && !g_nsent, L"an app that never says: nothing is held");
 

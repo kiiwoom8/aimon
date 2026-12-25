@@ -8864,20 +8864,20 @@ static DWORD WINAPI focus_worker(void *arg)
                 kind = g_fx_answer;
                 hwnd = g_fx_hwnd;
                 SetEvent(g_fx_answered);
-                focus_notify();
                 if (retry_gen == gen) {
                     if (g_fx_answer == FOCUS_UNKNOWN &&
                         retry_done < FOCUS_RETRIES) {
+                        ++retry_done;
                         retry_at = GetTickCount() + FOCUS_RETRY_MS;
-                        if (++retry_done >= FOCUS_RETRIES)
-                            focus_settle(hwnd, FOCUS_UNKNOWN);
                     } else {
-                        retry_gen = -1;    // upgraded: back to normal polls
+                        retry_gen = -1;    // upgraded or out of retries: back to normal polls
                         focus_settle(hwnd, g_fx_answer);
                     }
                 } else if (!keep && g_fx_answer != FOCUS_UNKNOWN) {
                     focus_settle(hwnd, g_fx_answer);
                 }
+                // After the settle count, which the input thread reads without the lock.
+                focus_notify();
             }
         }
         LeaveCriticalSection(&g_fx_cs);

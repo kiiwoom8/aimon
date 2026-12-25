@@ -147,7 +147,7 @@ tools/latescroll_test.exe: tools/latescroll_test.c latescroll.h
 # Console check of keyhold.h: which bare keys wait for the focus answer, when they act and when they are typed.
 keyhold-test: tools/keyhold_test.exe tools/keyhold_input_test.exe
 	tools\keyhold_test.exe
-	tools/keyhold_input_test.exe
+	tools\keyhold_input_test.exe
 
 tools/keyhold_test.exe: tools/keyhold_test.c keyhold.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/keyhold_test.c

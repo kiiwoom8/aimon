@@ -3163,10 +3163,11 @@ static BOOL hold_start(UINT vk)
 }
 
 // A fresh press while keys are held: TRUE if it waits behind them (no second wait for the answer). Anything else
-// types them first.
+// types them first, as does any key once hints, mouse mode or a pause came from elsewhere (tray, control window).
 static BOOL hold_more(UINT vk)
 {
-    if (is_modifier(vk) || current_mods() != 0 || vk == g_cfg.mouse_mode_key ||
+    if (vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) ||
+        is_modifier(vk) || current_mods() != 0 || vk == g_cfg.mouse_mode_key ||
         (!bare_hint_key(vk) && alt_key_action(vk) == ACT_NONE) ||
         (const void *)focus_hwnd_now() != s_keys.focus ||
         !kh_push(&s_keys, vk, s_ev_scan, s_ev_extended, 0, GetTickCount(), s_keys.focus))
@@ -3241,9 +3242,11 @@ static void keys_replay(int why)
     ahead_key_passed();
 }
 
-static int key_repeats(unsigned vk)
+// A held scroll key that will scroll: only its presses in a row are one step with a count. After a held f they are
+// hint letters, each of its own, and no count is left behind for a later scroll.
+static int key_scrolls(unsigned vk)
 {
-    return late_act(alt_key_action(vk));
+    return late_act(alt_key_action(vk)) && !flag_get(&s_capture) && !vim_idle() && bare_key_ok(vk);
 }
 
 // No text field after all: the held keys do what they do there, as if pressed now.
@@ -3257,25 +3260,39 @@ static void keys_act(void)
     keys_timer_stop();
     if (g_cfg.log)
         app_log(L"bare keys: no text field, the held keys act");
-    while (kh_next(&k, &at, key_repeats, &vk, &taps, &down)) {
-        int act = alt_key_action(vk);
+    for (;;) {
+        int first = at;
 
+        if (!kh_next(&k, &at, key_scrolls, &vk, &taps, &down))
+            break;
+        while (k.ev[first].up || k.ev[first].vk != vk)
+            ++first;
         // Added: the movement thread may not have taken an earlier step's count yet.
-        if (late_act(act))
-            InterlockedExchangeAdd(&s_scroll_taps[act - ACT_SCROLL_UP], taps);
+        if (key_scrolls(vk))
+            InterlockedExchangeAdd(&s_scroll_taps[alt_key_action(vk) - ACT_SCROLL_UP], taps);
         s_owner[vk] = OWN_NONE;
-        s_ev_scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
-        s_ev_extended = FALSE;
+        s_ev_scan = k.ev[first].scan;
+        s_ev_extended = k.ev[first].extended != 0;
         if (handle_down(vk)) {
             if (s_owner[vk] != OWN_HELD)    // held again: the focus changed under the step before
                 react_to_command(vk, FALSE);
             if (!down)
                 handle_up(vk);      // a key still down is taken over: its release is swallowed
         } else {
-            // Not expected right after a "no text field": the app gets the key after all.
-            keybd_event((BYTE)vk, (BYTE)s_ev_scan, 0, KEY_REPLAY_SIGNATURE);
-            if (!down)
-                keybd_event((BYTE)vk, (BYTE)s_ev_scan, KEYEVENTF_KEYUP, KEY_REPLAY_SIGNATURE);
+            // The app's after all (something changed since the answer): typed as it was pressed.
+            INPUT in[2];
+            int t;
+
+            ZeroMemory(in, sizeof(in));
+            in[0].type = INPUT_KEYBOARD;
+            in[0].ki.wVk = (WORD)vk;
+            in[0].ki.wScan = k.ev[first].scan;
+            in[0].ki.dwFlags = k.ev[first].extended ? KEYEVENTF_EXTENDEDKEY : 0;
+            in[0].ki.dwExtraInfo = KEY_REPLAY_SIGNATURE;
+            in[1] = in[0];
+            in[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+            for (t = 0; t < taps; ++t)
+                SendInput(down && t == taps - 1 ? 1 : 2, in, sizeof(INPUT));
         }
     }
 }
