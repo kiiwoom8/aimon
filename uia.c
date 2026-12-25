@@ -7573,6 +7573,20 @@ static BOOL text_window(HWND focus)
     return terminal_root(GetAncestor(focus, GA_ROOT));
 }
 
+// KakaoTalk takes text only in real Edit and RichEdit windows (text_window). One of its own drawn windows (chat list,
+// message list, panel) takes none, while UI Automation sees one bare pane there, which would leave it unknown. A web
+// view inside it is another class and is asked as usual.
+static BOOL kakao_drawn_focus(HWND focus)
+{
+    WCHAR top[64], cls[64];
+
+    top[0] = cls[0] = 0;
+    GetClassNameW(GetAncestor(focus, GA_ROOT), top, 64);
+    GetClassNameW(focus, cls, 64);
+    return wcsncmp(top, L"EVA_Window", 10) == 0 &&
+           (wcsncmp(cls, L"EVA_", 4) == 0 || wcsncmp(cls, L"_EVA_", 5) == 0);
+}
+
 // esc_unfocus = 3: the top window whose keyboard focus Esc cleared (focus
 // worker only). While it is in front with no focus window, nothing takes
 // typing, so the keys without Alt are ours (focus_classify).
@@ -8027,6 +8041,8 @@ static int focus_classify(IUIAutomation *automation,
         return FOCUS_TEXT;
     if (caret_visible(focus))
         return FOCUS_TEXT;
+    if (kakao_drawn_focus(focus))
+        return FOCUS_OTHER;
     if (!automation || !cache ||
         FAILED(automation->lpVtbl->GetFocusedElementBuildCache(
             automation, cache, &el)) || !el)

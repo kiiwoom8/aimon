@@ -4,8 +4,13 @@
 // focus change, nothing activated.
 //
 //   focus_probe [-v] [-o file] [hwnd <hex>]
-//     -v    one line per element instead of the table per window
-//     hwnd  that window alone
+//   focus_probe [-o file] tree <class prefix>
+//   focus_probe [-o file] watch <seconds>
+//     -v     one line per element instead of the table per window
+//     hwnd   that window alone
+//     tree   the child windows of every top window of that class, hidden ones too, and its thread's focus and caret
+//            (window functions only, no UI Automation)
+//     watch  the front window's focus window and caret, each time they change: what an app has where its user types
 
 #include "../uia.c"
 #include <stdarg.h>
@@ -173,8 +178,9 @@ static void probe_window(HWND hwnd)
     GetGUIThreadInfo(tid, &gti);
     focus = gti.hwndFocus ? gti.hwndFocus : hwnd;
     GetClassNameW(focus, fcls, 64);
-    print_line(L"%p %ls \"%ls\"\n  its thread's focus window: %ls%ls%ls%ls\n", (void *)hwnd, cls, title, fcls,
+    print_line(L"%p %ls \"%ls\"\n  its thread's focus window: %ls%ls%ls%ls%ls\n", (void *)hwnd, cls, title, fcls,
                text_window(focus) ? L", a text window by class (TEXT)" : L"",
+               kakao_drawn_focus(focus) ? L", KakaoTalk's own drawn window (other without a caret)" : L"",
                gti.hwndCaret ? L", has a caret (TEXT)" : L"",
                uia_chromium_window(hwnd) ? L", Chromium" : L"");
     g_nrows = 0;
@@ -219,12 +225,108 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM lp)
     return TRUE;
 }
 
+// One window as window functions tell it: nothing is sent to it.
+static void window_line(HWND hwnd, int depth)
+{
+    WCHAR cls[64];
+    RECT rc;
+
+    cls[0] = 0;
+    GetClassNameW(hwnd, cls, 64);
+    ZeroMemory(&rc, sizeof(rc));
+    GetWindowRect(hwnd, &rc);
+    print_line(L"%*ls%p %ls style %08lX ex %08lX %ldx%ld%ls%ls%ls\n", depth * 2, L"", (void *)hwnd, cls,
+               (unsigned long)GetWindowLongW(hwnd, GWL_STYLE), (unsigned long)GetWindowLongW(hwnd, GWL_EXSTYLE),
+               rc.right - rc.left, rc.bottom - rc.top, IsWindowVisible(hwnd) ? L"" : L", hidden",
+               text_window(hwnd) ? L", a text window by class" : L"",
+               kakao_drawn_focus(hwnd) ? L", KakaoTalk drawn" : L"");
+}
+
+static void focus_line(DWORD tid)
+{
+    GUITHREADINFO gti;
+    WCHAR fcls[64], ccls[64];
+
+    ZeroMemory(&gti, sizeof(gti));
+    gti.cbSize = sizeof(gti);
+    if (!GetGUIThreadInfo(tid, &gti)) {
+        print_line(L"  focus: not told\n");
+        return;
+    }
+    fcls[0] = ccls[0] = 0;
+    if (gti.hwndFocus)
+        GetClassNameW(gti.hwndFocus, fcls, 64);
+    if (gti.hwndCaret)
+        GetClassNameW(gti.hwndCaret, ccls, 64);
+    print_line(L"  focus %p %ls, caret %p %ls %ldx%ld%ls\n", (void *)gti.hwndFocus, fcls, (void *)gti.hwndCaret, ccls,
+               gti.rcCaret.right - gti.rcCaret.left, gti.rcCaret.bottom - gti.rcCaret.top,
+               gti.flags & GUI_CARETBLINKING ? L", blinking" : L"");
+}
+
+static BOOL CALLBACK tree_child(HWND hwnd, LPARAM top)
+{
+    HWND up = GetAncestor(hwnd, GA_PARENT);
+    int depth = 1;
+
+    for (; up && up != (HWND)top && depth < 8; up = GetAncestor(up, GA_PARENT))
+        ++depth;
+    window_line(hwnd, depth);
+    return TRUE;
+}
+
+static BOOL CALLBACK tree_top(HWND hwnd, LPARAM lp)
+{
+    const WCHAR *prefix = (const WCHAR *)lp;
+    WCHAR cls[64];
+    DWORD tid;
+
+    cls[0] = 0;
+    GetClassNameW(hwnd, cls, 64);
+    if (_wcsnicmp(cls, prefix, wcslen(prefix)) != 0)
+        return TRUE;
+    window_line(hwnd, 0);
+    tid = GetWindowThreadProcessId(hwnd, NULL);
+    focus_line(tid);
+    EnumChildWindows(hwnd, tree_child, (LPARAM)hwnd);
+    return TRUE;
+}
+
+static void watch(int seconds)
+{
+    DWORD started = GetTickCount();
+    HWND was_focus = NULL, was_caret = NULL, was_top = NULL;
+
+    while ((DWORD)(GetTickCount() - started) < (DWORD)seconds * 1000) {
+        HWND top = GetForegroundWindow();
+        DWORD tid = top ? GetWindowThreadProcessId(top, NULL) : 0;
+        GUITHREADINFO gti;
+
+        ZeroMemory(&gti, sizeof(gti));
+        gti.cbSize = sizeof(gti);
+        if (tid && GetGUIThreadInfo(tid, &gti) &&
+            (top != was_top || gti.hwndFocus != was_focus || gti.hwndCaret != was_caret)) {
+            was_top = top;
+            was_focus = gti.hwndFocus;
+            was_caret = gti.hwndCaret;
+            print_line(L"%5lu s\n", (unsigned long)((GetTickCount() - started) / 1000));
+            window_line(top, 1);
+            if (gti.hwndFocus && gti.hwndFocus != top)
+                window_line(gti.hwndFocus, 2);
+            focus_line(tid);
+            fflush(g_out ? g_out : stdout);
+        }
+        Sleep(100);
+    }
+}
+
 int main(int argc, char **argv)
 {
     static const int more[] = { UIA_NamePropertyId, UIA_IsKeyboardFocusablePropertyId, UIA_HasKeyboardFocusPropertyId,
                                 UIA_AriaRolePropertyId };
     IUIAutomation2 *a2 = NULL;
     HWND one = NULL;
+    WCHAR prefix[64] = L"";
+    int watch_s = 0;
     VARIANT v;
     HRESULT hr;
     int i;
@@ -236,6 +338,19 @@ int main(int argc, char **argv)
             g_out = fopen(argv[++i], "wb");
         else if (!strcmp(argv[i], "hwnd") && i + 1 < argc)
             one = (HWND)(UINT_PTR)strtoull(argv[++i], NULL, 16);
+        else if (!strcmp(argv[i], "tree") && i + 1 < argc)
+            MultiByteToWideChar(CP_ACP, 0, argv[++i], -1, prefix, 63);
+        else if (!strcmp(argv[i], "watch") && i + 1 < argc)
+            watch_s = atoi(argv[++i]);
+    }
+    if (prefix[0] || watch_s > 0) {
+        if (prefix[0])
+            EnumWindows(tree_top, (LPARAM)prefix);
+        if (watch_s > 0)
+            watch(watch_s);
+        if (g_out)
+            fclose(g_out);
+        return 0;
     }
     hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (hr != S_OK && hr != S_FALSE)
