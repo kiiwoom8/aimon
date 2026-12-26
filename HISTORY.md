@@ -37,6 +37,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `popupkind.h` | 79 | Whether an owned window above the foreground window counts as an open menu (`popup_open` in `input.c`): pure, so `tools/popup_test.c` checks it in CI. | `popup_kind`, `popup_kind_needs_capture`, `PK_MENU`, `PK_FURNITURE` |
 | `latescroll.h` | 142 | The rules for a scroll key without Alt that typed while the focus was not known (2026-12-25): which presses wait for the focus answer and what the answer makes of them (`late_answer` in `input.c`), and when the notice that names Alt shows. Pure, so `tools/latescroll_test.c` checks it in CI. | `ls_end`, `ls_resume`, `ls_press`, `ls_decide`, `bn_press`, `bn_held`, `bn_answer`, `bn_take` |
 | `keyhold.h` | 138 | Keys without Alt kept from the app while the focus is being asked for (2026-12-25): the queue of up to 8 presses, what ends the wait (act or type), and the shut gate after a time limit. Pure; `input.c` does the hold and the replay (`hold_start`, `hold_more`, `keys_replay`, `keys_act`). | `kh_push`, `kh_decide`, `kh_replayed`, `kh_gate_open`, `kh_next`, `KH_MS` |
+| `autoalt.h` | 299 | Auto Alt (2026-12-26): which spots scroll without Alt although their focus is not known, what teaches and forgets one, and the verdict of the probe after a bare scroll. Pure; `tools/autoalt_test.c` checks it in CI, `tools/autoalt_input_test.c` checks `input.c` with it. | `aa_manual`, `aa_bare`, `aa_held`, `aa_forget`, `aa_drop`, `aa_probe`, `aa_force` |
 | `scrollpick.h` | 263 | Which area a redirected wheel or top / bottom jump goes to when the pointer is over nothing that scrolls that way (`uia.c` `scroll_area_answer`, `scroll_end_pick`). Also which child window passes for a scroll bar, for the windows UI Automation gives no area for (`sp_bar_kind`), and whether a standard bar has more than one page to scroll (`sp_range_scrolls`). Pure. | `scrollpick_choose`, `SP_SIDE_REACH`, `SP_DOMINANT_PCT`, `sp_bar_kind`, `SP_BAR_MAX_96`, `sp_range_scrolls` |
 | `scrollmark.c` | 308 | The thin frame flashed around the area a scroll was redirected to: one layered click-through no-activate window on the UI thread (`[mouse] scroll_frame`). No UI Automation, no `SendMessage`. | `scrollmark_post`, `scrollmark_on_msg`, `SM_QUIET_MS` |
 | `main.c` | 1054 | Entry point, single instance (waits for the old instance after an update), DPI awareness, main window and message routing, settings-file watcher thread, logging, startup and shutdown order, leaving the job of the program that started it, the run record (how the last run ended) and the crash filter (phase 27). | `main`, `main_wnd_proc`, `app_log`, `log_always`, `app_reload_config`, `app_config_written`, `watch_thread_proc`, `dpi_for_monitor`, `leave_starters_job`, `started_by_explorer`, `run_record_start`, `run_record_clear`, `crash_filter`, `crash_note_thread` |
@@ -6531,6 +6532,21 @@ a section of a song.
   are the movement thread's, not a page's; Kim's keyboard is the first real run. Section 5, "\"Smooth\" in an order is
   not an animation"; section 6.
 
+### 2026-12-26: auto Alt: the scroll keys work without Alt where the app never says it is a text field (`autoalt.h`, `input.c`, `uia.c`, `scrollpick.h`)
+
+- **Ask (Kim):** "pressing alt on tabs where gg G jkdu doesn't work is so annoying ... auto detect the spot and automatically apply alt".
+- **Causes, read in the code:** a bare key scrolls only on `FOCUS_OTHER`. A read-only text counted as a text field, a
+  scrollable pane or a browser window with no focused element stayed `FOCUS_UNKNOWN`, and a wheel over a part that does
+  not scroll moved nothing.
+- **Now ([mouse] `auto_alt`, default 1):** those classify as no text field. Where the answer stays unknown, a spot (top
+  window, focus window, process, title) is learnt from an Alt + scroll key, or from `j k u d` pressed again 0.5-3 s
+  later or held 0.5 s, and only where a vertical scroller was found. Typing, a click or a text field forgets it, also in
+  the 5 min memory. After a bare scroll a probe on the scroll worker reads the scroller: two that moved nothing, not at
+  an end, send the next one to another area. No Alt is ever injected: the same action as Alt + key runs.
+- **Kept on purpose:** `Ctrl+T` and other shortcuts still wait 0.4 s (only tab switching asks at once), `leave_level` is
+  unchanged (a held `j` must not pull the focus out of an editor), `g g` never teaches a spot.
+- **Checked:** `mingw32-make autoalt-test keyhold-test` (rules, and `input.c` with the focus stubbed).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
@@ -8380,6 +8396,10 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   A new way out of an editor calls the commit (`alSave`, `ntCommit`, `clEdCommit`, `commitEditing`, `CalView.commit`,
   `commit_edit`, `editor_commit`) and stops when it returns false.
 
+- **Without Alt needs positive evidence.** Unknown focus still types until the spot has a vertical scroller and the user
+  shows an intent there; what typing, a click or a text field ends must also leave the memory, or it comes straight back
+  (2026-12-26, `autoalt.h`). The end of a page is not a failed scroll.
+
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
@@ -8703,6 +8723,9 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   `join_threads` any thread that did not end.
 
 ## 8. How to change things efficiently
+
+- **Auto Alt:** when a spot is learnt or forgotten: `autoalt.h` (+ `tools/autoalt_test.c`); what the keys do with it: the
+  `aa_*` functions in `input.c` (+ `tools/autoalt_input_test.c`); how focus is classified and the probe: `uia.c`.
 
 ### Add or change a key binding
 

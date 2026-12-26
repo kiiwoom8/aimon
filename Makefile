@@ -262,6 +262,18 @@ lock-test: tools/lock_test.exe
 tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/lock_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# Console checks of auto Alt: the rules (autoalt.h, scrollpick_choose_force) and input.c's own key handling with the focus
+# answer stubbed (tools/autoalt_input_test.c).
+autoalt-test: tools/autoalt_test.exe tools/autoalt_input_test.exe
+	tools\autoalt_test.exe
+	tools\autoalt_input_test.exe
+
+tools/autoalt_test.exe: tools/autoalt_test.c autoalt.h scrollpick.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/autoalt_test.c
+
+tools/autoalt_input_test.exe: tools/autoalt_input_test.c input.c keyhold.h autoalt.h $(LOCK_TEST_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/autoalt_input_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # ... and the same through input.c's own key handling, the focus answer stubbed (tools/keyhold_input_test.c).
 tools/keyhold_input_test.exe: tools/keyhold_input_test.c input.c keyhold.h autoalt.h $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/keyhold_input_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
@@ -364,7 +376,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check focusprobe scrollprobe latescroll-test keyhold-test icon bubble-preview popup-test menu-steer-test scrollstop-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe replayprobe uiaccess tailmon-export
+.PHONY: all clean probe check focusprobe scrollprobe latescroll-test keyhold-test autoalt-test icon bubble-preview popup-test menu-steer-test scrollstop-test visscan-test scrollpick-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe replayprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

@@ -202,6 +202,22 @@ again half a second to 3 s later, or held for half a second, there; it shows
 once per app until Aimon restarts.
 Text shortcuts always need Alt. `bare_keys = 0` turns this off.
 
+**Auto Alt** (`auto_alt = 1` under `[mouse]`, on by default) makes `g g`,
+`Shift+g` and `j` `k` `u` `d` work without Alt in more places, so you do not
+have to hold it on a page where they used to type. A read-only text, a
+scrollable pane, and a browser or Explorer window with something to scroll count
+as outside a text field. Where the app still never says where the focus is, one
+of these tells vim mouse that this spot scrolls: `Alt` + one of those keys
+there; `j` `k` `u` `d` pressed again 0.5 to 3 s later, with no other key in
+between; or one of them held for half a second. From then on the keys work
+there without Alt (the window needs something to scroll up and down). It is
+remembered for 5 minutes after the last use, per window, tab title and focused
+part, and forgotten at once when you type or click there or a text field gets
+the focus. `g g` never teaches it, so two letters typed somewhere unknown stay
+typed. When a scroll made without Alt moves nothing although the page is not at
+its end, the next one goes to another scroll area of the window.
+`auto_alt = 0` turns all of this off.
+
 **`>>` and `<<` move the browser tab** right and left, as in Vimium: two
 taps of `>` (or `<`) within `tab_move_tap_ms` (default 1000 ms) in a web
 browser, where the keyboard focus is not in a text field. vim mouse takes
@@ -1144,7 +1160,9 @@ ones:
   `alt_nav` (1 = Alt + `h`/`l` go back / forward and Alt + `,`/`.` scroll
   sideways, default; 0 = Alt + `h`/`l` scroll sideways),
   `bare_keys` (1 = outside text fields the Alt keys work without Alt,
-  default; 0 = always Alt), `bare_hold_ms` (under `[mouse]`; how long such a key
+  default; 0 = always Alt), `auto_alt` (under `[mouse]`; 1 = scroll keys also
+  work without Alt at spots the app says little about, default; 0 = off),
+  `bare_hold_ms` (under `[mouse]`; how long such a key
   is kept while vim mouse is still asking where the focus is, 50-500 ms, default
   250; 0 = off), `fast_scroll_lines` (notches per Alt + `u`/`d` tap, 1-50, default
   5), `fast_scroll_speed`, `fast_scroll_max_speed` (while held),
@@ -1533,7 +1551,8 @@ user's store.
   a slow app longer. The
   notice "Scroll here with Alt"
   means the app never says where the focus is, so only Alt + the key scrolls
-  there. `mingw32-make focusprobe` builds `tools\focus_probe.exe`, which lists
+  there (with `auto_alt`, that press also teaches vim mouse the spot).
+  `mingw32-make focusprobe` builds `tools\focus_probe.exe`, which lists
   for every open window what each element that can take the focus would be
   taken for (text field, no text field, unknown) and changes nothing.
 - **The wheel or `g g` goes nowhere, or to the wrong area.** `mingw32-make

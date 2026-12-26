@@ -94,6 +94,11 @@ jobs:
           gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o keyhold_test tools/keyhold_test.c
           ./keyhold_test
 
+      # Which spots scroll without Alt though their focus is not known (autoalt.h), and the forced area pick.
+      - name: Auto Alt rules test
+        run: |
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o autoalt_test tools/autoalt_test.c
+          ./autoalt_test
       - name: Picture scan test
         run: |
           gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o visscan_test tools/visscan_test.c
