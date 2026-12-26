@@ -4,8 +4,8 @@
 //   T1  an Alt + scroll key there (aa_manual);
 //   T2  j k d u pressed again AA_REPEAT_MIN_MS to AA_REPEAT_MAX_MS later with no other key between (aa_bare), or
 //       held AA_HOLD_MS (aa_held);
-//   T3  a bare scroll that moves nothing although the window has a scroller: the next goes to another one (aa_probe,
-//       aa_force).
+//   T3  two bare scrolls the same way that move nothing although the window has a scroller: the next ones go to
+//       another one for AA_FORCE_TTL_MS, then the pointer's is watched again (aa_probe, aa_force).
 // The caller applies T1 and T2 only to a settled unknown focus, and says whether the window has a vertical scroller
 // (has_scroll). A spot is (top window, focus window, process, title): remembered AA_TTL_MS after its last use and
 // forgotten at once when the user types or clicks there or it shows a text field (aa_forget). aa_drop ends only what
@@ -22,6 +22,7 @@
 #define AA_REPEAT_MAX_MS 3000u      // ... and a later one is another thought
 #define AA_HOLD_MS       500u       // T2: or held this long
 #define AA_FAIL_MS       2500u      // T3: two scrolls that moved nothing within this
+#define AA_FORCE_TTL_MS  10000u     // T3: how long after the verdict the pointer's scroller is left alone
 #define AA_NEAR_PX       64         // T3: the pointer's scroller is left alone only this near where it failed
 
 // What a probe saw after a bare scroll (T3).
@@ -29,9 +30,8 @@ enum {
     AA_PR_MOVED,    // it scrolled
     AA_PR_EDGE,     // the scroller is at that end: it cannot move, which says nothing
     AA_PR_STILL,    // not at the end, and it did not move
-    AA_PR_NONE,     // nothing under the pointer scrolls, but the window has another vertical scroller (as STILL:
+    AA_PR_NONE      // nothing under the pointer scrolls, but the window has another vertical scroller (as STILL:
                     // some panes scroll without saying so, so it takes two)
-    AA_PR_BLIND     // a scroller whose position cannot be read
 };
 
 typedef struct {
@@ -44,7 +44,8 @@ typedef struct {
     AaSpot spot;
     unsigned long seen;         // last use
     int used;
-    int force, x, y;            // T3: the scroller at x, y does not move
+    int force, x, y;            // T3: the scroller at x, y does not move ...
+    unsigned long force_ms;     // ... as found then
 } AaSlot;
 
 typedef struct {
@@ -52,11 +53,9 @@ typedef struct {
     unsigned gen;               // of what is counted; a probe started under an older one is ignored
     int key;                    // T2: the j k d u that typed there last, 0 = none
     unsigned long key_ms;
-    int fails;                  // T3: probes in a row that saw no move
+    int fails;                  // T3: probes in a row that saw no move, all one way
     unsigned long fail_ms;
-    int fail_x, fail_y;
-    unsigned blind;             // T3: directions tried on an unreadable scroller, 1 up, 2 down
-    unsigned long blind_ms;
+    int fail_x, fail_y, fail_up;
     AaSlot slot[AA_SLOTS];
 } AutoAlt;
 
@@ -87,7 +86,6 @@ static inline void aa_drop(AutoAlt *aa)
 {
     aa->key = 0;
     aa->fails = 0;
-    aa->blind = 0;
     ++aa->gen;
 }
 
@@ -106,7 +104,7 @@ static inline int aa_any(const AutoAlt *aa)
 {
     int i;
 
-    if (aa->key || aa->fails || aa->blind)
+    if (aa->key || aa->fails)
         return 1;
     for (i = 0; i < AA_SLOTS; ++i)
         if (aa->slot[i].used)
@@ -248,25 +246,21 @@ static inline int aa_probe(AutoAlt *aa, unsigned gen, int result, int up, int x,
     switch (result) {
     case AA_PR_MOVED:
         aa->fails = 0;
-        aa->blind = 0;
+        s = aa_find(aa, &aa->spot, now);
+        if (s)
+            s->force = 0;
         return 0;
     case AA_PR_STILL:
     case AA_PR_NONE:
-        if (aa->fails && (now - aa->fail_ms > AA_FAIL_MS || !aa_near(aa->fail_x, aa->fail_y, x, y)))
+        // j then k on a working scroller can end where it began: only fails the same way count together.
+        if (aa->fails && (aa->fail_up != up || now - aa->fail_ms > AA_FAIL_MS ||
+                          !aa_near(aa->fail_x, aa->fail_y, x, y)))
             aa->fails = 0;
         aa->fail_ms = now;
         aa->fail_x = x;
         aa->fail_y = y;
+        aa->fail_up = up;
         if (++aa->fails < 2)
-            return 0;
-        break;
-    case AA_PR_BLIND:
-        if (aa->blind && now - aa->blind_ms > AA_FAIL_MS)
-            aa->blind = 0;
-        if (!aa->blind)
-            aa->blind_ms = now;
-        aa->blind |= up ? 1u : 2u;
-        if (aa->blind != 3u)
             return 0;
         break;
     default:
@@ -274,21 +268,22 @@ static inline int aa_probe(AutoAlt *aa, unsigned gen, int result, int up, int x,
     }
     s = aa_latch(aa, &aa->spot, now);
     s->force = 1;
+    s->force_ms = now;
     s->x = x;
     s->y = y;
     aa->fails = 0;
-    aa->blind = 0;
     return 1;
 }
 
-// A bare scroll at x, y there must leave the pointer's scroller (T3). A pointer moved away forgets that.
+// A bare scroll at x, y there must leave the pointer's scroller (T3). A pointer moved away forgets that, and so does
+// time: use does not extend it, so a wrong verdict ends by itself and the next press is watched again.
 static inline int aa_force(AutoAlt *aa, const AaSpot *spot, int x, int y, unsigned long now)
 {
     AaSlot *s = aa_find(aa, spot, now);
 
     if (!s || !s->force)
         return 0;
-    if (!aa_near(s->x, s->y, x, y)) {
+    if (now - s->force_ms > AA_FORCE_TTL_MS || !aa_near(s->x, s->y, x, y)) {
         s->force = 0;
         return 0;
     }

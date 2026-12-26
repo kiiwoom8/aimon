@@ -6647,8 +6647,8 @@ static BOOL scroll_engine_init(IUIAutomation **automation,
 
 // auto_alt (autoalt.h T3): did a bare vertical scroll move anything? One probe at a time, on the scroll worker: the
 // scroller under the pointer is read at once (the wheel has hardly reached it) and again a little later.
-#define PROBE_LOOK_MS 150       // the first look after the read ...
-#define PROBE_LAST_MS 250       // ... and, where nothing moved yet, the last (Chromium reports late)
+#define PROBE_LOOK_MS 200       // the first look after the read ...
+#define PROBE_LAST_MS 500       // ... and, where nothing moved yet, the last: Chromium reports up to 500 ms late
 #define PROBE_LATE_MS 60        // picked up later than this, the first read would be after the scroll
 #define PROBE_EDGE    0.5       // percent this close to an end is at it
 #define PROBE_DEPTH   64        // walk at most this far up
@@ -6692,40 +6692,47 @@ static void scroll_probe_done(ProbeState *ps)
     ps->busy = FALSE;
 }
 
-// The first vertically scrollable element from the one at pt upwards, as the wheel chains.
-static IUIAutomationScrollPattern *scroll_probe_find(IUIAutomation *automation, POINT pt)
+// The first vertically scrollable element from the one at pt upwards, as the wheel chains, in *found. FALSE: the walk
+// failed or did not reach the top, so "nothing here scrolls" cannot be said.
+static BOOL scroll_probe_find(IUIAutomation *automation, POINT pt, IUIAutomationScrollPattern **found)
 {
     IUIAutomationElement *el = NULL;
     IUIAutomationTreeWalker *walker = NULL;
     IUIAutomationScrollPattern *sp = NULL;
+    BOOL looked;
     int depth;
 
+    *found = NULL;
     if (FAILED(automation->lpVtbl->ElementFromPoint(automation, pt, &el)) || !el)
-        return NULL;
+        return FALSE;
     if (FAILED(automation->lpVtbl->get_RawViewWalker(automation, &walker)) || !walker) {
         el->lpVtbl->Release(el);
-        return NULL;
+        return FALSE;
     }
     for (depth = 0; el && depth < PROBE_DEPTH; ++depth) {
         IUIAutomationElement *parent = NULL;
         BOOL vertical = FALSE;
 
-        if (SUCCEEDED(el->lpVtbl->GetCurrentPatternAs(el, UIA_ScrollPatternId, &g_iid_scroll_pattern,
-                                                      (void **)&sp)) && sp) {
+        sp = NULL;
+        if (FAILED(el->lpVtbl->GetCurrentPatternAs(el, UIA_ScrollPatternId, &g_iid_scroll_pattern, (void **)&sp)))
+            break;
+        if (sp) {
             if (SUCCEEDED(sp->lpVtbl->get_CurrentVerticallyScrollable(sp, &vertical)) && vertical)
                 break;
             sp->lpVtbl->Release(sp);
+            sp = NULL;
         }
-        sp = NULL;
         if (FAILED(walker->lpVtbl->GetParentElement(walker, el, &parent)))
-            parent = NULL;
+            break;
         el->lpVtbl->Release(el);
         el = parent;
     }
+    looked = sp || !el;
     if (el)
         el->lpVtbl->Release(el);
     walker->lpVtbl->Release(walker);
-    return sp;
+    *found = sp;
+    return looked;
 }
 
 static BOOL scroll_probe_info(HWND hwnd, SCROLLINFO *si)
@@ -6752,21 +6759,31 @@ static HWND scroll_probe_bar(HWND hwnd, HWND root, SCROLLINFO *si)
     return NULL;
 }
 
-// The window's cached list has a vertical scroller that pt is not in.
+// The window's cached list has a vertical scroller elsewhere and none that holds pt.
 static BOOL scroll_probe_other(HWND root, POINT pt)
 {
     ScrollCache *e;
-    BOOL other = FALSE;
+    BOOL other = FALSE, here = FALSE;
     int i;
 
     EnterCriticalSection(&g_sc_cs);
     e = scroll_cache_find(root);
     if (e && e->valid)
-        for (i = 0; i < e->count && !other; ++i)
-            other = e->areas[i].vertical && sp_rect_valid(e->areas[i].rc) &&
-                    !sp_pt_in_rect((int)pt.x, (int)pt.y, e->areas[i].rc);
+        for (i = 0; i < e->count && !here; ++i)
+            if (e->areas[i].vertical && sp_rect_valid(e->areas[i].rc)) {
+                if (sp_pt_in_rect((int)pt.x, (int)pt.y, e->areas[i].rc))
+                    here = TRUE;
+                else
+                    other = TRUE;
+            }
     LeaveCriticalSection(&g_sc_cs);
-    return other;
+    return other && !here;
+}
+
+// The wheel of the press may have moved the page before a read this late: it cannot be the "before".
+static BOOL scroll_probe_late(const ScrollProbe *ask)
+{
+    return (DWORD)(GetTickCount() - ask->queued) > PROBE_LATE_MS;
 }
 
 // The first read. A scroller at that end says nothing, and neither does a window that cannot be read.
@@ -6774,10 +6791,10 @@ static void scroll_probe_start(ProbeState *ps, IUIAutomation *automation)
 {
     HWND hwnd;
     DWORD pid = 0;
-    BOOL over_pet = FALSE;
+    BOOL over_pet = FALSE, looked = FALSE;
     SCROLLINFO si;
 
-    if ((DWORD)(GetTickCount() - ps->ask.queued) > PROBE_LATE_MS)
+    if (scroll_probe_late(&ps->ask))
         return;
     hwnd = uia_scroll_window(ps->ask.pt, &over_pet);
     if (!hwnd || over_pet)
@@ -6786,15 +6803,12 @@ static void scroll_probe_start(ProbeState *ps, IUIAutomation *automation)
     if (pid == GetCurrentProcessId())
         return;
     if (automation)
-        ps->pattern = scroll_probe_find(automation, ps->ask.pt);
+        looked = scroll_probe_find(automation, ps->ask.pt, &ps->pattern);
     if (ps->pattern) {
+        // A position that cannot be read says nothing, and neither does one read late.
         if (FAILED(ps->pattern->lpVtbl->get_CurrentVerticalScrollPercent(ps->pattern, &ps->before)) ||
-            ps->before < 0.0) {
-            scroll_probe_post(&ps->ask, AA_PR_BLIND);
-            scroll_probe_done(ps);
-            return;
-        }
-        if (ps->ask.up ? ps->before <= PROBE_EDGE : ps->before >= 100.0 - PROBE_EDGE) {
+            ps->before < 0.0 || scroll_probe_late(&ps->ask) ||
+            (ps->ask.up ? ps->before <= PROBE_EDGE : ps->before >= 100.0 - PROBE_EDGE)) {
             scroll_probe_done(ps);
             return;
         }
@@ -6802,11 +6816,13 @@ static void scroll_probe_start(ProbeState *ps, IUIAutomation *automation)
         ps->bar = scroll_probe_bar(hwnd, ps->ask.root, &si);
         if (!ps->bar) {
             // Only a browser's tree is trusted here: other apps scroll panes that say nothing (scrollpick.h).
-            if (uia_browser_window(ps->ask.root) && scroll_probe_other(ps->ask.root, ps->ask.pt))
+            if (looked && !scroll_probe_late(&ps->ask) && uia_browser_window(ps->ask.root) &&
+                scroll_probe_other(ps->ask.root, ps->ask.pt))
                 scroll_probe_post(&ps->ask, AA_PR_NONE);
             return;
         }
-        if (ps->ask.up ? si.nPos <= si.nMin : si.nPos + (int)(si.nPage ? si.nPage : 1) > si.nMax) {
+        if (scroll_probe_late(&ps->ask) ||
+            (ps->ask.up ? si.nPos <= si.nMin : si.nPos + (int)(si.nPage ? si.nPage : 1) > si.nMax)) {
             scroll_probe_done(ps);
             return;
         }
@@ -6958,9 +6974,11 @@ static DWORD WINAPI scroll_worker(void *arg)
         ask = g_sc_probe;
         g_sc_probe_pending = FALSE;
         LeaveCriticalSection(&g_sc_cs);
-        // A probe still looking stays: presses in quick succession would keep replacing it. Another spot's takes over.
-        // Before the search below, which may take hundreds of milliseconds.
-        if (asked && (!probe.busy || probe.ask.gen != ask.gen)) {
+        // A probe still looking stays: presses in quick succession would keep replacing it. One for another spot, place
+        // or direction takes over (the other way back would look like no move). Before the search below, which may take
+        // hundreds of milliseconds.
+        if (asked && (!probe.busy || probe.ask.gen != ask.gen || probe.ask.up != ask.up ||
+                      !aa_near((int)probe.ask.pt.x, (int)probe.ask.pt.y, (int)ask.pt.x, (int)ask.pt.y))) {
             scroll_probe_done(&probe);
             probe.ask = ask;
             scroll_probe_start(&probe, ready ? automation : NULL);
@@ -8102,11 +8120,10 @@ static int focus_element_kind(IUIAutomationElement *el)
     // their window class before UI Automation is asked, text_window).
     if (cached_bool_property(el, UIA_IsTextPatternAvailablePropertyId))
         return readonly && g_cfg.auto_alt ? FOCUS_OTHER : FOCUS_TEXT;
-    // A bare window says nothing: a game, a remote desktop, a canvas. auto_alt: one that scrolls is a list or a page.
+    // A bare window says nothing: a game, a remote desktop, a canvas.
     if (ct == 0 || ct == UIA_PaneControlTypeId ||
         ct == UIA_WindowControlTypeId || ct == UIA_CustomControlTypeId)
-        return ct != 0 && g_cfg.auto_alt && cached_bool_property(el, UIA_IsScrollPatternAvailablePropertyId)
-                   ? FOCUS_OTHER : FOCUS_UNKNOWN;
+        return FOCUS_UNKNOWN;
     return FOCUS_OTHER;
 }
 
@@ -8475,6 +8492,7 @@ static int focus_classify(IUIAutomation *automation,
     HWND focus, again;
     DWORD pid;
     int kind;
+    BOOL scrolls;
 
     *out = NULL;
     if (!focus_window(&focus, &gti, &pid))
@@ -8505,17 +8523,19 @@ static int focus_classify(IUIAutomation *automation,
             automation, cache, &el)) || !el)
         return FOCUS_FAILED;
     kind = focus_element_kind(el);
+    scrolls = kind == FOCUS_UNKNOWN && cached_bool_property(el, UIA_IsScrollPatternAvailablePropertyId);
     el->lpVtbl->Release(el);
     // A panel's own root or pane holds the focus when none of its controls
     // does, and a panel has no game or canvas that needs letters; its text
     // fields are already caught by the caret check and focus_element_kind.
     if (kind == FOCUS_UNKNOWN && uia_chromium_panel(GetAncestor(focus, GA_ROOT)))
         kind = FOCUS_OTHER;
-    // auto_alt: the same for a browser or Explorer window that has something to scroll (a game's canvas has nothing).
-    // Menus, carets and our own windows returned above. Read from the scroll cache only; the first ask queues it and
-    // a retry or poll finds it.
+    // auto_alt: the same for a browser or Explorer window where the focused part scrolls or the window has something to
+    // scroll (a game's canvas has nothing; a remote desktop's scroll bars are not asked about). Menus, carets and our
+    // own windows returned above. The window's part is read from the scroll cache only; the first ask queues it and a
+    // retry or poll finds it.
     if (kind == FOCUS_UNKNOWN && g_cfg.auto_alt && auto_alt_window(GetAncestor(focus, GA_ROOT)) &&
-        uia_scroll_has_vertical(GetAncestor(focus, GA_ROOT)))
+        (scrolls || uia_scroll_has_vertical(GetAncestor(focus, GA_ROOT))))
         kind = FOCUS_OTHER;
     // The focus moved to another window while we asked.
     if (!focus_window(&again, &gti, &pid) || again != focus)

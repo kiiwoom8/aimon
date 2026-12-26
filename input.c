@@ -415,10 +415,12 @@ static volatile LONG s_scroll_taps[6];
 // a click (our own come from other threads too) only raises s_aa_click, which aa_here takes.
 static AutoAlt s_aa;
 static volatile LONG s_aa_click = 0;
+static PVOID volatile s_aa_root = NULL;     // the top window of s_aa.spot, for the threads a click is heard on
 // What the movement thread is told of a press made without Alt (T3): watch whether it moves anything, or leave the
 // pointer's scroller. s_press_aa is set around that press, the bits are per stream, s_aa_gen is what a probe answers.
 enum { AA_PRESS_PLAIN, AA_PRESS_WATCH, AA_PRESS_FORCE };
 static int s_press_aa = AA_PRESS_PLAIN;
+static POINT s_probe_pt;                    // where that press was: the probe answers hundreds of ms later
 static volatile LONG s_scroll_watch = 0, s_scroll_force = 0, s_aa_gen = 0;
 
 static BOOL aa_on(void)
@@ -430,7 +432,7 @@ static BOOL aa_on(void)
 // elsewhere (the taskbar, another window) keeps it. No call here waits on a window, so the mouse hook may use it.
 static void aa_clicked(POINT pt)
 {
-    HWND root = (HWND)s_aa.spot.root;
+    HWND root = (HWND)InterlockedCompareExchangePointer(&s_aa_root, NULL, NULL);
     RECT rc;
 
     if (root && GetForegroundWindow() == root && GetWindowRect(root, &rc) && PtInRect(&rc, pt))
@@ -2192,6 +2194,12 @@ static HWND focus_hwnd_now(void)
     return fg;
 }
 
+// Call after anything that may have moved s_aa.spot.
+static void aa_publish(void)
+{
+    InterlockedExchangePointer(&s_aa_root, (PVOID)s_aa.spot.root);
+}
+
 // The spot the keys go to now (autoalt.h). Only reads what Windows keeps itself: another process's title is read
 // without a message to its window, our own window's title is left out.
 static void aa_here(AaSpot *spot)
@@ -2241,6 +2249,7 @@ static void aa_alt_key(int act)
         return;
     aa_here(&spot);
     aa_manual(&s_aa, &spot, uia_scroll_has_vertical((HWND)spot.root), GetTickCount());
+    aa_publish();
 }
 
 // A key reached the app: what auto Alt knew of the spot may no longer hold.
@@ -2276,6 +2285,8 @@ static void aa_mark_press(void)
         return;
     aa_here(&spot);
     aa_see(&s_aa, &spot);
+    aa_publish();
+    s_probe_pt = pt;
     s_press_aa = aa_force(&s_aa, &spot, (int)pt.x, (int)pt.y, GetTickCount()) ? AA_PRESS_FORCE : AA_PRESS_WATCH;
     InterlockedExchange(&s_aa_gen, (LONG)s_aa.gen);
 }
@@ -2291,6 +2302,7 @@ static BOOL aa_apply(UINT vk, int act)
     aa_here(&spot);
     now = GetTickCount();
     aa_see(&s_aa, &spot);
+    aa_publish();
     // g never latches by repeating: g g typed somewhere unknown stays typed.
     if (act == ACT_SCROLL_END ? !aa_active(&s_aa, &spot, now)
                               : !aa_bare(&s_aa, &spot, (int)vk, uia_scroll_has_vertical((HWND)spot.root), now))
@@ -2304,13 +2316,12 @@ static BOOL aa_apply(UINT vk, int act)
 static void aa_probed(unsigned gen, int result, int up)
 {
     AaSpot spot;
-    POINT pt;
 
-    if (!aa_on() || !GetCursorPos(&pt))
+    if (!aa_on())
         return;
     aa_here(&spot);
     if (aa_same_spot(&spot, &s_aa.spot) &&
-        aa_probe(&s_aa, gen, result, up, (int)pt.x, (int)pt.y, GetTickCount()) && g_cfg.log)
+        aa_probe(&s_aa, gen, result, up, (int)s_probe_pt.x, (int)s_probe_pt.y, GetTickCount()) && g_cfg.log)
         app_log(L"auto alt: the scroller under the pointer does not move; the next press goes to another one");
 }
 
@@ -2739,8 +2750,11 @@ static BOOL aa_hold_start(UINT vk)
         flag_get(&s_mouse_mode) || !uia_focus_settled_unknown() || popup_open(TRUE, NULL))
         return FALSE;
     aa_here(&spot);
-    if (!aa_held(&s_aa, &spot, (int)vk, uia_scroll_has_vertical((HWND)spot.root), now))
+    if (!aa_held(&s_aa, &spot, (int)vk, uia_scroll_has_vertical((HWND)spot.root), now)) {
+        aa_publish();
         return FALSE;
+    }
+    aa_publish();
     if (s_hold_vk == vk)
         uia_focus_leave_cancel();   // a hold_unfocus wait armed for it
     s_hold_vk = vk;
@@ -3465,6 +3479,7 @@ static void keys_replay(int why)
 
                 aa_here(&spot);
                 aa_bare(&s_aa, &spot, (int)vk, uia_scroll_has_vertical((HWND)spot.root), now);
+                aa_publish();
             }
             ls_resume(&s_late, &s_bnote, kept);
             bare_unknown_down(vk, act);
@@ -4448,12 +4463,14 @@ static void tap_answer(void)
     if (g_cfg.log)
         app_log(L"%ls: the answer came %lu ms after the second tap; acting "
                 L"now", defer_name(act), (unsigned long)gap);
+    aa_mark_press();
     if (act == DEFER_TOP)
         scroll_press(ACT_FAST_UP, g_cfg.alt_scroll_auto, TRUE);
     else if (act == DEFER_BOTTOM)
         scroll_end_press(TRUE, FALSE, g_cfg.alt_scroll_auto);   // Shift may still be down
     else
         center_pointer();
+    s_press_aa = AA_PRESS_PLAIN;
 }
 
 // WM_INPUT_FOCUS_ANSWER, after tap_answer: the scroll keys that typed while the focus was being asked for scroll now
@@ -5324,12 +5341,15 @@ static DWORD WINAPI movement_thread(LPVOID param)
                         // wheel go out, as before.
                         if (idx == 4) {
                             BOOL allow_redirect = (auto_bits & (1 << idx)) != 0;
+                            BOOL forced = aim_force && target_ok;   // T3: not the pointer's scroller
                             POINT pt = { 0, 0 };
                             RECT picked;
                             BOOL redirected = FALSE;
 
                             SetRectEmpty(&picked);
-                            if (allow_redirect && aim_root)
+                            if (forced)
+                                pt = target;
+                            else if (allow_redirect && aim_root)
                                 pt = aim_pt;
                             else
                                 GetCursorPos(&pt);
@@ -5340,8 +5360,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                                     ? (POINT){ picked.left + (picked.right - picked.left) / 2,
                                                picked.top + (picked.bottom - picked.top) / 2 }
                                     : pt;
-                                if (redirected)
-                                    scrollmark_post(&picked);
+                                if (redirected || forced)
+                                    scrollmark_post(redirected ? &picked : &target_rc);
                                 page_acted_at(PAGE_SCROLL, &acted);
                                 if (g_cfg.log)
                                     app_log(L"g g: top through UI Automation "
@@ -5379,13 +5399,16 @@ static DWORD WINAPI movement_thread(LPVOID param)
 
                             if (prev_uia == END_UIA_ASK) {
                                 BOOL allow_redirect = (auto_bits & (1 << idx)) != 0;
+                                BOOL forced = aim_force && target_ok;
                                 POINT pt = { 0, 0 };
                                 RECT picked;
                                 BOOL redirected = FALSE;
                                 LONG after;
 
                                 SetRectEmpty(&picked);
-                                if (allow_redirect && aim_root)
+                                if (forced)
+                                    pt = target;
+                                else if (allow_redirect && aim_root)
                                     pt = aim_pt;
                                 else
                                     GetCursorPos(&pt);
@@ -5396,8 +5419,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
                                         ? (POINT){ picked.left + (picked.right - picked.left) / 2,
                                                    picked.top + (picked.bottom - picked.top) / 2 }
                                         : pt;
-                                    if (redirected)
-                                        scrollmark_post(&picked);
+                                    if (redirected || forced)
+                                        scrollmark_post(redirected ? &picked : &target_rc);
                                     page_acted_at(PAGE_SCROLL, &acted);
                                     after = InterlockedCompareExchange(
                                         &s_end_uia, END_UIA_DONE,
