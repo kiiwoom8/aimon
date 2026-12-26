@@ -8070,6 +8070,10 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 
 ### Build and toolchain
 
+- **Pure-header tick timestamps use `unsigned`, never `unsigned long`.** On 64-bit Linux CI (`release.yml` native GCC tests),
+  `unsigned long` is 64-bit, so 32-bit `GetTickCount()` wrap arithmetic (`0xFFFFFF00` -> `0x00000284`) fails even though
+  Windows 32/64-bit MinGW passes (`autoalt.h`, 2026-12-26). Match `latescroll.h` and `keyhold.h` with 32-bit `unsigned`.
+
 - **Publish what a client reads first LAST.** A release replaced file by file shows a new stamp with the old (or no) exe for
   seconds; whoever reads the stamp (a PC, the relay) then asks for a file that is not there ("GitHub answered 404",
   2026-12-06). Upload the files, then the stamp; and a client asks again after a 404 before it reports one.

@@ -42,19 +42,19 @@ typedef struct {
 
 typedef struct {
     AaSpot spot;
-    unsigned long seen;         // last use
+    unsigned seen;              // last use
     int used;
     int force, x, y;            // T3: the scroller at x, y does not move ...
-    unsigned long force_ms;     // ... as found then
+    unsigned force_ms;          // ... as found then
 } AaSlot;
 
 typedef struct {
     AaSpot spot;                // where the keys went last (aa_see)
     unsigned gen;               // of what is counted; a probe started under an older one is ignored
     int key;                    // T2: the j k d u that typed there last, 0 = none
-    unsigned long key_ms;
+    unsigned key_ms;
     int fails;                  // T3: probes in a row that saw no move, all one way
-    unsigned long fail_ms;
+    unsigned fail_ms;
     int fail_x, fail_y, fail_up;
     AaSlot slot[AA_SLOTS];
 } AutoAlt;
@@ -121,7 +121,7 @@ static inline void aa_see(AutoAlt *aa, const AaSpot *spot)
     aa_drop(aa);
 }
 
-static inline AaSlot *aa_find(AutoAlt *aa, const AaSpot *spot, unsigned long now)
+static inline AaSlot *aa_find(AutoAlt *aa, const AaSpot *spot, unsigned now)
 {
     int i;
 
@@ -138,7 +138,7 @@ static inline AaSlot *aa_find(AutoAlt *aa, const AaSpot *spot, unsigned long now
     return NULL;
 }
 
-static inline AaSlot *aa_latch(AutoAlt *aa, const AaSpot *spot, unsigned long now)
+static inline AaSlot *aa_latch(AutoAlt *aa, const AaSpot *spot, unsigned now)
 {
     AaSlot *s = aa_find(aa, spot, now);
     int i;
@@ -157,7 +157,7 @@ static inline AaSlot *aa_latch(AutoAlt *aa, const AaSpot *spot, unsigned long no
 }
 
 // The spot scrolls without Alt (and stays remembered from now).
-static inline int aa_active(AutoAlt *aa, const AaSpot *spot, unsigned long now)
+static inline int aa_active(AutoAlt *aa, const AaSpot *spot, unsigned now)
 {
     AaSlot *s = aa_find(aa, spot, now);
 
@@ -168,7 +168,7 @@ static inline int aa_active(AutoAlt *aa, const AaSpot *spot, unsigned long now)
 }
 
 // T1: an Alt + scroll key at a spot whose focus is unknown. 1: the spot is active.
-static inline int aa_manual(AutoAlt *aa, const AaSpot *spot, int has_scroll, unsigned long now)
+static inline int aa_manual(AutoAlt *aa, const AaSpot *spot, int has_scroll, unsigned now)
 {
     aa_see(aa, spot);
     aa->key = 0;
@@ -182,7 +182,7 @@ static inline int aa_manual(AutoAlt *aa, const AaSpot *spot, int has_scroll, uns
 
 // A press of j k d u (key: its virtual key) without Alt at a settled unknown focus. 1: it scrolls, 0: it types and
 // is counted for T2.
-static inline int aa_bare(AutoAlt *aa, const AaSpot *spot, int key, int has_scroll, unsigned long now)
+static inline int aa_bare(AutoAlt *aa, const AaSpot *spot, int key, int has_scroll, unsigned now)
 {
     aa_see(aa, spot);
     if (aa_active(aa, spot, now)) {
@@ -207,7 +207,7 @@ static inline void aa_other(AutoAlt *aa, int key)
 }
 
 // An autorepeat of the key that typed (aa_bare returned 0). 1: held long enough, it scrolls from now.
-static inline int aa_held(AutoAlt *aa, const AaSpot *spot, int key, int has_scroll, unsigned long now)
+static inline int aa_held(AutoAlt *aa, const AaSpot *spot, int key, int has_scroll, unsigned now)
 {
     aa_see(aa, spot);
     if (!has_scroll || aa->key != key || now - aa->key_ms < AA_HOLD_MS)
@@ -237,7 +237,7 @@ static inline void aa_forget_current(AutoAlt *aa)
 
 // T3: a probe's answer for a bare scroll at x, y; gen is aa->gen as it was when the press was made. 1: the
 // pointer's scroller does not work, the next bare scroll there goes to another one.
-static inline int aa_probe(AutoAlt *aa, unsigned gen, int result, int up, int x, int y, unsigned long now)
+static inline int aa_probe(AutoAlt *aa, unsigned gen, int result, int up, int x, int y, unsigned now)
 {
     AaSlot *s;
 
@@ -277,7 +277,7 @@ static inline int aa_probe(AutoAlt *aa, unsigned gen, int result, int up, int x,
 
 // A bare scroll at x, y there must leave the pointer's scroller (T3). A pointer moved away forgets that, and so does
 // time: use does not extend it, so a wrong verdict ends by itself and the next press is watched again.
-static inline int aa_force(AutoAlt *aa, const AaSpot *spot, int x, int y, unsigned long now)
+static inline int aa_force(AutoAlt *aa, const AaSpot *spot, int x, int y, unsigned now)
 {
     AaSlot *s = aa_find(aa, spot, now);
 

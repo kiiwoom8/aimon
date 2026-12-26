@@ -21,7 +21,7 @@ static void test_repeat_and_hold(void)
 {
     static AutoAlt aa;
     AaSpot a = spot_of(1, L"one");
-    unsigned long t = 100000;
+    unsigned t = 100000u;
 
     CHECK(!aa_bare(&aa, &a, 'J', 1, t), "first j types");
     CHECK(aa_bare(&aa, &a, 'J', 1, t + AA_REPEAT_MIN_MS), "again at the shortest pause scrolls");
@@ -52,7 +52,7 @@ static void test_manual_and_forget(void)
 {
     static AutoAlt aa;
     AaSpot a = spot_of(1, L"one"), b = spot_of(1, L"two");
-    unsigned long t = 100000;
+    unsigned t = 100000u;
 
     CHECK(!aa_manual(&aa, &a, 0, t), "Alt+j with no scroller does not latch");
     CHECK(!aa_active(&aa, &a, t), "so nothing is remembered");
@@ -80,7 +80,7 @@ static void test_manual_and_forget(void)
 static void test_memory_limits(void)
 {
     static AutoAlt aa;
-    unsigned long t = 100000;
+    unsigned t = 100000u;
     AaSpot s[AA_SLOTS + 1];
     int i;
 
@@ -100,8 +100,8 @@ static void test_memory_limits(void)
     CHECK(aa_active(&aa, &s[AA_SLOTS], t + 201), "the new one is in");
 
     aa_reset(&aa);
-    CHECK(!aa_bare(&aa, &s[0], 'J', 1, 0xFFFFFF00ul), "j before the tick wraps");
-    CHECK(aa_bare(&aa, &s[0], 'J', 1, (0xFFFFFF00ul + 900) & 0xFFFFFFFFul), "j after it");
+    CHECK(!aa_bare(&aa, &s[0], 'J', 1, 0xFFFFFF00u), "j before the tick wraps");
+    CHECK(aa_bare(&aa, &s[0], 'J', 1, 0xFFFFFF00u + 900u), "j after it");
 }
 
 // T3: the end of a page says nothing; a dead scroller takes two.
@@ -109,7 +109,7 @@ static void test_probe(void)
 {
     static AutoAlt aa;
     AaSpot a = spot_of(1, L"one"), b = spot_of(1, L"two");
-    unsigned long t = 100000;
+    unsigned t = 100000u;
     unsigned gen;
     int i;
 
@@ -146,7 +146,7 @@ static void test_force_ends(void)
 {
     static AutoAlt aa;
     AaSpot a = spot_of(1, L"one");
-    unsigned long t = 100000, v = t + 100;
+    unsigned t = 100000u, v = t + 100u;
 
     aa_see(&aa, &a);
     CHECK(!aa_probe(&aa, aa.gen, AA_PR_STILL, 0, 10, 10, t) && !aa_probe(&aa, aa.gen, AA_PR_STILL, 1, 10, 10, v),
