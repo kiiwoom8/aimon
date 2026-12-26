@@ -25,7 +25,8 @@ enum {
     SP_STAY_SMALL    = 2,  // far area exists but covers < SP_DOMINANT_PCT% of window
     SP_PICK_NEAR     = 3,  // nearest area in line / <= SP_SIDE_REACH px beside (or pointer outside window)
     SP_PICK_DOMINANT = 4,  // largest area scrolling that way covering >= SP_DOMINANT_PCT% of window
-    SP_PICK_CLIENT   = 5   // no scrollable areas at all and pointer outside client rect -> client centre
+    SP_PICK_CLIENT   = 5,  // no scrollable areas at all and pointer outside client rect -> client centre
+    SP_PICK_FORCED   = 6   // the pointer's scroller does not move (autoalt.h T3): another one
 };
 
 typedef struct {
@@ -207,6 +208,43 @@ static inline SpPick scrollpick_choose(const SpArea *areas, int count,
         return out;
     }
 
+    return out;
+}
+
+// The scroller under the pointer does not move (autoalt.h T3): the nearest other area scrolling that way, whatever
+// its size, ties to the larger. Areas holding the pointer are the dead one or around it and are left out; an area
+// outside the window is not looked at. No other area: no redirect.
+static inline SpPick scrollpick_choose_force(const SpArea *areas, int count,
+                                             int px, int py, int vertical,
+                                             SpRect win, int has_win)
+{
+    SpPick out = { 0, SP_STAY_NONE, -1, px, py, { 0, 0, 0, 0 } };
+    long long best_dist = -1, best_area = -1;
+    int i;
+
+    for (i = 0; i < count; ++i) {
+        const SpArea *a = &areas[i];
+        long long dist, area;
+
+        if (!sp_rect_valid(a->rc) || !(vertical ? a->vertical : a->horizontal) || sp_pt_in_rect(px, py, a->rc))
+            continue;
+        if (has_win && sp_rect_valid(win) &&
+            (a->rc.r <= win.l || a->rc.l >= win.r || a->rc.b <= win.t || a->rc.t >= win.b))
+            continue;
+        dist = sp_dist2(px, py, a->rc);
+        area = sp_rect_area(a->rc);
+        if (best_dist < 0 || dist < best_dist || (dist == best_dist && area > best_area)) {
+            best_dist = dist;
+            best_area = area;
+            out.index = i;
+        }
+    }
+    if (out.index >= 0) {
+        out.redirect = 1;
+        out.reason = SP_PICK_FORCED;
+        out.rc = areas[out.index].rc;
+        sp_point_into_rect(px, py, out.rc, &out.x, &out.y);
+    }
     return out;
 }
 

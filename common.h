@@ -259,6 +259,8 @@ typedef struct {
                                // scrolling, back / forward) work without Alt; default 1
     int    bare_hold_ms;       // such a key waits this long for the focus answer before it types,
                                // default 250 (50-500; 0 = never held, it types at once)
+    int    auto_alt;           // 1 = where the app never says whether the focus is a text field, g g, Shift + g and
+                               // j k d u find out and scroll without Alt (autoalt.h); default 1 (needs bare_keys)
     int    fast_scroll_lines;  // notches per Alt + u/d tap, default 5 (1-50)
     int    scroll_end_tap_ms;  // Alt + g g within this many ms goes to the top (Alt +
                                // Shift + g to the bottom), default 500 (0 = both off)
@@ -1106,8 +1108,14 @@ void uia_forget_slow(void);
 enum { SCROLL_AIM_POINTER = 0, SCROLL_AIM_TARGET = 1, SCROLL_AIM_ASKING = -1 };
 HWND uia_scroll_window(POINT pt, BOOL *over_pet);
 HWND uia_scroll_root(POINT pt);        // resolve the window once at the press
-int  uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms, POINT *target, RECT *picked);
+// force (autoalt.h T3): the scroller under pt does not move, so another one is the target, whatever its size.
+int  uia_scroll_aim(HWND root, POINT pt, BOOL vertical, BOOL force, DWORD since_ms, POINT *target, RECT *picked);
 void uia_scroll_prefetch(POINT pt);     // start caching that window, never waits
+// root's cached area list has one that scrolls vertically; a missing or old list is asked for. Never waits.
+BOOL uia_scroll_has_vertical(HWND root);
+// auto_alt: after a bare vertical scroll at pt, sees whether anything moved and posts the answer (autoalt.h AA_PR_*)
+// to thread tid as msg: wParam = gen, lParam = MAKELPARAM(result, up). Posts nothing where it cannot tell. Never waits.
+void uia_scroll_probe(HWND root, POINT pt, BOOL up, unsigned gen, DWORD tid, UINT msg);
 void uia_scroll_stop(void);
 // g g (top) and Shift + g (bottom) through UI Automation: scrolls the area at
 // pt to that end through its ScrollPattern on its own thread, exactly and at
@@ -1132,6 +1140,12 @@ BOOL uia_scroll_end(POINT pt, BOOL top, DWORD timeout_ms, BOOL allow_redirect,
 // too.
 enum { FOCUS_UNKNOWN = 0, FOCUS_TEXT = 1, FOCUS_OTHER = 2 };
 void uia_focus_changed(DWORD delay_ms);
+// The same, but a longer delay still pending from an earlier call does not hold this ask back: another window or tab
+// is in front.
+void uia_focus_changed_force(DWORD delay_ms);
+// The answer for the current focus is in and is FOCUS_UNKNOWN: nothing is being asked and there is no caret. Never
+// waits.
+BOOL uia_focus_settled_unknown(void);
 BOOL uia_chromium_panel(HWND hwnd);      // hwnd is one of Chrome's owned panels, not a menu
 // hwnd's top-level window shows Chromium content (Chrome, Edge, Electron,
 // WebView2, CEF), which reports moved and new elements late. Window functions

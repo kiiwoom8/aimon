@@ -91,6 +91,7 @@ static const WCHAR *reason_name(int reason)
     case SP_PICK_NEAR:     return L"NEAR";
     case SP_PICK_DOMINANT: return L"DOMINANT";
     case SP_PICK_CLIENT:   return L"CLIENT";
+    case SP_PICK_FORCED:   return L"FORCED";
     case SP_STAY_SMALL:    return L"small";
     default:               return L"none";
     }

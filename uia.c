@@ -1,6 +1,7 @@
 // uia.c - UI Automation element scan on a worker thread (see common.h).
 
 #include "common.h"
+#include "autoalt.h"
 #include "visscan.h"
 #include <math.h>
 #include <objbase.h>
@@ -6031,8 +6032,10 @@ void uia_stop(void)
 {
     HANDLE thread;
 
-    uia_scroll_stop();
+    // The focus worker first: it asks the scroll worker (uia_scroll_prefetch, uia_scroll_has_vertical), which
+    // would start again, or find its lock deleted, if it stopped while the focus worker still ran.
     uia_focus_stop();
+    uia_scroll_stop();
     flush_worker_stop();
     if (!g_uia_thread)
         return;
@@ -6144,6 +6147,7 @@ void uia_cancel(void)
 #define SCROLL_WARM_POLL_MS 700 // how often the idle worker warms it
 #define SCROLL_WARM_REFRESH_MS 600 // a hotter list is still fresh next press
 #define SCROLL_ENGINE_RETRY_MS 5000 // retry a failed engine this often
+#define SCROLL_HAS_MS 3000      // uia_scroll_has_vertical asks for a list older than this
 
 typedef SpArea ScrollArea;
 
@@ -6533,7 +6537,7 @@ static void scroll_queue_locked(HWND root, DWORD now)
 // Pure A1 pick rule (scrollpick.h) over a cached area list: inside -> pointer,
 // in line / <=64 px beside -> nearest, else largest >=40% of window -> target,
 // else empty list outside client rect -> client centre.
-static BOOL scroll_area_answer(const ScrollCache *e, POINT pt, BOOL vertical,
+static BOOL scroll_area_answer(const ScrollCache *e, POINT pt, BOOL vertical, BOOL force,
                                POINT *target, RECT *picked)
 {
     RECT win, client;
@@ -6555,10 +6559,14 @@ static BOOL scroll_area_answer(const ScrollCache *e, POINT pt, BOOL vertical,
         sp_client.r = (int)client.right;
         sp_client.b = (int)client.bottom;
     }
-    pick = scrollpick_choose(e->areas, e->count, (int)pt.x, (int)pt.y,
-                             vertical ? 1 : 0,
-                             sp_win, has_win ? 1 : 0,
-                             sp_client, has_client ? 1 : 0);
+    if (force)
+        pick = scrollpick_choose_force(e->areas, e->count, (int)pt.x, (int)pt.y, vertical ? 1 : 0,
+                                       sp_win, has_win ? 1 : 0);
+    else
+        pick = scrollpick_choose(e->areas, e->count, (int)pt.x, (int)pt.y,
+                                 vertical ? 1 : 0,
+                                 sp_win, has_win ? 1 : 0,
+                                 sp_client, has_client ? 1 : 0);
     if (!pick.redirect)
         return FALSE;
     target->x = pick.x;
@@ -6637,6 +6645,220 @@ static BOOL scroll_engine_init(IUIAutomation **automation,
 }
 
 
+// auto_alt (autoalt.h T3): did a bare vertical scroll move anything? One probe at a time, on the scroll worker: the
+// scroller under the pointer is read at once (the wheel has hardly reached it) and again a little later.
+#define PROBE_LOOK_MS 150       // the first look after the read ...
+#define PROBE_LAST_MS 250       // ... and, where nothing moved yet, the last (Chromium reports late)
+#define PROBE_LATE_MS 60        // picked up later than this, the first read would be after the scroll
+#define PROBE_EDGE    0.5       // percent this close to an end is at it
+#define PROBE_DEPTH   64        // walk at most this far up
+
+typedef struct {
+    HWND  root;
+    POINT pt;
+    BOOL  up;
+    unsigned gen;
+    DWORD tid;
+    UINT  msg;
+    DWORD queued;
+} ScrollProbe;
+
+static ScrollProbe g_sc_probe;          // under g_sc_cs, like the refresh request
+static BOOL g_sc_probe_pending;
+
+typedef struct {                        // the worker's probe in progress
+    ScrollProbe ask;
+    BOOL busy;
+    IUIAutomationScrollPattern *pattern; // the scroller read through UI Automation, or ...
+    HWND bar;                            // ... the window with the Win32 scroll bar
+    double before;
+    DWORD due;
+    int looks;
+} ProbeState;
+
+static BOOL scroll_worker_start_nonblocking(void);
+
+static void scroll_probe_post(const ScrollProbe *ask, int result)
+{
+    PostThreadMessageW(ask->tid, ask->msg, (WPARAM)ask->gen, MAKELPARAM(result, ask->up ? 1 : 0));
+}
+
+static void scroll_probe_done(ProbeState *ps)
+{
+    if (ps->pattern)
+        ps->pattern->lpVtbl->Release(ps->pattern);
+    ps->pattern = NULL;
+    ps->bar = NULL;
+    ps->busy = FALSE;
+}
+
+// The first vertically scrollable element from the one at pt upwards, as the wheel chains.
+static IUIAutomationScrollPattern *scroll_probe_find(IUIAutomation *automation, POINT pt)
+{
+    IUIAutomationElement *el = NULL;
+    IUIAutomationTreeWalker *walker = NULL;
+    IUIAutomationScrollPattern *sp = NULL;
+    int depth;
+
+    if (FAILED(automation->lpVtbl->ElementFromPoint(automation, pt, &el)) || !el)
+        return NULL;
+    if (FAILED(automation->lpVtbl->get_RawViewWalker(automation, &walker)) || !walker) {
+        el->lpVtbl->Release(el);
+        return NULL;
+    }
+    for (depth = 0; el && depth < PROBE_DEPTH; ++depth) {
+        IUIAutomationElement *parent = NULL;
+        BOOL vertical = FALSE;
+
+        if (SUCCEEDED(el->lpVtbl->GetCurrentPatternAs(el, UIA_ScrollPatternId, &g_iid_scroll_pattern,
+                                                      (void **)&sp)) && sp) {
+            if (SUCCEEDED(sp->lpVtbl->get_CurrentVerticallyScrollable(sp, &vertical)) && vertical)
+                break;
+            sp->lpVtbl->Release(sp);
+        }
+        sp = NULL;
+        if (FAILED(walker->lpVtbl->GetParentElement(walker, el, &parent)))
+            parent = NULL;
+        el->lpVtbl->Release(el);
+        el = parent;
+    }
+    if (el)
+        el->lpVtbl->Release(el);
+    walker->lpVtbl->Release(walker);
+    return sp;
+}
+
+static BOOL scroll_probe_info(HWND hwnd, SCROLLINFO *si)
+{
+    ZeroMemory(si, sizeof(*si));
+    si->cbSize = sizeof(*si);
+    si->fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    return GetScrollInfo(hwnd, SB_VERT, si) && si->nMax > si->nMin &&
+           (UINT)(si->nMax - si->nMin) >= si->nPage;
+}
+
+// The window at the point, or a parent up to root, with a standard vertical scroll bar.
+static HWND scroll_probe_bar(HWND hwnd, HWND root, SCROLLINFO *si)
+{
+    int depth;
+
+    for (depth = 0; hwnd && depth < PROBE_DEPTH; ++depth) {
+        if ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) && scroll_probe_info(hwnd, si))
+            return hwnd;
+        if (hwnd == root)
+            break;
+        hwnd = GetAncestor(hwnd, GA_PARENT);
+    }
+    return NULL;
+}
+
+// The window's cached list has a vertical scroller that pt is not in.
+static BOOL scroll_probe_other(HWND root, POINT pt)
+{
+    ScrollCache *e;
+    BOOL other = FALSE;
+    int i;
+
+    EnterCriticalSection(&g_sc_cs);
+    e = scroll_cache_find(root);
+    if (e && e->valid)
+        for (i = 0; i < e->count && !other; ++i)
+            other = e->areas[i].vertical && sp_rect_valid(e->areas[i].rc) &&
+                    !sp_pt_in_rect((int)pt.x, (int)pt.y, e->areas[i].rc);
+    LeaveCriticalSection(&g_sc_cs);
+    return other;
+}
+
+// The first read. A scroller at that end says nothing, and neither does a window that cannot be read.
+static void scroll_probe_start(ProbeState *ps, IUIAutomation *automation)
+{
+    HWND hwnd;
+    DWORD pid = 0;
+    BOOL over_pet = FALSE;
+    SCROLLINFO si;
+
+    if ((DWORD)(GetTickCount() - ps->ask.queued) > PROBE_LATE_MS)
+        return;
+    hwnd = uia_scroll_window(ps->ask.pt, &over_pet);
+    if (!hwnd || over_pet)
+        return;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == GetCurrentProcessId())
+        return;
+    if (automation)
+        ps->pattern = scroll_probe_find(automation, ps->ask.pt);
+    if (ps->pattern) {
+        if (FAILED(ps->pattern->lpVtbl->get_CurrentVerticalScrollPercent(ps->pattern, &ps->before)) ||
+            ps->before < 0.0) {
+            scroll_probe_post(&ps->ask, AA_PR_BLIND);
+            scroll_probe_done(ps);
+            return;
+        }
+        if (ps->ask.up ? ps->before <= PROBE_EDGE : ps->before >= 100.0 - PROBE_EDGE) {
+            scroll_probe_done(ps);
+            return;
+        }
+    } else {
+        ps->bar = scroll_probe_bar(hwnd, ps->ask.root, &si);
+        if (!ps->bar) {
+            // Only a browser's tree is trusted here: other apps scroll panes that say nothing (scrollpick.h).
+            if (uia_browser_window(ps->ask.root) && scroll_probe_other(ps->ask.root, ps->ask.pt))
+                scroll_probe_post(&ps->ask, AA_PR_NONE);
+            return;
+        }
+        if (ps->ask.up ? si.nPos <= si.nMin : si.nPos + (int)(si.nPage ? si.nPage : 1) > si.nMax) {
+            scroll_probe_done(ps);
+            return;
+        }
+        ps->before = si.nPos;
+    }
+    ps->busy = TRUE;
+    ps->looks = 0;
+    ps->due = GetTickCount() + PROBE_LOOK_MS;
+}
+
+static void scroll_probe_look(ProbeState *ps)
+{
+    double pos = ps->before;
+    BOOL read;
+
+    if (ps->pattern) {
+        read = SUCCEEDED(ps->pattern->lpVtbl->get_CurrentVerticalScrollPercent(ps->pattern, &pos)) && pos >= 0.0;
+    } else {
+        SCROLLINFO si;
+
+        read = scroll_probe_info(ps->bar, &si);
+        if (read)
+            pos = si.nPos;
+    }
+    if (read && fabs(pos - ps->before) > 1e-6) {
+        scroll_probe_post(&ps->ask, AA_PR_MOVED);
+    } else if (read && ++ps->looks < 2) {
+        ps->due = GetTickCount() + PROBE_LAST_MS;
+        return;
+    } else if (read) {
+        scroll_probe_post(&ps->ask, AA_PR_STILL);
+    }
+    scroll_probe_done(ps);
+}
+
+void uia_scroll_probe(HWND root, POINT pt, BOOL up, unsigned gen, DWORD tid, UINT msg)
+{
+    if (!root || !tid || !scroll_worker_start_nonblocking())
+        return;
+    EnterCriticalSection(&g_sc_cs);
+    g_sc_probe.root = root;
+    g_sc_probe.pt = pt;
+    g_sc_probe.up = up;
+    g_sc_probe.gen = gen;
+    g_sc_probe.tid = tid;
+    g_sc_probe.msg = msg;
+    g_sc_probe.queued = GetTickCount();
+    g_sc_probe_pending = TRUE;
+    LeaveCriticalSection(&g_sc_cs);
+    SetEvent(g_sc_wake);
+}
+
 static DWORD WINAPI scroll_worker(void *arg)
 {
     IUIAutomation *automation = NULL;
@@ -6645,6 +6867,7 @@ static DWORD WINAPI scroll_worker(void *arg)
     HRESULT hr;
     BOOL ready, com_ready;
     DWORD last_engine_try;
+    ProbeState probe;
     (void)arg;
 
     hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
@@ -6657,6 +6880,7 @@ static DWORD WINAPI scroll_worker(void *arg)
         ready = FALSE;
     }
     last_engine_try = GetTickCount();
+    ZeroMemory(&probe, sizeof(probe));
 
     for (;;) {
         DWORD now = GetTickCount();
@@ -6664,6 +6888,8 @@ static DWORD WINAPI scroll_worker(void *arg)
         ScrollArea *items = NULL;
         int count = 0, cap = 0;
         HWND root;
+        ScrollProbe ask;
+        BOOL asked;
 
         // While the user has been scrolling lately, wake up now and then and
         // refresh the list under the pointer, so the next press finds a fresh
@@ -6672,15 +6898,26 @@ static DWORD WINAPI scroll_worker(void *arg)
                               &g_sc_last_use, 0, 0)) < SCROLL_WARM_MS
                       ? SCROLL_WARM_POLL_MS
                       : INFINITE;
+        if (probe.busy) {
+            LONG left = (LONG)(probe.due - now);
+
+            if ((DWORD)(left > 0 ? left : 0) < wait_ms)
+                wait_ms = left > 0 ? (DWORD)left : 0;
+        }
         woke = WaitForSingleObject(g_sc_wake, wait_ms);
         if (woke != WAIT_OBJECT_0 && woke != WAIT_TIMEOUT)
             break;
+        if (probe.busy && !InterlockedCompareExchange(&g_sc_quit, 0, 0) &&
+            (LONG)(GetTickCount() - probe.due) >= 0)
+            scroll_probe_look(&probe);
         if (woke == WAIT_TIMEOUT) {
             POINT pt;
             HWND warm_root;
 
             if (InterlockedCompareExchange(&g_sc_quit, 0, 0))
                 break;
+            if (wait_ms < SCROLL_WARM_POLL_MS)
+                continue;           // only the probe was due
             if (!GetCursorPos(&pt))
                 continue;
             // uia_scroll_root makes no UI Automation calls, so it is fine on
@@ -6717,7 +6954,17 @@ static DWORD WINAPI scroll_worker(void *arg)
         root = g_sc_req_pending ? g_sc_req_root : NULL;
         g_sc_req_pending = FALSE;
         g_sc_req_root = NULL;
+        asked = g_sc_probe_pending;
+        ask = g_sc_probe;
+        g_sc_probe_pending = FALSE;
         LeaveCriticalSection(&g_sc_cs);
+        // A probe still looking stays: presses in quick succession would keep replacing it. Another spot's takes over.
+        // Before the search below, which may take hundreds of milliseconds.
+        if (asked && (!probe.busy || probe.ask.gen != ask.gen)) {
+            scroll_probe_done(&probe);
+            probe.ask = ask;
+            scroll_probe_start(&probe, ready ? automation : NULL);
+        }
         if (!root)
             continue;
 
@@ -6758,6 +7005,7 @@ static DWORD WINAPI scroll_worker(void *arg)
         free(items);
     }
 
+    scroll_probe_done(&probe);
     if (cache)
         cache->lpVtbl->Release(cache);
     if (condition)
@@ -6894,7 +7142,7 @@ HWND uia_scroll_root(POINT pt)
 // felt late, and h/j/k/l held at the same time stopped. Now it never waits.
 // The stream scrolls under the pointer meanwhile and asks again every tick;
 // the caller gives up on a search after its own time limit.
-int uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms,
+int uia_scroll_aim(HWND root, POINT pt, BOOL vertical, BOOL force, DWORD since_ms,
                    POINT *target, RECT *picked)
 {
     ScrollCache *e;
@@ -6923,7 +7171,7 @@ int uia_scroll_aim(HWND root, POINT pt, BOOL vertical, DWORD since_ms,
         if (!fresh && !e->refreshing)
             scroll_queue_locked(root, now);
         e->last_used = now;
-        redirect = scroll_area_answer(e, pt, vertical, target, picked);
+        redirect = scroll_area_answer(e, pt, vertical, force, target, picked);
         // Only a fresh list may send the wheel away from the pointer at
         // once: the area under it may be new since (another chat opened in
         // Teams), and an older list would aim at a side panel instead. A
@@ -6983,6 +7231,35 @@ void uia_scroll_prefetch(POINT pt)
             scroll_queue_locked(root, now);
     }
     LeaveCriticalSection(&g_sc_cs);
+}
+
+BOOL uia_scroll_has_vertical(HWND root)
+{
+    ScrollCache *e;
+    DWORD now, pid = 0;
+    BOOL has = FALSE;
+    int i;
+
+    if (!root)
+        return FALSE;
+    GetWindowThreadProcessId(root, &pid);
+    if (pid == GetCurrentProcessId() || !scroll_worker_start_nonblocking())
+        return FALSE;
+    now = GetTickCount();
+    EnterCriticalSection(&g_sc_cs);
+    e = scroll_cache_find(root);
+    if (!e)
+        e = scroll_cache_alloc(root, now);
+    if (e) {
+        e->last_used = now;
+        if (e->valid)
+            for (i = 0; i < e->count && !has; ++i)
+                has = e->areas[i].vertical != 0;
+        if (!e->valid || (DWORD)(now - e->tick) >= SCROLL_HAS_MS)
+            scroll_queue_locked(root, now);
+    }
+    LeaveCriticalSection(&g_sc_cs);
+    return has;
 }
 
 static void scroll_end_stop(void);
@@ -7821,13 +8098,15 @@ static int focus_element_kind(IUIAutomationElement *el)
                  STATE_SYSTEM_READONLY));
     if (ct == UIA_EditControlTypeId || ct == UIA_DocumentControlTypeId)
         return readonly ? FOCUS_OTHER : FOCUS_TEXT;
-    // Terminals and custom editors.
+    // Terminals and custom editors. auto_alt: text that says it is read-only is only read (terminals are told apart by
+    // their window class before UI Automation is asked, text_window).
     if (cached_bool_property(el, UIA_IsTextPatternAvailablePropertyId))
-        return FOCUS_TEXT;
-    // A bare window says nothing: a game, a remote desktop, a canvas.
+        return readonly && g_cfg.auto_alt ? FOCUS_OTHER : FOCUS_TEXT;
+    // A bare window says nothing: a game, a remote desktop, a canvas. auto_alt: one that scrolls is a list or a page.
     if (ct == 0 || ct == UIA_PaneControlTypeId ||
         ct == UIA_WindowControlTypeId || ct == UIA_CustomControlTypeId)
-        return FOCUS_UNKNOWN;
+        return ct != 0 && g_cfg.auto_alt && cached_bool_property(el, UIA_IsScrollPatternAvailablePropertyId)
+                   ? FOCUS_OTHER : FOCUS_UNKNOWN;
     return FOCUS_OTHER;
 }
 
@@ -8176,6 +8455,18 @@ static BOOL page_busy(HWND root)
     return (state & STATE_SYSTEM_BUSY) != 0;
 }
 
+// A browser or File Explorer window: its text fields say so or show a caret.
+static BOOL auto_alt_window(HWND root)
+{
+    WCHAR cls[32];
+
+    if (!root)
+        return FALSE;
+    cls[0] = 0;
+    GetClassNameW(root, cls, 32);
+    return lstrcmpW(cls, L"CabinetWClass") == 0 || lstrcmpW(cls, L"ExploreWClass") == 0 || uia_browser_window(root);
+}
+
 static int focus_classify(IUIAutomation *automation,
                           IUIAutomationCacheRequest *cache, HWND *out)
 {
@@ -8220,6 +8511,12 @@ static int focus_classify(IUIAutomation *automation,
     // fields are already caught by the caret check and focus_element_kind.
     if (kind == FOCUS_UNKNOWN && uia_chromium_panel(GetAncestor(focus, GA_ROOT)))
         kind = FOCUS_OTHER;
+    // auto_alt: the same for a browser or Explorer window that has something to scroll (a game's canvas has nothing).
+    // Menus, carets and our own windows returned above. Read from the scroll cache only; the first ask queues it and
+    // a retry or poll finds it.
+    if (kind == FOCUS_UNKNOWN && g_cfg.auto_alt && auto_alt_window(GetAncestor(focus, GA_ROOT)) &&
+        uia_scroll_has_vertical(GetAncestor(focus, GA_ROOT)))
+        kind = FOCUS_OTHER;
     // The focus moved to another window while we asked.
     if (!focus_window(&again, &gti, &pid) || again != focus)
         return FOCUS_FAILED;
@@ -8234,7 +8531,7 @@ static BOOL focus_engine_init(IUIAutomation **automation,
         UIA_IsValuePatternAvailablePropertyId, UIA_ValueIsReadOnlyPropertyId,
         UIA_IsTextPatternAvailablePropertyId,
         UIA_IsLegacyIAccessiblePatternAvailablePropertyId,
-        UIA_LegacyIAccessibleStatePropertyId
+        UIA_LegacyIAccessibleStatePropertyId, UIA_IsScrollPatternAvailablePropertyId
     };
     IUIAutomation2 *automation2 = NULL;
     HRESULT hr;
@@ -8421,7 +8718,7 @@ static BOOL leave_cache_ready(IUIAutomation *automation, LeaveState *lv)
         UIA_IsValuePatternAvailablePropertyId, UIA_ValueIsReadOnlyPropertyId,
         UIA_IsTextPatternAvailablePropertyId,
         UIA_IsLegacyIAccessiblePatternAvailablePropertyId,
-        UIA_LegacyIAccessibleStatePropertyId
+        UIA_LegacyIAccessibleStatePropertyId, UIA_IsScrollPatternAvailablePropertyId
     };
     size_t i;
 
@@ -9056,6 +9353,8 @@ static DWORD WINAPI focus_worker(void *arg)
                 POINT pt;
                 if (GetCursorPos(&pt))
                     uia_scroll_prefetch(pt);
+            } else if (kind == FOCUS_UNKNOWN && g_cfg.auto_alt && hwnd) {
+                uia_scroll_has_vertical(GetAncestor(hwnd, GA_ROOT));
             }
             last_hwnd = hwnd;
             last_kind = kind;
@@ -9216,7 +9515,7 @@ void uia_focus_leave_cancel(void)
     SetEvent(g_fx_wake);
 }
 
-void uia_focus_changed(DWORD delay_ms)
+static void focus_ask_again(DWORD delay_ms, BOOL force)
 {
     DWORD at;
 
@@ -9230,10 +9529,36 @@ void uia_focus_changed(DWORD delay_ms)
         g_fx_pending_since = GetTickCount();
     ++g_fx_gen;
     ResetEvent(g_fx_answered);
-    if ((LONG)(at - g_fx_not_before) > 0)
+    if (force || (LONG)(at - g_fx_not_before) > 0)
         g_fx_not_before = at;
     LeaveCriticalSection(&g_fx_cs);
     SetEvent(g_fx_wake);
+}
+
+void uia_focus_changed(DWORD delay_ms)
+{
+    focus_ask_again(delay_ms, FALSE);
+}
+
+void uia_focus_changed_force(DWORD delay_ms)
+{
+    focus_ask_again(delay_ms, TRUE);
+}
+
+BOOL uia_focus_settled_unknown(void)
+{
+    GUITHREADINFO gti;
+    HWND focus;
+    DWORD pid;
+    BOOL settled;
+
+    if (InterlockedCompareExchange(&g_fx_state, 2, 2) != 2 || !focus_window(&focus, &gti, &pid) ||
+        pid == GetCurrentProcessId() || gti.hwndCaret || (gti.flags & GUI_CARETBLINKING))
+        return FALSE;
+    EnterCriticalSection(&g_fx_cs);
+    settled = g_fx_answer_gen == g_fx_gen && g_fx_hwnd == focus && g_fx_answer == FOCUS_UNKNOWN && !g_fx_unsure;
+    LeaveCriticalSection(&g_fx_cs);
+    return settled;
 }
 
 // The cached state, plus whether an answer for the current focus is still

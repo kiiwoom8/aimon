@@ -623,6 +623,7 @@ void config_set_defaults(Config *c)
     c->alt_nav = 1;
     c->bare_keys = 1;
     c->bare_hold_ms = KH_MS;
+    c->auto_alt = 1;
     c->shortcut_paste = 1;
     c->fast_scroll_lines = 5;
     c->scroll_end_tap_ms = 500;
@@ -1369,6 +1370,8 @@ static void process_mouse(Config *c, int line, const WCHAR *key,
         apply_bool(&c->alt_nav, line, key, val);
     else if (_wcsicmp(key, L"bare_keys") == 0)
         apply_bool(&c->bare_keys, line, key, val);
+    else if (_wcsicmp(key, L"auto_alt") == 0)
+        apply_bool(&c->auto_alt, line, key, val);
     else if (_wcsicmp(key, L"bare_hold_ms") == 0) {
         long v;
         if (parse_long(val, &v) && v == 0)
@@ -2270,6 +2273,11 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; work without Alt: f opens the hints, h j k l u d , . g scroll and go\r\n");
     appendf(buf, cch, L"; back / forward. In a text field they need Alt and type as usual.\r\n");
     appendf(buf, cch, L"bare_keys = %d\r\n", d.bare_keys ? 1 : 0);
+    appendf(buf, cch, L"; 1 = where an app never says whether a text field has the focus, g g, Shift + g\r\n");
+    appendf(buf, cch, L"; and j k u d find out and scroll without Alt: after one Alt + j there, or the\r\n");
+    appendf(buf, cch, L"; same key pressed again (0.5-3 s) or held. Typing or clicking there ends it.\r\n");
+    appendf(buf, cch, L"; A scroll that moves nothing goes to another area. Needs bare_keys. 0 = off.\r\n");
+    appendf(buf, cch, L"auto_alt = %d\r\n", d.auto_alt ? 1 : 0);
     appendf(buf, cch, L"; Ms such a key waits to learn whether a text field has the focus (50-500; 0 = off).\r\n");
     appendf(buf, cch, L"bare_hold_ms = %d\r\n", d.bare_hold_ms);
     appendf(buf, cch, L"; Notches per Alt + u / Alt + d tap (1-50), and the speeds while held.\r\n");

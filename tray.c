@@ -1638,6 +1638,9 @@ static void build_help_rows(void)
         (g_cfg.alt_scroll || g_cfg.hint_hotkey.mods == KMOD_ALT))
         help_add_row(L"same keys, no Alt",
                      L"Outside text fields Alt is not needed");
+    if (g_cfg.bare_keys && g_cfg.alt_scroll && g_cfg.auto_alt)
+        help_add_row(L"where the key types",
+                     L"Use Alt once, or press j k d u again or hold it: no Alt there from then");
     if (g_cfg.key_zoom_in || g_cfg.key_zoom_out) {
         WCHAR k1[16], k2[16];
         format_key(g_cfg.key_zoom_in, k1, 16);

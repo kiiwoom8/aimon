@@ -4,6 +4,7 @@
 #include "popupkind.h"
 #include "latescroll.h"
 #include "keyhold.h"
+#include "autoalt.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -202,6 +203,7 @@ UINT WINAPI timeEndPeriod(UINT uPeriod);
                                             // lParam = its point (MAKELPARAM)
 #define WM_INPUT_FG_CHECK    (WM_APP + 34)  // input_own_window_front: look at the foreground now
 #define WM_INPUT_TAB_MOVE    (WM_APP + 35)  // > > / < <: wParam 1 = right, 0 = left; lParam = window
+#define WM_INPUT_SCROLL_PROBE (WM_APP + 36) // uia_scroll_probe: wParam = gen, lParam = result, up
 #define WM_INPUT_PING        (WM_APP + 41)  // input_watchdog_tick: wParam = the ping's number, stored as the answer
 #define WM_INPUT_LOG_MENU    (WM_APP + 98)  // kb_proc: log the window that ended mouse mode as a menu (s_menu_log)
 
@@ -396,7 +398,7 @@ static DWORD s_center_tick = 0;
 // (tap_defer): the answer decides it (tap_answer, on WM_INPUT_FOCUS_ANSWER)
 // within TAP_DEFER_MS, as long as the focus window is still the same and no
 // other key came. Hook and input thread are one thread, so no locking.
-enum { DEFER_NONE, DEFER_TOP, DEFER_CENTER };
+enum { DEFER_NONE, DEFER_TOP, DEFER_CENTER, DEFER_BOTTOM };
 static int   s_defer_act = DEFER_NONE;
 static DWORD s_defer_tick = 0;
 static HWND  s_defer_focus = NULL;
@@ -408,6 +410,32 @@ static BareNote s_bnote;
 static volatile LONG s_bare_note_vk = 0;     // the key the last such notice is about (notice.c)
 // The presses one late scroll stands for; the movement thread takes it with that press's scroll minimum.
 static volatile LONG s_scroll_taps[6];
+
+// Auto Alt (autoalt.h): the spots that scroll without Alt though their focus is not known. s_aa is the input thread's;
+// a click (our own come from other threads too) only raises s_aa_click, which aa_here takes.
+static AutoAlt s_aa;
+static volatile LONG s_aa_click = 0;
+// What the movement thread is told of a press made without Alt (T3): watch whether it moves anything, or leave the
+// pointer's scroller. s_press_aa is set around that press, the bits are per stream, s_aa_gen is what a probe answers.
+enum { AA_PRESS_PLAIN, AA_PRESS_WATCH, AA_PRESS_FORCE };
+static int s_press_aa = AA_PRESS_PLAIN;
+static volatile LONG s_scroll_watch = 0, s_scroll_force = 0, s_aa_gen = 0;
+
+static BOOL aa_on(void)
+{
+    return g_cfg.bare_keys && g_cfg.auto_alt;
+}
+
+// A click at pt: inside the window the keys went to last, what auto Alt knew of that spot is forgotten. A click
+// elsewhere (the taskbar, another window) keeps it. No call here waits on a window, so the mouse hook may use it.
+static void aa_clicked(POINT pt)
+{
+    HWND root = (HWND)s_aa.spot.root;
+    RECT rc;
+
+    if (root && GetForegroundWindow() == root && GetWindowRect(root, &rc) && PtInRect(&rc, pt))
+        InterlockedExchange(&s_aa_click, 1);
+}
 
 // Bare keys kept from the app while the focus is asked for (keyhold.h): s_keys holds them, s_keys_timer is its time
 // limit, s_gate stops holding where that limit ran out. Hook, answer and timer are all on the input thread, and only
@@ -687,6 +715,14 @@ static void focus_clicked_at(const POINT *at)
 {
     secretary_command(SECRETARY_CLICK);
     page_acted_at(PAGE_CLICK, at);
+    {
+        POINT pt;
+
+        if (at)
+            aa_clicked(*at);
+        else if (GetCursorPos(&pt))
+            aa_clicked(pt);
+    }
     if (g_cfg.bare_keys)
         uia_focus_changed(FOCUS_CLICK_DELAY_MS);
 }
@@ -1489,6 +1525,10 @@ static void scroll_press(int act, BOOL auto_target, BOOL jump)
 
     if (jump)
         atomic_or(&s_scroll_jump, bit);
+    atomic_and(&s_scroll_watch, ~bit);
+    atomic_and(&s_scroll_force, ~bit);
+    if (s_press_aa != AA_PRESS_PLAIN)
+        atomic_or(s_press_aa == AA_PRESS_FORCE ? &s_scroll_force : &s_scroll_watch, bit);
     if (auto_target) {
         atomic_or(&s_scroll_auto, bit);
         atomic_or(&s_scroll_pending, bit);
@@ -2133,7 +2173,7 @@ static const WCHAR *focus_kind_name(int kind)
 
 static const WCHAR *defer_name(int act)
 {
-    return act == DEFER_TOP ? L"g g" : L"center";
+    return act == DEFER_TOP ? L"g g" : act == DEFER_BOTTOM ? L"Shift+g" : L"center";
 }
 
 // The window with the keyboard focus, as far as this process can tell
@@ -2150,6 +2190,128 @@ static HWND focus_hwnd_now(void)
     if (tid && GetGUIThreadInfo(tid, &gti) && gti.hwndFocus)
         return gti.hwndFocus;
     return fg;
+}
+
+// The spot the keys go to now (autoalt.h). Only reads what Windows keeps itself: another process's title is read
+// without a message to its window, our own window's title is left out.
+static void aa_here(AaSpot *spot)
+{
+    HWND fg = GetForegroundWindow();
+    HWND root = fg ? GetAncestor(fg, GA_ROOT) : NULL;
+    WCHAR title[256];
+    DWORD pid = 0;
+
+    if (InterlockedExchange(&s_aa_click, 0))
+        aa_forget_current(&s_aa);
+    if (root)
+        GetWindowThreadProcessId(root, &pid);
+    title[0] = 0;
+    if (root && pid != GetCurrentProcessId())
+        GetWindowTextW(root, title, 256);
+    spot->root = root;
+    spot->focus = focus_hwnd_now();
+    spot->pid = pid;
+    spot->title = aa_title_hash(title);
+}
+
+// g g, Shift + g and j k d u.
+static BOOL aa_scroll_act(int act)
+{
+    return act == ACT_SCROLL_UP || act == ACT_SCROLL_DOWN || act == ACT_FAST_UP || act == ACT_FAST_DOWN ||
+           act == ACT_SCROLL_END;
+}
+
+// The focus is settled as unknown and this spot is one that scrolls without Alt.
+static BOOL aa_spot_active(void)
+{
+    AaSpot spot;
+
+    if (!aa_on() || !aa_any(&s_aa) || !uia_focus_settled_unknown())
+        return FALSE;
+    aa_here(&spot);
+    return aa_active(&s_aa, &spot, GetTickCount());
+}
+
+// T1: an Alt + scroll key at a spot whose focus is unknown.
+static void aa_alt_key(int act)
+{
+    AaSpot spot;
+
+    if (!aa_on() || !aa_scroll_act(act) || !uia_focus_settled_unknown())
+        return;
+    aa_here(&spot);
+    aa_manual(&s_aa, &spot, uia_scroll_has_vertical((HWND)spot.root), GetTickCount());
+}
+
+// A key reached the app: what auto Alt knew of the spot may no longer hold.
+static void aa_key_passed(UINT vk, UINT mods)
+{
+    AaSpot spot;
+    int act;
+
+    if (!aa_any(&s_aa))
+        return;
+    if (mods & (KMOD_CTRL | KMOD_ALT | KMOD_WIN)) {
+        aa_drop(&s_aa);
+        return;
+    }
+    act = alt_key_action(vk);
+    if (aa_scroll_act(act) && (!(mods & KMOD_SHIFT) || act == ACT_SCROLL_END))
+        return;         // counted where it was pressed (aa_bare)
+    if (is_typing_key(vk) || vk == VK_RETURN || vk == VK_BACK || vk == VK_TAB || vk == VK_ESCAPE ||
+        vk == VK_DELETE) {
+        aa_here(&spot);
+        aa_forget(&s_aa, &spot);
+    }
+}
+
+// Before a scroll made without Alt: where it goes, so one that moves nothing is told from one that works (T3).
+static void aa_mark_press(void)
+{
+    AaSpot spot;
+    POINT pt;
+
+    s_press_aa = AA_PRESS_PLAIN;
+    if (!aa_on() || !GetCursorPos(&pt))
+        return;
+    aa_here(&spot);
+    aa_see(&s_aa, &spot);
+    s_press_aa = aa_force(&s_aa, &spot, (int)pt.x, (int)pt.y, GetTickCount()) ? AA_PRESS_FORCE : AA_PRESS_WATCH;
+    InterlockedExchange(&s_aa_gen, (LONG)s_aa.gen);
+}
+
+// A press of g, Shift + g or j k d u that would type at a settled unknown focus: TRUE = it scrolls, as Alt + key does.
+static BOOL aa_apply(UINT vk, int act)
+{
+    AaSpot spot;
+    DWORD now;
+
+    if (!aa_on() || s_bare_popup || !aa_scroll_act(act) || !uia_focus_settled_unknown())
+        return FALSE;
+    aa_here(&spot);
+    now = GetTickCount();
+    aa_see(&s_aa, &spot);
+    // g never latches by repeating: g g typed somewhere unknown stays typed.
+    if (act == ACT_SCROLL_END ? !aa_active(&s_aa, &spot, now)
+                              : !aa_bare(&s_aa, &spot, (int)vk, uia_scroll_has_vertical((HWND)spot.root), now))
+        return FALSE;
+    if (g_cfg.log)
+        app_log(L"auto alt: this spot scrolls without Alt");
+    return TRUE;
+}
+
+// WM_INPUT_SCROLL_PROBE: what a scroll made without Alt did (uia_scroll_probe).
+static void aa_probed(unsigned gen, int result, int up)
+{
+    AaSpot spot;
+    POINT pt;
+
+    if (!aa_on() || !GetCursorPos(&pt))
+        return;
+    aa_here(&spot);
+    if (aa_same_spot(&spot, &s_aa.spot) &&
+        aa_probe(&s_aa, gen, result, up, (int)pt.x, (int)pt.y, GetTickCount()) && g_cfg.log)
+        app_log(L"auto alt: the scroller under the pointer does not move; the next press goes to another one");
 }
 
 // The second tap typed because the focus was still being asked for: the
@@ -2482,6 +2644,8 @@ static void tab_move_now(BOOL right, HWND fg)
         app_log(L"tab move: Ctrl+Shift+%ls sent%ls",
                 right ? L"PageDown" : L"PageUp",
                 shift ? L" (the held Shift)" : L"");
+    if (g_cfg.auto_alt)
+        uia_focus_changed_force(100);  // auto_alt: another tab is another spot
 }
 
 // On the pass-through path of handle_down: the key has typed.
@@ -2562,6 +2726,38 @@ static void hold_answer(void)
     scroll_press(s_hold_act, g_cfg.alt_scroll_auto, FALSE);
 }
 
+// T2: j k d u typed at a spot and is still held: from AA_HOLD_MS its repeats scroll. The app saw it go down, so it
+// gets the release (OWN_HOLD).
+static BOOL aa_hold_start(UINT vk)
+{
+    AaSpot spot;
+    DWORD now = GetTickCount();
+    int act = alt_key_action(vk);
+
+    if (!aa_on() || act == ACT_SCROLL_END || !aa_scroll_act(act) || now - s_aa.key_ms < AA_HOLD_MS ||
+        (s_hold_vk && s_hold_scroll) || current_mods() != 0 || vim_idle() || flag_get(&s_capture) ||
+        flag_get(&s_mouse_mode) || !uia_focus_settled_unknown() || popup_open(TRUE, NULL))
+        return FALSE;
+    aa_here(&spot);
+    if (!aa_held(&s_aa, &spot, (int)vk, uia_scroll_has_vertical((HWND)spot.root), now))
+        return FALSE;
+    if (s_hold_vk == vk)
+        uia_focus_leave_cancel();   // a hold_unfocus wait armed for it
+    s_hold_vk = vk;
+    s_hold_act = act;
+    s_hold_scroll = TRUE;
+    s_owner[vk] = OWN_HOLD;
+    s_late.vk = 0;
+    s_bnote.vk = 0;
+    if (g_cfg.log)
+        app_log(L"auto alt: held, this spot scrolls without Alt");
+    aa_mark_press();
+    scroll_press(act, g_cfg.alt_scroll_auto, FALSE);
+    s_press_aa = AA_PRESS_PLAIN;
+    secretary_command(act == ACT_SCROLL_UP || act == ACT_FAST_UP ? SECRETARY_SCROLL_UP : SECRETARY_SCROLL_DOWN);
+    return TRUE;
+}
+
 // The keys that scroll late and get the notice: up, down and the fast ones.
 static BOOL late_act(int act)
 {
@@ -2627,6 +2823,16 @@ static void focus_key_passed(UINT vk, UINT mods)
 {
     if (!g_cfg.bare_keys)
         return;
+    aa_key_passed(vk, mods);
+    // auto_alt: another tab or page is another spot; a wait still running from a shortcut or typing is not its wait.
+    if (g_cfg.auto_alt &&
+        (((mods & KMOD_CTRL) && !(mods & (KMOD_ALT | KMOD_WIN)) &&
+          (vk == VK_TAB || vk == VK_PRIOR || vk == VK_NEXT || vk == 'W' ||
+           (vk >= '1' && vk <= '9' && !(mods & KMOD_SHIFT)))) ||
+         (mods == KMOD_ALT && (vk == VK_LEFT || vk == VK_RIGHT)))) {
+        uia_focus_changed_force(FOCUS_KEY_DELAY_MS);
+        return;
+    }
     if (vk == VK_TAB || vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_F6) {
         uia_focus_changed(FOCUS_KEY_DELAY_MS);
         return;
@@ -2689,6 +2895,8 @@ static BOOL alt_action_down(UINT vk, int act, BOOL shift, BOOL end_tap,
         mark_caps_used();
         s_owner[vk] = OWN_SWALLOW;
         send_nav(act == ACT_FORWARD, alt_seen);
+        if (aa_on())
+            uia_focus_changed_force(FOCUS_KEY_DELAY_MS);
         return TRUE;
     }
     if (act == ACT_SCROLL_END) {
@@ -2766,6 +2974,8 @@ static BOOL alt_resolve(UINT vk, UINT scan, DWORD flags)
         if (base == KMOD_ALT) {
             s_end_tap = FALSE;
             s_end_shift = FALSE;
+            aa_other(&s_aa, (int)vk);
+            aa_alt_key(act);
             if (alt_action_down(vk, act, shift, end_tap, FALSE) ||
                 alt_center_down(vk, center_tap, FALSE)) {
                 if (act != ACT_BACK && act != ACT_FORWARD)
@@ -2821,6 +3031,7 @@ static BOOL handle_down(UINT vk)
     s_tabmv_vk = 0;
     s_end_shift = FALSE;
     tap_defer_cancel();
+    aa_other(&s_aa, (int)vk);
     kept = ls_end(&s_late, &s_bnote);
     // Another key before the Esc release: that Esc leaves nothing. The
     // autorepeat of the held Esc itself is not another key.
@@ -2887,6 +3098,8 @@ static BOOL handle_down(UINT vk)
         return TRUE;
     // Outside text fields the Alt keys below work without Alt.
     bare = base == 0 && bare_key_ok(vk);
+    if (!bare && base == 0 && s_bare_asked && aa_apply(vk, act))
+        bare = TRUE;
     // Still being asked: the key waits for the answer instead of typing, and the taps it may complete stay armed.
     if (!bare && mods == 0 && s_bare_asked && hold_start(vk)) {
         s_end_tap = end_tap;
@@ -2901,7 +3114,15 @@ static BOOL handle_down(UINT vk)
     // Alt + letter reaches the app with Alt already down; the mask key keeps
     // the Alt release from opening its menu bar.
     if (base == KMOD_ALT || bare) {
-        if (alt_action_down(vk, act, shift, end_tap, !bare)) {
+        BOOL acted;
+
+        if (bare && aa_scroll_act(act))
+            aa_mark_press();
+        else if (!bare)
+            aa_alt_key(act);
+        acted = alt_action_down(vk, act, shift, end_tap, !bare);
+        s_press_aa = AA_PRESS_PLAIN;
+        if (acted) {
             if (!bare && act != ACT_BACK && act != ACT_FORWARD)
                 alt_unfocus(FALSE);
             return TRUE;
@@ -3058,6 +3279,9 @@ static BOOL handle_down(UINT vk)
         s_end_tap = TRUE;
         s_end_tap_tick = now;
     }
+    // auto_alt: Shift + g typed for the same reason as a second g: the answer still makes the jump.
+    if (act == ACT_SCROLL_END && shift && base == 0 && s_bare_asked && aa_on())
+        tap_defer(DEFER_BOTTOM);
     center_key_down(vk, mods, center_tap);
     unfocus_key_down(vk, mods);
     // A scroll key that typed only because the focus is not known leaves the ask that is on its way alone: asking again
@@ -3236,6 +3460,12 @@ static void keys_replay(int why)
             focus_key_passed(vk, 0);
         } else if (unsaid) {
             // As if it had typed at once: it still scrolls if the answer comes soon.
+            if (aa_on()) {
+                AaSpot spot;
+
+                aa_here(&spot);
+                aa_bare(&s_aa, &spot, (int)vk, uia_scroll_has_vertical((HWND)spot.root), now);
+            }
             ls_resume(&s_late, &s_bnote, kept);
             bare_unknown_down(vk, act);
         }
@@ -3249,7 +3479,8 @@ static void keys_replay(int why)
 // hint letters, each of its own, and no count is left behind for a later scroll.
 static int key_scrolls(unsigned vk)
 {
-    return late_act(alt_key_action(vk)) && !flag_get(&s_capture) && !vim_idle() && bare_key_ok(vk);
+    return late_act(alt_key_action(vk)) && !flag_get(&s_capture) && !vim_idle() &&
+           (bare_key_ok(vk) || (s_bare_asked && aa_spot_active()));
 }
 
 // No text field after all: the held keys do what they do there, as if pressed now.
@@ -3313,7 +3544,7 @@ static void keys_answer(BOOL late)
                     vim_idle() || flag_get(&s_capture) || flag_get(&s_mouse_mode) || current_mods() != 0 ||
                         popup_open(TRUE, NULL),
                     kind == FOCUS_UNKNOWN && (late || uia_focus_pending(limit)), kind == FOCUS_TEXT, kind == FOCUS_OTHER);
-    if (why == KH_ACT)
+    if (why == KH_ACT || (why == KH_UNKNOWN && aa_spot_active()))
         keys_act();
     else if (why != KH_WAIT)
         keys_replay(why);
@@ -3554,6 +3785,9 @@ static BOOL handle_key(UINT vk, BOOL down, DWORD flags, UINT scan)
         }
         if (repeat) {
             owner = s_owner[vk];
+            if ((int)vk == s_aa.key && (owner == OWN_PASS || (owner == OWN_HOLD && !s_hold_scroll)) &&
+                aa_hold_start(vk))
+                return TRUE;
             if (vk == s_bnote.vk && (owner == OWN_PASS || (owner == OWN_HOLD && !s_hold_scroll)))
                 bare_note_held(vk);
             if (owner == OWN_HOLD)
@@ -3706,6 +3940,7 @@ static void reset_key_state(void)
     s_defer_act = DEFER_NONE;
     s_late.vk = 0;
     s_bnote.vk = 0;
+    aa_drop(&s_aa);
     for (i = 0; i < 6; ++i)
         InterlockedExchange(&s_scroll_taps[i], 0);
     s_pause_tap = FALSE;
@@ -3790,6 +4025,16 @@ static void CALLBACK focus_event_proc(HWINEVENTHOOK hook, DWORD event,
         if (!fg || (GetAncestor(hwnd, GA_ROOT) != fg &&
                     (!pid || pid != fg_pid)))
             return;
+    }
+    if (event == EVENT_SYSTEM_FOREGROUND && hwnd && g_cfg.auto_alt) {
+        static HWND front;
+        HWND root = GetAncestor(hwnd, GA_ROOT);
+
+        if (root != front) {
+            front = root;
+            uia_focus_changed_force(0);
+            return;
+        }
     }
     uia_focus_changed(0);
 }
@@ -3924,6 +4169,7 @@ static LRESULT CALLBACK mouse_proc(int nCode, WPARAM wParam, LPARAM lParam)
                 // the keyboard hook run on the input thread, so no lock.
                 if (!(m->flags & LLMHF_INJECTED)) {
                     s_click_root = s_click_to = NULL;
+                    aa_clicked(m->pt);
                     keys_replay(KH_CLICK);  // keys held for the focus answer go to where they were pressed
                 }
             }
@@ -4188,6 +4434,8 @@ static void tap_answer(void)
         return;
     }
     kind = uia_focus_state();
+    if (kind == FOCUS_UNKNOWN && act != DEFER_CENTER && aa_spot_active())
+        kind = FOCUS_OTHER;
     if (kind == FOCUS_UNKNOWN)
         return;     // still being asked (a retry): the next answer decides
     s_defer_act = DEFER_NONE;
@@ -4202,6 +4450,8 @@ static void tap_answer(void)
                 L"now", defer_name(act), (unsigned long)gap);
     if (act == DEFER_TOP)
         scroll_press(ACT_FAST_UP, g_cfg.alt_scroll_auto, TRUE);
+    else if (act == DEFER_BOTTOM)
+        scroll_end_press(TRUE, FALSE, g_cfg.alt_scroll_auto);   // Shift may still be down
     else
         center_pointer();
 }
@@ -4217,6 +4467,8 @@ static void late_answer(void)
     int how;
     BOOL held;
 
+    if (vk && kind == FOCUS_UNKNOWN && aa_spot_active())
+        kind = FOCUS_OTHER;
     bn_answer(&s_bnote, kind == FOCUS_UNKNOWN);
     if (!vk)
         return;
@@ -4606,6 +4858,8 @@ static DWORD WINAPI movement_thread(LPVOID param)
     POINT aim_pt = { 0, 0 };
     HWND aim_root = NULL;
     BOOL aim_vertical = TRUE;
+    BOOL aim_force = FALSE, aim_watch = FALSE, aim_up = FALSE;  // auto_alt T3, for a press made without Alt
+    unsigned aim_aa_gen = 0;
     DWORD aim_start_us = 0;
     double scrOwed[6] = { 0 };
     DWORD last_prefetch = 0;
@@ -4716,6 +4970,10 @@ static DWORD WINAPI movement_thread(LPVOID param)
                 aim_root = GetCursorPos(&aim_pt) ? uia_scroll_root(aim_pt) : NULL;
                 aim_asking = aim_root != NULL;
                 aim_vertical = !(bits & (SCR_LEFT | SCR_RIGHT));
+                aim_force = (bits & InterlockedCompareExchange(&s_scroll_force, 0, 0)) != 0;
+                aim_watch = (bits & ~jump_bits & InterlockedCompareExchange(&s_scroll_watch, 0, 0)) != 0;
+                aim_up = (bits & (SCR_UP | SCR_FAST_UP)) != 0;
+                aim_aa_gen = (unsigned)InterlockedCompareExchange(&s_aa_gen, 0, 0);
                 QueryPerformanceCounter(&now);
                 aim_start_us = qpc_us_from(now, freq);
                 for (idx = 0; idx < 6; idx++)
@@ -4729,7 +4987,7 @@ static DWORD WINAPI movement_thread(LPVOID param)
 
                 QueryPerformanceCounter(&now);
                 since_ms = (DWORD)(qpc_us_from(now, freq) - aim_start_us) / 1000;
-                answer = uia_scroll_aim(aim_root, aim_pt, aim_vertical, since_ms,
+                answer = uia_scroll_aim(aim_root, aim_pt, aim_vertical, aim_force, since_ms,
                                         &target, &target_rc);
                 if (answer == SCROLL_AIM_ASKING &&
                     since_ms >= AUTO_TARGET_TIMEOUT_MS)
@@ -4737,6 +4995,10 @@ static DWORD WINAPI movement_thread(LPVOID param)
                 if (answer != SCROLL_AIM_ASKING) {
                     aim_asking = FALSE;
                     target_ok = answer == SCROLL_AIM_TARGET;
+                    // Watched only when answered at once, before this tick's wheel: the first read must be of the
+                    // page not yet scrolled.
+                    if (answer == SCROLL_AIM_POINTER && aim_watch && aim_vertical && since_ms <= 10)
+                        uia_scroll_probe(aim_root, aim_pt, aim_up, aim_aa_gen, s_input_tid, WM_INPUT_SCROLL_PROBE);
                     if (target_ok && !aim_is_jump)
                         scrollmark_post(&target_rc);
                     now_us = qpc_us_from(now, freq);
@@ -6245,6 +6507,7 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
                     keys_replay(KH_END);
                     prescan_cancel();
                     leave_mouse_mode();
+                    aa_drop(&s_aa);
                 }
                 continue;
             }
@@ -6261,6 +6524,8 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
                 continue;
             }
             if (msg.message == WM_INPUT_CONFIG) {
+                if (!aa_on())
+                    aa_reset(&s_aa);
                 input_vim_apply();
                 focus_hooks_update();
                 caps_timer_update();
@@ -6306,7 +6571,17 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
                 keys_answer(TRUE);
                 continue;
             }
+            if (msg.message == WM_INPUT_SCROLL_PROBE) {
+                aa_probed((unsigned)msg.wParam, LOWORD(msg.lParam), HIWORD(msg.lParam));
+                continue;
+            }
             if (msg.message == WM_INPUT_FOCUS_ANSWER) {
+                if (aa_any(&s_aa) && uia_focus_state() == FOCUS_TEXT) {
+                    AaSpot spot;
+
+                    aa_here(&spot);
+                    aa_forget(&s_aa, &spot);    // a text field: typed in again from now
+                }
                 tap_answer();
                 late_answer();
                 keys_answer(FALSE);

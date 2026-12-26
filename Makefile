@@ -26,9 +26,9 @@ $(TARGET): $(OBJS) $(RESOBJ)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 hint.o: labelbox.h
-input.o: popupkind.h latescroll.h keyhold.h
+input.o: popupkind.h latescroll.h keyhold.h autoalt.h
 config.o: keyhold.h
-uia.o: visscan.h scrollpick.h
+uia.o: visscan.h scrollpick.h autoalt.h
 tray.o update.o zsync.o aimon_net.o: version.h
 
 # update.o carries the commit time: rebuilt every time so a new commit is never stamped with an old one
@@ -263,7 +263,7 @@ tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/lock_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
 # ... and the same through input.c's own key handling, the focus answer stubbed (tools/keyhold_input_test.c).
-tools/keyhold_input_test.exe: tools/keyhold_input_test.c input.c keyhold.h $(LOCK_TEST_OBJS) common.h
+tools/keyhold_input_test.exe: tools/keyhold_input_test.c input.c keyhold.h autoalt.h $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/keyhold_input_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
 # Mouse mode over an open menu or a popup, the same way (tools/menu_steer_test.c)
