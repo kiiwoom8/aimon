@@ -46,7 +46,8 @@ static const WCHAR *g_title = L"tab one";
 static int WINAPI test_title(HWND h, LPWSTR b, int n) { (void)h; lstrcpynW(b, g_title, n); return lstrlenW(b); }
 static HWND WINAPI test_ancestor(HWND h, UINT f) { (void)f; return h; }
 static DWORD WINAPI test_pid(HWND h, LPDWORD p) { (void)h; if (p) *p = 4; return 5; }
-static BOOL WINAPI test_cursor(LPPOINT p) { p->x = 100; p->y = 100; return TRUE; }
+static LONG g_cur = 100;    // the pointer, on both axes
+static BOOL WINAPI test_cursor(LPPOINT p) { p->x = p->y = g_cur; return TRUE; }
 static BOOL WINAPI test_rect(HWND h, LPRECT r) { (void)h; SetRect(r, 0, 0, 500, 500); return TRUE; }
 #define GetTickCount test_tick
 #define uia_focus_settled_unknown test_settled
@@ -104,7 +105,7 @@ static void fresh(void)
 {
     reset_key_state(); aa_reset(&s_aa); mods(0);
     g_kind = FOCUS_UNKNOWN; g_pending = 0; g_settled = TRUE; g_has = TRUE; g_title = L"tab one";
-    g_front = (HWND)0x1001; g_nsent = 0; g_forced = 0; s_scroll_flags = 0; s_scroll_jump = 0; g_tick += 100000;
+    g_front = (HWND)0x1001; g_cur = 100; g_nsent = 0; g_forced = 0; s_scroll_flags = 0; s_scroll_jump = 0; g_tick += 100000;
 }
 static void later(void) { g_tick += 900; }
 
@@ -261,6 +262,15 @@ int main(void)
     aa_probed((unsigned)s_aa_gen, AA_PR_EDGE, 0); tap('J');
     aa_probed((unsigned)s_aa_gen, AA_PR_EDGE, 0); tap('J');
     CHECK(!(s_scroll_force & 2), L"at the end: stays on the pointer's scroller");
+
+    /* the verdict is about where the press was, not where the pointer has gone since; a forced g g is marked too */
+    fresh(); CHECK(!tap('J'), L"j"); later(); CHECK(tap('J'), L"latched");
+    aa_probed((unsigned)s_aa_gen, AA_PR_STILL, 0); tap('J'); g_cur = 400;
+    aa_probed((unsigned)s_aa_gen, AA_PR_STILL, 0); g_cur = 100;
+    tap('J'); CHECK(s_scroll_force & 2, L"forced at the press point");
+    tap('G'); tap('G'); CHECK(s_scroll_force & (1 << (ACT_FAST_UP - ACT_SCROLL_UP)), L"g g leaves the dead scroller");
+    g_tick += AA_FORCE_TTL_MS + 1; tap('J');
+    CHECK(!(s_scroll_force & 2) && (s_scroll_watch & 2), L"10 s later: watched again");
 
     /* a text field answer types again */
     fresh(); CHECK(!tap('J'), L"j"); later(); CHECK(tap('J'), L"latched");

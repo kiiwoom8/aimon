@@ -6540,9 +6540,12 @@ a section of a song.
   not scroll moved nothing.
 - **Now ([mouse] `auto_alt`, default 1):** those classify as no text field. Where the answer stays unknown, a spot (top
   window, focus window, process, title) is learnt from an Alt + scroll key, or from `j k u d` pressed again 0.5-3 s
-  later or held 0.5 s, and only where a vertical scroller was found. Typing, a click or a text field forgets it, also in
-  the 5 min memory. After a bare scroll a probe on the scroll worker reads the scroller: two that moved nothing, not at
-  an end, send the next one to another area. No Alt is ever injected: the same action as Alt + key runs.
+  later or held 0.5 s, and only where a vertical scroller was found (a scrollable pane counts as no text field only
+  in a browser or Explorer, so a remote desktop keeps its letters). Typing, a click or a text field forgets it, also in
+  the 5 min memory. After a bare scroll a probe on the scroll worker
+  reads the scroller: two the same way that moved nothing, not at an end, send the next ones to another area for 10 s
+  (a move ends it). The last look is 700 ms after the first read (Chromium reports late; not measured). A late first
+  read, a failed lookup or an unreadable position says nothing. No Alt is ever injected: the same action as Alt + key runs.
 - **Kept on purpose:** `Ctrl+T` and other shortcuts still wait 0.4 s (only tab switching asks at once), `leave_level` is
   unchanged (a held `j` must not pull the focus out of an editor), `g g` never teaches a spot.
 - **Checked:** `mingw32-make autoalt-test keyhold-test` (rules, and `input.c` with the focus stubbed).
@@ -8397,7 +8400,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   `commit_edit`, `editor_commit`) and stops when it returns false.
 
 - **Without Alt needs positive evidence.** Unknown focus still types until the spot has a vertical scroller and the user
-  shows an intent there; what typing, a click or a text field ends must also leave the memory, or it comes straight back
+  shows an intent there; a wrong verdict must end by itself (a redirect lasts 10 s); what typing, a click or a text field ends must also leave the memory, or it comes straight back
   (2026-12-26, `autoalt.h`). The end of a page is not a failed scroll.
 
 ## 6. Behaviour changed on purpose: do not revert

@@ -137,14 +137,37 @@ static void test_probe(void)
 
     aa_reset(&aa);
     aa_see(&aa, &a);
-    CHECK(!aa_probe(&aa, aa.gen, AA_PR_BLIND, 0, 10, 10, t) && !aa_probe(&aa, aa.gen, AA_PR_BLIND, 0, 10, 10, t + 100),
-          "unreadable, one direction only (maybe at its end)");
-    CHECK(aa_probe(&aa, aa.gen, AA_PR_BLIND, 1, 10, 10, t + 200), "unreadable both ways: force");
+    CHECK(!aa_probe(&aa, aa.gen, AA_PR_NONE, 0, 10, 10, t), "nothing under the pointer once");
+    CHECK(aa_probe(&aa, aa.gen, AA_PR_NONE, 0, 10, 10, t + 100), "twice: force");
+}
+
+// T3 after the review: j then k is no failure, and a redirect ends by itself or with a move.
+static void test_force_ends(void)
+{
+    static AutoAlt aa;
+    AaSpot a = spot_of(1, L"one");
+    unsigned long t = 100000, v = t + 100;
+
+    aa_see(&aa, &a);
+    CHECK(!aa_probe(&aa, aa.gen, AA_PR_STILL, 0, 10, 10, t) && !aa_probe(&aa, aa.gen, AA_PR_STILL, 1, 10, 10, v),
+          "still down then still up does not latch");
+    CHECK(!aa_active(&aa, &a, v), "nothing remembered");
 
     aa_reset(&aa);
     aa_see(&aa, &a);
-    CHECK(!aa_probe(&aa, aa.gen, AA_PR_NONE, 0, 10, 10, t), "nothing under the pointer once");
-    CHECK(aa_probe(&aa, aa.gen, AA_PR_NONE, 0, 10, 10, t + 100), "twice: force");
+    aa_probe(&aa, aa.gen, AA_PR_STILL, 0, 10, 10, t);
+    CHECK(aa_probe(&aa, aa.gen, AA_PR_STILL, 0, 10, 10, v), "two the same way force");
+    CHECK(aa_force(&aa, &a, 10, 10, v + AA_FORCE_TTL_MS / 2), "forced");
+    CHECK(aa_force(&aa, &a, 10, 10, v + AA_FORCE_TTL_MS), "forced for the whole time");
+    CHECK(!aa_force(&aa, &a, 10, 10, v + AA_FORCE_TTL_MS + 1), "use does not extend it");
+    CHECK(aa_active(&aa, &a, v + AA_FORCE_TTL_MS + 1), "the spot stays active");
+
+    aa_reset(&aa);
+    aa_see(&aa, &a);
+    aa_probe(&aa, aa.gen, AA_PR_STILL, 1, 10, 10, t);
+    aa_probe(&aa, aa.gen, AA_PR_STILL, 1, 10, 10, v);
+    aa_probe(&aa, aa.gen, AA_PR_MOVED, 1, 10, 10, v + 100);
+    CHECK(!aa_force(&aa, &a, 10, 10, v + 200), "a move ends the redirect");
 }
 
 static void test_title_hash(void)
@@ -179,6 +202,7 @@ int main(void)
     test_manual_and_forget();
     test_memory_limits();
     test_probe();
+    test_force_ends();
     test_title_hash();
     test_force_pick();
     printf("autoalt: %d checks, %d failed\n", g_checks, g_fail);

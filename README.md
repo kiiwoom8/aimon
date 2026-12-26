@@ -204,8 +204,8 @@ Text shortcuts always need Alt. `bare_keys = 0` turns this off.
 
 **Auto Alt** (`auto_alt = 1` under `[mouse]`, on by default) makes `g g`,
 `Shift+g` and `j` `k` `u` `d` work without Alt in more places, so you do not
-have to hold it on a page where they used to type. A read-only text, a
-scrollable pane, and a browser or Explorer window with something to scroll count
+have to hold it on a page where they used to type. A read-only text, and in a
+browser or Explorer a scrollable pane or a window with something to scroll, count
 as outside a text field. Where the app still never says where the focus is, one
 of these tells vim mouse that this spot scrolls: `Alt` + one of those keys
 there; `j` `k` `u` `d` pressed again 0.5 to 3 s later, with no other key in
@@ -214,8 +214,9 @@ there without Alt (the window needs something to scroll up and down). It is
 remembered for 5 minutes after the last use, per window, tab title and focused
 part, and forgotten at once when you type or click there or a text field gets
 the focus. `g g` never teaches it, so two letters typed somewhere unknown stay
-typed. When a scroll made without Alt moves nothing although the page is not at
-its end, the next one goes to another scroll area of the window.
+typed. When two scrolls the same way made without Alt move nothing although the
+page is not at its end, the next ones go to another scroll area of the window
+for 10 seconds (less if one of them moves, or the pointer moves away).
 `auto_alt = 0` turns all of this off.
 
 **`>>` and `<<` move the browser tab** right and left, as in Vimium: two
