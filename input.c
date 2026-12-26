@@ -4988,7 +4988,9 @@ static DWORD WINAPI movement_thread(LPVOID param)
                 aim_asking = aim_root != NULL;
                 aim_vertical = !(bits & (SCR_LEFT | SCR_RIGHT));
                 aim_force = (bits & InterlockedCompareExchange(&s_scroll_force, 0, 0)) != 0;
-                aim_watch = (bits & ~jump_bits & InterlockedCompareExchange(&s_scroll_watch, 0, 0)) != 0;
+                // Not with smooth_scroll off: the whole notch goes at once, maybe before the probe reads "before".
+                aim_watch = g_cfg.smooth_scroll &&
+                            (bits & ~jump_bits & InterlockedCompareExchange(&s_scroll_watch, 0, 0)) != 0;
                 aim_up = (bits & (SCR_UP | SCR_FAST_UP)) != 0;
                 aim_aa_gen = (unsigned)InterlockedCompareExchange(&s_aa_gen, 0, 0);
                 QueryPerformanceCounter(&now);
