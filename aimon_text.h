@@ -543,6 +543,7 @@ typedef enum {
     T_AL_BACK_ON,
     T_AL_WEEKDAYS,
     T_AL_SKIP_STALE,
+    T_AL_CHANGE_STALE,
     T_AL_OFFDAY,
     T_AL_OFFDAY_DONE,
     T_AL_OFFDAY_ALL,
