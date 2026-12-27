@@ -229,6 +229,16 @@ public class AlarmTest {
         for (int i = 0; i < after.length(); i++) assertFalse(after.optString(i), after.optString(i).startsWith("anotyet01"));
     }
 
+    /* the system posts and takes down notices after the call returns: wait up to 5 s for the count to arrive */
+    private static int alarmNotices(android.app.NotificationManager nm, int want) throws InterruptedException {
+        for (int tries = 0; ; tries++) {
+            int n = 0;
+            for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) if (s.getId() == 7450) n++;
+            if (n == want || tries == 100) return n;
+            Thread.sleep(50);
+        }
+    }
+
     /* alarms ten minutes apart each keep a notice (the alarm's id is the tag); the first one's ring takes down only its own */
     @Test public void eachAlarmKeepsItsOwnNotice() throws Exception {
         long now = System.currentTimeMillis(), min = 60000L;
@@ -238,13 +248,9 @@ public class AlarmTest {
         Alarms.showUpcoming(ctx, "aseven010", now + 30 * min);
         android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
         if (nm.areNotificationsEnabled()) {
-            int n = 0;
-            for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) if (s.getId() == 7450) n++;
-            assertEquals("three notices, one per alarm", 3, n);
+            assertEquals("three notices, one per alarm", 3, alarmNotices(nm, 3));
             Alarms.noticeDone(ctx, "aseven000");
-            n = 0;
-            for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) if (s.getId() == 7450 && !"aseven000".equals(s.getTag())) n++;
-            assertEquals("the first ring took down only its own", 2, n);
+            assertEquals("the first ring took down only its own", 2, alarmNotices(nm, 2));
         }
         Alarms.noticeDone(ctx);
     }
