@@ -617,9 +617,34 @@ static void behaviour(void)
         CHECK(!g_pick.on && njobs() == 1 && j.op == CJ_SET && j.mask == PM_PAUSE && strcmp(j.pause_to, day) == 0, "paused to that day");
         CHECK(row_of("a0000001")->pause > server_now(), "the row shows it off");
         save(L"light-100-paused");
+        {   // the wire: one alarmSet whose patch is the pauseTo alone, with the press time
+            AimonBuf b = {0};
+            char want[80];
+            snprintf(want, sizeof(want), "{\"pauseTo\":\"%s\"}", day);
+            json_check(&j, want);
+            put_job_args(&b, &j, "Asia/Seoul");
+            CHECK(b.p && strstr(b.p, "\"id\":\"a0000001\",\"patch\":{\"pauseTo\":\"") && strstr(b.p, "\"w\":") && !strstr(b.p, "\"on\""), "the pause is one alarmSet: patch pauseTo, with the press time");
+            free(b.p);
+        }
+        {   // the bar's 되돌리기 takes the pause back: no pause was there before, so it rings again
+            char day2[12];
+            CHECK(click_hit(H_UNDO, NULL, 0), "the bar takes the pause back");
+            j = last_job();
+            CHECK(j.op == CJ_SET && j.mask == PM_PAUSE && !j.pause_to[0], "...it rings again");
+            json_check(&j, "{\"pauseTo\":\"\"}");
+            // and a new pause to two days ahead, then 다시 켜기 on the row
+            date_text(today_day() + 2, day2);
+            g_pick_cmd = MI_D_PICK;
+            CHECK(click_hit(H_SW, "a0000001", 0) && g_pick.on, "the days open again");
+            CHECK(click_hit(H_PICKDAY, NULL, 2), "two days ahead is on the layout");
+            j = last_job();
+            CHECK(!g_pick.on && j.mask == PM_PAUSE && strcmp(j.pause_to, day2) == 0, "paused to the day picked");
+            { char want[80]; snprintf(want, sizeof(want), "{\"pauseTo\":\"%s\"}", day2); json_check(&j, want); }
+        }
         CHECK(click_hit(H_QUIET, "a0000001", 0), "다시 켜기 on the row");
         j = last_job();
         CHECK(j.mask == PM_PAUSE && !j.pause_to[0], "...rings again");
+        json_check(&j, "{\"pauseTo\":\"\"}");
         clear_jobs();
 
         {   // a server time is UTC whatever this PC's clock is off by: the day never slips at 0:00
