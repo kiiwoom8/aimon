@@ -630,4 +630,59 @@ eq(item(lSet(lNow, { on: 0 }), lNow).fires, [], 'off');
 lOff({ on: 1, to: '2026-11-20' });
 eq([lOff({ on: 1 }).off, lOff({ on: 1, to: '2026-11-15' }).off], [kst(2026, 11, 20), kst(2026, 11, 15)], 'only a named day shortens it');
 
+/* ======================================================================== midnight, zones, edges (the 30-row checklist: rows 6, 8, 13, 30) */
+const mAcc = account('midnight', 'midnight@example.com', ['pc', 'android']);
+const mSet = (id, patch, tz) => dev(mAcc.pc, 'alarmSet', { req: req(), id, patch, tz });
+const mOff = a => dev(mAcc.pc, 'alarmOff', Object.assign({ req: req() }, a));
+const mAdd = (alarm, tz) => dev(mAcc.pc, 'alarmAdd', { req: req(), alarm, tz }).id;
+const mView = () => dev(mAcc.pc, 'alarms');
+setNow(kst(2026, 12, 14, 23, 50));   // Monday, ten minutes to midnight in Seoul
+const m0010 = mAdd({ t: '00:10', days: 127 }), m2355 = mAdd({ t: '23:55', days: 127 }), m0000 = mAdd({ t: '00:00', days: 127 });
+let mv = mOff({ on: 1 });
+eq(mv.off, kst(2026, 12, 15), 'off with no date ends at the next 0:00');
+eq([item(mv, m2355).fires[0], item(mv, m2355).fires.length], [kst(2026, 12, 15, 23, 55), 16], 'tonight\'s 23:55 is left out, the one after rings');
+eq(item(mv, m0010).fires[0], kst(2026, 12, 15, 0, 10), 'the 00:10 after midnight is not in the window');
+eq(item(mv, m0000).fires[0], kst(2026, 12, 15, 0, 0), 'a 0:00 alarm rings at the moment the window ends');
+setNow(kst(2026, 12, 15, 0, 5));   // the window is over at 0:00: nothing else changed
+eq(mView().off, 0, 'the window ends by itself at 0:00');
+// a ring kept by a window and a pause that ends later: turning the all-off back on leaves the pause
+setNow(kst(2026, 12, 15, 6, 0));
+mv = mOff({ on: 1, to: '2026-12-20' });
+mv = mSet(m0010, { pauseTo: '2026-12-22' });
+eq(item(mv, m0010).fires[0], kst(2026, 12, 22, 0, 10), 'a pause to the 22nd holds the 00:10 rings too');
+mv = mOff({ on: 0 });
+eq([mv.off, item(mv, m2355).fires[0], item(mv, m0010).pause], [0, kst(2026, 12, 15, 23, 55), kst(2026, 12, 22)], '다시 켜기 of all alarms leaves a pause of one alarm');
+mSet(m0010, { pauseTo: '' }); mSet(m2355, { pauseTo: '' });
+// a pause to tomorrow holds only today's ring; a pause to a day already here changes nothing
+setNow(kst(2026, 12, 15, 8, 0));
+mv = mSet(m2355, { pauseTo: '2026-12-16' });
+eq([item(mv, m2355).fires[0], item(mv, m2355).pause], [kst(2026, 12, 16, 23, 55), kst(2026, 12, 16)], 'a pause to tomorrow: the first ring after 0:00 tomorrow');
+mSet(m2355, { pauseTo: '' });
+// the 92-day limit counts from today's date (2026-12-15 + 92 = 2027-03-17)
+mv = mSet(m2355, { pauseTo: '2027-03-17' });
+eq(item(mv, m2355).pause, RealDate.UTC(2027, 2, 17, 0, 0) - 9 * 3600000, '92 days ahead is allowed');
+refuses(() => mSet(m2355, { pauseTo: '2027-03-18' }), /invalid_argument/, '93 days ahead is refused');
+refuses(() => mOff({ on: 1, to: '2027-03-18' }), /invalid_argument/, 'the all-off limit is the same');
+mv = mSet(m2355, { pauseTo: '' });
+eq([item(mv, m2355).fires.length, new Set(item(mv, m2355).fires).size], [16, 16], 'taking a pause back: 16 rings, none twice');
+// time zones: a pause named in New York counts New York's 0:00 across both DST changes (rings stay at their wall-clock time)
+const nyAcc = account('nydst', 'nydst@example.com', ['pc', 'android']);
+const nyDev = (fn, a) => dev(nyAcc.pc, fn, Object.assign({ req: req(), tz: 'America/New_York' }, a));
+setNow(RealDate.UTC(2026, 10, 1, 12, 0));   // 2026-11-01 08:00 in New York (DST ends at 02:00 that day)
+const nyDaily = dev(nyAcc.pc, 'alarmAdd', { req: req(), tz: 'America/New_York', alarm: { t: '07:00', days: 127 } }).id;
+let nv = nyDev('alarmSet', { id: nyDaily, patch: { pauseTo: '2026-11-02' } });
+eq(item(nv, nyDaily).pause, RealDate.UTC(2026, 10, 2, 5), 'after fall back, New York 0:00 is UTC-5');
+nv = nyDev('alarmSet', { id: nyDaily, patch: { pauseTo: '2026-11-03' } });
+eq(item(nv, nyDaily).fires[0], RealDate.UTC(2026, 10, 3, 12), 'the 7:00 after the pause is in EST (12:00Z)');
+nyDev('alarmSet', { id: nyDaily, patch: { pauseTo: '' } });
+setNow(RealDate.UTC(2027, 2, 13, 12, 0));   // 2027-03-13 07:00 in New York (EST)
+nv = nyDev('alarmSet', { id: nyDaily, patch: { pauseTo: '2027-03-14' } });
+eq(item(nv, nyDaily).pause, RealDate.UTC(2027, 2, 14, 5), 'the 14th starts with EST: 0:00 is 05:00Z');
+nv = nyDev('alarmSet', { id: nyDaily, patch: { pauseTo: '2027-03-15' } });
+eq([item(nv, nyDaily).pause, item(nv, nyDaily).fires[0]], [RealDate.UTC(2027, 2, 15, 4), RealDate.UTC(2027, 2, 15, 11)], 'the 15th is EDT: 0:00 is 04:00Z, the 7:00 is 11:00Z');
+nyDev('alarmSet', { id: nyDaily, patch: { pauseTo: '' } });
+// all alarms off on a trip: 0:00 of the device's own zone, the alarms keep the zone they were made in
+nv = dev(nyAcc.pc, 'alarmOff', { req: req(), on: 1, tz: 'Asia/Tokyo' });   // 2027-03-13 21:00 in Tokyo
+eq([nv.tz, nv.off], ['America/New_York', RealDate.UTC(2027, 2, 13, 15, 0)], 'Tokyo\'s 0:00 of the 14th; the alarms\' zone is kept');
+
 console.log('alarms test: ' + checks + ' checks passed');

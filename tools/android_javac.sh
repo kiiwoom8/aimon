@@ -70,3 +70,15 @@ if ! jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-optio
   exit 1
 fi
 echo "javac: PASS ($(grep -c . "$W/sources.txt") files, $(grep -c . "$W/tests.txt") tests)"
+# bash tools/android_javac.sh --run-quiet: the JVM tests of the alarm's quiet changes (AlarmQuietTest: Alarms.quietView on JSON,
+# no device). org.json is fetched once (the phone's own org.json is a stub on a PC; this one is the real library).
+if [ "${1:-}" = "--run-quiet" ]; then
+  [ -f orgjson.jar ] || curl -fsSL -o orgjson.jar "https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar"
+  # Alarms' static MAIN handler is the only Android object the quiet changes' static setup touches: a no-op Handler and Looper
+  # stand in for it here (this run's classes only, never the app's)
+  mkdir -p "$W/stub-android/android/os" "$W/out-stub"
+  printf '%s\n' 'package android.os; public class Handler { public Handler(Looper l) {} public boolean post(Runnable r) { return true; } }' > "$W/stub-android/android/os/Handler.java"
+  printf '%s\n' 'package android.os; public final class Looper { public static Looper getMainLooper() { return null; } }' > "$W/stub-android/android/os/Looper.java"
+  jdk/bin/javac -nowarn -encoding UTF-8 --release 17 -d "$W/out-stub" "$W/stub-android/android/os/Handler.java" "$W/stub-android/android/os/Looper.java" \
+    && jdk/bin/java -cp "$W/out-stub;$W/out-test;$W/out;orgjson.jar;junit.jar;hamcrest.jar" org.junit.runner.JUnitCore com.kiiwoom8.aimon.AlarmQuietTest
+fi
