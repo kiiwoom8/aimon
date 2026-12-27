@@ -1015,11 +1015,16 @@ static void card_text(SecretaryCard *c, const WCHAR *label, BOOL timer, long lon
 // the card's second line: when it rings again, and why the default sound rings when her own music could not
 static void ring_sub(WCHAR *out, int cch)
 {
-    _snwprintf(out, (size_t)cch, TX(T_AL_AGAIN_IN), g_ring.snz);
-    out[cch - 1] = 0;
-    if (g_ring.tone_why[0] && g_ring.level >= 0) {   // also after the music stopped (has_tone is then off)
+    BOOL tone = g_ring.tone_why[0] && g_ring.level >= 0;   // also after the music stopped (has_tone is then off)
+    out[0] = 0;
+    if (g_ring.hard != 2) {   // a hard 2 alarm has no snooze and never ends itself: no 다시 알림 line
+        _snwprintf(out, (size_t)cch, TX(T_AL_AGAIN_IN), g_ring.snz);
+        out[cch - 1] = 0;
+    }
+    if (tone) {
         size_t n = wcslen(out);
-        _snwprintf(out + n, (size_t)cch - n, L" \u00b7 %ls", TX(T_AL_TONE_OFF));
+        if (n) _snwprintf(out + n, (size_t)cch - n, L" \u00b7 %ls", TX(T_AL_TONE_OFF));
+        else _snwprintf(out, (size_t)cch, L"%ls", TX(T_AL_TONE_OFF));
         out[cch - 1] = 0;
     }
 }
@@ -1034,6 +1039,7 @@ static BOOL ring_card(void)
         lstrcpynW(v.title, g_ring.label[0] ? g_ring.label : g_ring.timer ? TX(T_AL_TIMER) : TX(T_AL_ALARM), 128);
         clock_text(g_ring.at, v.when, 24);
         if (g_ring.timer) lstrcpynW(v.when, TX(T_AL_TIMER), 24);
+        if (!g_ring.label[0] || wcscmp(v.title, v.when) == 0) v.title[0] = 0;   // no name of its own, or the big line says it: no second line
         ring_sub(v.sub, 64);
         v.snooze = g_ring.hard != 2;   // a snooze would be the way out of the sums
         v.slide = g_cfg.module_alarm_slide != 0;
@@ -1225,6 +1231,8 @@ static void notice_card(const WCHAR *when, const WCHAR *title, int life_ms)
     if (!secretary_note_shown()) tray_balloon(c.when, c.title);
 }
 
+static void day_text(long long at, WCHAR *out, int cch);
+
 static void pre_show(const Alarm *a, long long at, long long now)
 {
     SecretaryCard c;
@@ -1246,8 +1254,25 @@ static void pre_show(const Alarm *a, long long at, long long now)
     c.life_ms = (int)life;
     lstrcpynW(c.when, hm, 24);
     lstrcpynW(c.title, a->label[0] ? a->label : TX(T_AL_ALARM), 128);
-    lstrcpynW(c.sub, TX(T_AL_UPCOMING), 64);
-    lstrcpynW(c.button, TX(T_AL_SKIP), 16);
+    {   // the sub line: what rings next if this one is used (the same alarm's next ring in its list)
+        long long nx = next_regular(a, at);
+        if (nx) {
+            WCHAR day[24], nhm[16];
+            day_text(nx, day, 24);
+            clock_text(nx, nhm, 16);
+            _snwprintf(c.sub, 64, TX(T_AQ_UPC_NEXT), day, nhm);
+            c.sub[63] = 0;
+        } else lstrcpynW(c.sub, TX(T_AQ_HEAD_NONE), 64);
+    }
+    {   // the button names the day of the ring it skips: 오늘만 / 내일만 / 수요일만 끄기
+        WCHAR day[24];
+        day_text(at, day, 24);
+        if (!day[0]) lstrcpynW(c.button, TX(T_AL_SKIP), 16);
+        else if (wcscmp(day, TX(T_CL_TODAY)) == 0) lstrcpynW(c.button, TX(T_AQ_JUST_TODAY), 16);
+        else if (wcscmp(day, TX(T_CL_TOMORROW)) == 0) lstrcpynW(c.button, TX(T_AQ_JUST_TOMORROW), 16);
+        else _snwprintf(c.button, 16, TX(T_AQ_JUST_DAY), day);
+        c.button[15] = 0;
+    }
     {   // 오늘 끄기 only for a ring that is still today (a ring after 0:00 is not what it would silence)
         long long mid = next_midnight();
         if (mid && at < mid) lstrcpynW(c.button2, TX(T_AL_OFFDAY), 16);
@@ -1319,6 +1344,21 @@ static void day_text(long long at, WCHAR *out, int cch)
     out[cch - 1] = 0;
 }
 
+// The first ring at or after `from` over the alarms that are not timers (0 = none): what rings next after 오늘 끄기.
+static long long first_ring_from(long long from)
+{
+    long long best = 0, n;
+    int k;
+    EnterCriticalSection(&g_cs);
+    for (k = 0; k < g_n; ++k) {
+        if (g_al[k].timer) continue;
+        n = next_regular(&g_al[k], from);
+        if (n > 0 && (best == 0 || n < best)) best = n;
+    }
+    LeaveCriticalSection(&g_cs);
+    return best;
+}
+
 // After a 지금 끄기 the server took (or a 되돌리기): what happened and what comes next. The 지금 끄기 card has a 되돌리기 while the ring
 // is more than 30 s ahead, and goes when that stops being so (or after a minute), so the button never does nothing.
 static void conf_show(long long now)
@@ -1339,18 +1379,27 @@ static void conf_show(long long now)
     else if ((p = find(id)) != NULL) { a = *p; next = next_regular(p, at); have = TRUE; }
     LeaveCriticalSection(&g_cs);
     if (!have || g_guard) return;
-    if (mode == 3) {   // 오늘 끄기: all alarms stay silent until 0:00; 되돌리기 for a while
+    if (mode == 3) {   // 오늘 끄기: all alarms stay silent until 0:00 (at); the card names the first ring after it, 되돌리기 until then
+        WCHAR day[24], nhm[16];
+        long long nx = first_ring_from(at - 1), life = at - now;
+        if (life > 26LL * 3600000LL) life = 26LL * 3600000LL;
+        if (life < 20000) life = 20000;
         ZeroMemory(&c, sizeof(c));
         c.kind = SECRETARY_CARD_ALARM_PRE;
         lstrcpynW(c.when, TX(T_AL_OFFDAY_DONE), 24);
         lstrcpynW(c.title, TX(T_AL_OFFDAY_ALL), 128);
-        lstrcpynW(c.sub, TX(T_AL_OFFDAY_BACK), 64);
+        if (nx) {
+            day_text(nx, day, 24);
+            clock_text(nx, nhm, 16);
+            _snwprintf(c.sub, 64, TX(T_AQ_NEXT_IS), day, nhm);
+            c.sub[63] = 0;
+        } else lstrcpynW(c.sub, TX(T_AQ_HEAD_NONE), 64);
         lstrcpynW(c.button, TX(T_CL_UNDO), 16);
-        c.life_ms = 20000;
+        c.life_ms = (int)life;
         g_pre_id[0] = 0;
         g_pre_at = at;
         g_pre_mode = 2;
-        g_pre_until = GetTickCount() + 20000;
+        g_pre_until = GetTickCount() + (DWORD)life;
         if (!g_pre_until) g_pre_until = 1;
         secretary_card_show(&c);
         if (!secretary_note_shown()) tray_balloon(c.title, c.sub);
@@ -1406,6 +1455,14 @@ static void conf_show(long long now)
 // The card's 지금 끄기 (0) or 열기 (1); on the card after it, 되돌리기 (0).
 void alarm_pre_click(int which)
 {
+    if (g_pre_mode == 6) {   // the waiting 다시 알림: 지금 끄기 stops that ring (the one its card named)
+        if (which == 0 && g_pre_id[0]) answer(g_pre_id, g_pre_at, "stop");
+        g_pre_id[0] = 0;
+        g_pre_mode = 0;
+        g_pre_until = 0;
+        alarm_step();
+        return;
+    }
     if (g_pre_mode == 5) {   // the card after 끄기: 오늘 남은 알람 N개도 끄기 (0) turns the rest of today off
         if (which == 0) alarm_off_today(TRUE);
         g_pre_mode = 0;
@@ -1577,6 +1634,48 @@ void alarm_step(void)
     g_tick = SetTimer(NULL, g_tick, wait, alarm_tick);
 }
 
+// While 다시 알림 waits (its answer is taken and the ring is in the list): the card says when it rings again; 지금 끄기 stops that ring
+// (alarm_pre_click mode 6). Not for a timer (as after_stop_card), not in the guard. A hard alarm gets the text only (it never ends itself).
+static void snooze_card(const char *id)
+{
+    SecretaryCard c;
+    Alarm *a;
+    long long now = server_now(), again = 0, life;
+    WCHAR hm[16], label[128];
+    int k, hard = 0;
+
+    if (g_guard) return;
+    label[0] = 0;
+    EnterCriticalSection(&g_cs);
+    a = find(id);
+    if (a) {
+        for (k = 0; k < a->nf; ++k) if (a->snooze > 0 && a->fires[k] == a->snooze) again = a->snooze;   // the snooze is in the list, not a left-over
+        hard = a->hard;
+        lstrcpynW(label, a->label[0] ? a->label : TX(T_AL_ALARM), 128);
+    }
+    LeaveCriticalSection(&g_cs);
+    if (!a || again <= now) return;
+    life = again - now;
+    if (life > 3600000LL) life = 3600000LL;
+    if (life < 3000) life = 3000;
+    clock_text(again, hm, 16);
+    ZeroMemory(&c, sizeof(c));
+    c.kind = SECRETARY_CARD_ALARM_PRE;
+    c.life_ms = (int)life;
+    lstrcpynW(c.when, label, 24);
+    _snwprintf(c.title, 128, TX(T_AQ_SNZ_PENDING), hm);
+    c.title[127] = 0;
+    if (!hard) lstrcpynW(c.button, TX(T_AL_SKIP), 16);
+    snprintf(g_pre_id, sizeof(g_pre_id), "%s", id);
+    g_pre_at = again;
+    g_pre_mode = 6;
+    g_pre_until = GetTickCount() + (DWORD)life;
+    if (!g_pre_until) g_pre_until = 1;
+    secretary_card_show(&c);
+    if (!secretary_note_shown()) tray_balloon(c.title, c.when);
+    app_log(L"alarm: snoozed, card");
+}
+
 // After 끄기 (the user's, not a timeout or a snooze): the card says what rings next; with other alarms still ringing today its button
 // turns them all off (mode 5, alarm_pre_click 0 = the call of 오늘 끄기). Not in the guard (it has no cards), not for a timer.
 static void after_stop_card(const char *stopped)
@@ -1606,8 +1705,7 @@ static void after_stop_card(const char *stopped)
         clock_text(next, hm, 16);
         _snwprintf(text, 96, TX(T_AQ_NEXT_IS), day, hm);
         text[95] = 0;
-        lstrcpynW(c.when, hm, 24);
-        lstrcpynW(c.title, text, 128);
+        lstrcpynW(c.title, text, 128);   // the title has the time: no when line
     } else lstrcpynW(c.title, TX(T_AQ_HEAD_NONE), 128);
     // one button, short: 끄기 turns off the rest of today; the line under the title says how many
     if (rest > 0 && !off) {
@@ -1637,6 +1735,7 @@ static void ring_answer(int which, int mins)
     answer_mn(g_ring.id, g_ring.at, which == 1 ? "snooze" : "stop", which == 2, which == 1 ? mins : 0);
     ring_end();
     if (which != 1 && !timer) after_stop_card(id);
+    if (which == 1 && !timer) snooze_card(id);
     alarm_step();
 }
 

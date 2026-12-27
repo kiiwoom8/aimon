@@ -254,6 +254,7 @@ static void paint(HWND wnd, HDC dc)
             DrawTextW(mem, TX(T_AL_SUM_WRONG), -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
     } else {
+        SelectObject(mem, GetStockObject(NULL_PEN));   // no outline on the track, the knob or the stop bar (the DC's default pen is black)
         b = CreateSolidBrush(PAL(g_pal.surface2));
         SelectObject(mem, b);
         RoundRect(mem, t.left, t.top, t.right, t.bottom, scaled(wnd, RING_TRACK_H), scaled(wnd, RING_TRACK_H));

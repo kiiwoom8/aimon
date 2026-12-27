@@ -1,7 +1,9 @@
-// tools/ring_preview.c - draws the PC ring window (aimon_alarm_ring.c paint) and the card after 끄기 (secretary.c draw_note)
+// tools/ring_preview.c - draws the PC ring window (aimon_alarm_ring.c paint) and the alarm cards (secretary.c draw_note)
 // to PNG files, without showing any window: no topmost window over the screen, no sound, no alarm rung.
-// States: a normal alarm with the 5 / 10 / 15 / 30 min chips, a hard alarm (the sums: no snooze), a timer, and the
-// upcoming-alarm card after 끄기 with 1 and with 12 other alarms left today. At 96 and 144 dpi, light and dark.
+// Ring: a normal alarm with the 5 / 10 / 15 / 30 min chips, a hard alarm (the sums, and the slide once they are done), a
+// timer without and with a name. Cards: the upcoming ring (the day it skips; what rings next), the answer to 오늘 끄기,
+// the waiting 다시 알림 (with and without 지금 끄기), and the card after 끄기 with 1, 12 and no other alarm left today.
+// At 96 and 144 dpi, light and dark.
 // Build and run: mingw32-make ring-preview, then `tools/ring_preview.exe <out-folder> [ko|en|ja]` (the language is
 // Korean unless given). One PNG per state, dpi and theme: <state>-<dpi>-<lang>-<light|dark>.png.
 // It includes secretary.c and aimon_alarm_ring.c to reach their static drawing code; it links every module but main.c,
@@ -43,7 +45,7 @@ static void save_png(const WCHAR *folder, const WCHAR *name, HBITMAP bmp)
 }
 
 // The ring window as it would show: paint() draws into a hidden window's client area, so nothing appears on screen.
-static void ring_shot(const WCHAR *folder, const WCHAR *name, const AlarmRingView *v)
+static void ring_shot(const WCHAR *folder, const WCHAR *name, const AlarmRingView *v, BOOL sums)
 {
     HWND wnd;
     HDC screen, mem;
@@ -52,7 +54,8 @@ static void ring_shot(const WCHAR *folder, const WCHAR *name, const AlarmRingVie
     wnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, w, h, NULL, NULL, g_hinst, NULL);   // not WS_VISIBLE
     if (!wnd) return;
     g_view = *v;
-    g_mode = RING_IDLE;
+    g_mode = sums ? RING_SUMS : RING_IDLE;
+    g_sum_n = 0; g_sum_a = 7; g_sum_b = 8; g_sum_c = 9; g_wrong = FALSE;   // the sums: "7×8+9 ="
     g_knob = 0;
     g_drag = FALSE;
     g_done_sent = FALSE;
@@ -78,28 +81,23 @@ static void ring_shot(const WCHAR *folder, const WCHAR *name, const AlarmRingVie
     DestroyWindow(wnd);
 }
 
-// The card after 끄기 (after_stop_card in aimon_alarm.c sets the same fields), drawn over a grey desktop like note_shot.
-static void after_card_shot(const WCHAR *folder, const WCHAR *name, int rest)
+// The card as draw_note draws it over a grey desktop. The fields are the ones aimon_alarm.c sets (the same strings).
+static void card_shot(const WCHAR *folder, const WCHAR *name, const WCHAR *when, const WCHAR *title, const WCHAR *sub,
+                      const WCHAR *button, const WCHAR *button2, const WCHAR *close)
 {
     Canvas out = {0};
-    WCHAR text[96], sub[64];
     int w, h;
     build_theme(g_dark, FALSE);
     bt = &theme_now;
     note_kind = SECRETARY_CARD_ALARM_PRE;
     note_hover = FALSE;
     note_life = 12000; note_rest = note_life * 2 / 3;
-    // what after_stop_card puts in the card: the next alarm's day and time, the title, 끄기 and the count
-    _snwprintf(text, 96, TX(T_AQ_NEXT_IS), TX(T_CL_TOMORROW), L"07:30");
-    text[95] = 0;
-    lstrcpynW(note_when, L"07:30", 24);
-    lstrcpynW(note_title, text, 128);
-    _snwprintf(sub, 64, TX(T_AQ_REST_OFF), rest);
-    sub[63] = 0;
+    lstrcpynW(note_when, when, 24);
+    lstrcpynW(note_title, title, 128);
     lstrcpynW(note_sub, sub, 64);
-    lstrcpynW(note_button, TX(T_AL_STOP), 16);
-    note_button2[0] = 0;
-    note_close[0] = 0;
+    lstrcpynW(note_button, button, 16);
+    lstrcpynW(note_button2, button2, 16);
+    lstrcpynW(note_close, close, 16);
     note_left = TRUE;
     pet_at.x = 400; pet_at.y = 200;
     note_at.x = 100; note_at.y = 150 + px(CARD_Y - 4);
@@ -121,10 +119,21 @@ static void after_card_shot(const WCHAR *folder, const WCHAR *name, int rest)
     note_canvas.graphics = NULL;
 }
 
-// One dpi: the three ring states and the card with 1 and 12 others.
+// The weekday word k (0 = Sunday) of T_AL_WEEKDAYS: the word a card uses for a day within the week.
+static void weekday_word(int k, WCHAR *out, int cch)
+{
+    const WCHAR *p = TX(T_AL_WEEKDAYS);
+    int i, n;
+    for (i = 0; i < k && p; ++i) { p = wcschr(p, L','); if (p) ++p; }
+    for (n = 0; p && p[n] && p[n] != L',' && n < cch - 1; ++n) out[n] = p[n];
+    out[n] = 0;
+}
+
+// One dpi: the ring states and the cards.
 static void one_scale(const WCHAR *folder)
 {
     AlarmRingView v;
+    WCHAR sub[64], title[128], word[24], button[16];
 
     g_cfg.secretary_accent = g_cfg.secretary_tsize = 0;
     g_cfg.module_alarm_slide = 1;
@@ -135,26 +144,64 @@ static void one_scale(const WCHAR *folder)
     lstrcpynW(v.when, L"07:00", 24);
     _snwprintf(v.sub, 64, TX(T_AL_AGAIN_IN), 5);
     v.snooze = TRUE; v.slide = TRUE; v.mission = FALSE;
-    ring_shot(folder, L"ring-alarm", &v);
+    ring_shot(folder, L"ring-alarm", &v, FALSE);
 
-    // a hard alarm (2): the sums, no snooze
+    // a hard alarm (2): the sums, no snooze and no 다시 알림 line
     ZeroMemory(&v, sizeof(v));
     lstrcpynW(v.title, TX(T_AL_ALARM), 128);
     lstrcpynW(v.when, L"07:00", 24);
-    _snwprintf(v.sub, 64, TX(T_AL_AGAIN_IN), 5);
     v.snooze = FALSE; v.slide = TRUE; v.mission = TRUE;
-    ring_shot(folder, L"ring-hard", &v);
+    ring_shot(folder, L"ring-hard-sums", &v, TRUE);
 
-    // a timer: its own name in the time line; the chips show as for an alarm
+    // the same hard alarm with the sums done: the slide (no outline round it), and the note that the tone could not play
+    lstrcpynW(v.sub, TX(T_AL_TONE_OFF), 64);
+    ring_shot(folder, L"ring-hard", &v, FALSE);
+
+    // a timer with no name: its big line says the timer once; with a name, the name is the second line
     ZeroMemory(&v, sizeof(v));
-    lstrcpynW(v.title, TX(T_AL_TIMER), 128);
     lstrcpynW(v.when, TX(T_AL_TIMER), 24);
     _snwprintf(v.sub, 64, TX(T_AL_AGAIN_IN), 5);
     v.snooze = TRUE; v.slide = TRUE; v.mission = FALSE;
-    ring_shot(folder, L"ring-timer", &v);
+    ring_shot(folder, L"ring-timer", &v, FALSE);
+    lstrcpynW(v.title, L"Tea", 128);
+    ring_shot(folder, L"ring-timer-named", &v, FALSE);
 
-    after_card_shot(folder, L"after-1-other", 1);
-    after_card_shot(folder, L"after-12-others", 12);
+    // the upcoming ring, today: the button names the day it skips; 오늘 끄기 while the ring is still today
+    _snwprintf(sub, 64, TX(T_AQ_UPC_NEXT), TX(T_CL_TODAY), L"09:00");
+    sub[63] = 0;
+    card_shot(folder, L"notice-upcoming-today", L"07:00", TX(T_AL_ALARM), sub, TX(T_AQ_JUST_TODAY), TX(T_AL_OFFDAY), TX(T_AL_OPEN));
+
+    // the upcoming ring on a later day: the day word on the button, and no 오늘 끄기 (the ring is past 0:00)
+    weekday_word(3, word, 24);
+    _snwprintf(sub, 64, TX(T_AQ_UPC_NEXT), word, L"07:30");
+    sub[63] = 0;
+    _snwprintf(button, 16, TX(T_AQ_JUST_DAY), word);
+    button[15] = 0;
+    card_shot(folder, L"notice-upcoming-day", L"07:00", TX(T_AL_ALARM), sub, button, L"", TX(T_AL_OPEN));
+
+    // the answer to 오늘 끄기: the first ring after it, and 되돌리기 for as long as the alarms are off
+    _snwprintf(sub, 64, TX(T_AQ_NEXT_IS), TX(T_CL_TOMORROW), L"07:30");
+    sub[63] = 0;
+    card_shot(folder, L"notice-off-today", TX(T_AL_OFFDAY_DONE), TX(T_AL_OFFDAY_ALL), sub, TX(T_CL_UNDO), L"", L"");
+
+    // while 다시 알림 waits: the time it rings again, 지금 끄기 stops that ring; a hard alarm gets the text only
+    _snwprintf(title, 128, TX(T_AQ_SNZ_PENDING), L"07:10");
+    title[127] = 0;
+    card_shot(folder, L"notice-snooze", TX(T_AL_ALARM), title, L"", TX(T_AL_SKIP), L"", L"");
+    card_shot(folder, L"notice-snooze-hard", TX(T_AL_ALARM), title, L"", L"", L"", L"");
+
+    // the card after 끄기: the next ring, and the rest of today's alarms to turn off (1, 12); none left: no button
+    _snwprintf(title, 128, TX(T_AQ_NEXT_IS), TX(T_CL_TODAY), L"09:00");
+    title[127] = 0;
+    _snwprintf(sub, 64, TX(T_AQ_REST_OFF), 1);
+    sub[63] = 0;
+    card_shot(folder, L"after-1-other", L"", title, sub, TX(T_AL_STOP), L"", L"");
+    _snwprintf(sub, 64, TX(T_AQ_REST_OFF), 12);
+    sub[63] = 0;
+    card_shot(folder, L"after-12-others", L"", title, sub, TX(T_AL_STOP), L"", L"");
+    _snwprintf(title, 128, TX(T_AQ_NEXT_IS), TX(T_CL_TOMORROW), L"07:30");
+    title[127] = 0;
+    card_shot(folder, L"after-none", L"", title, L"", L"", L"", L"");
 }
 
 int main(void)

@@ -286,7 +286,7 @@ int main(void)
     // 끄기
     t_alarm_card_click(0);
     CHECK(!t_alarm_ringing() && !t_loud && strcmp(last_act(), "stop") == 0 && g_jobs[0].at == at && t_es == ES_CONTINUOUS);
-    CHECK(t_card_up && t_card.button[0] == 0 && wcslen(t_card.title) > 0);   // 21: the card says what rings next; no other alarm today, so no button
+    CHECK(t_card_up && t_card.button[0] == 0 && t_card.when[0] == 0 && wcslen(t_card.title) > 0);   // 21: the card says what rings next; no other alarm today, so no button
     go(60000);
     CHECK(!t_alarm_ringing() && g_njobs == 1);
 
@@ -297,6 +297,16 @@ int main(void)
     go(1000);
     t_alarm_card_snooze(10);
     CHECK(!t_alarm_ringing() && strcmp(last_act(), "snooze") == 0 && g_jobs[g_njobs - 1].mins == 10 && g_al[0].fires[0] == t_now + 600000 && g_al[0].nf == 2);
+    {   // 17: while 다시 알림 waits, its card says when it rings again; 지금 끄기 stops that ring and keeps the later ones
+        WCHAR hm[16], want[128];
+        clock_text(t_now + 600000, hm, 16);
+        _snwprintf(want, 128, text_in(1, T_AQ_SNZ_PENDING), hm);
+        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && wcscmp(t_card.title, want) == 0 && t_card.button[0] && t_card.sub[0] == 0 &&
+              g_pre_mode == 6 && g_pre_at == t_now + 600000 && t_card.life_ms == 600000);
+        t_alarm_pre_click(0);
+        CHECK(strcmp(last_act(), "stop") == 0 && g_jobs[g_njobs - 1].at == t_now + 600000 && g_jobs[g_njobs - 1].w > 0 && g_pre_mode == 0);
+        CHECK(g_al[0].nf == 1 && g_al[0].fires[0] == at + 86400000LL);
+    }
     // 20: after 끄기 with another alarm still ringing today, the card's button turns the rest of today off
     {
         long long m = next_midnight();
@@ -670,7 +680,8 @@ int main(void)
             CHECK(!t_card_up);
             go(60000);                                                 // 15 minutes before
             CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.button[0] && t_card.close[0] && wcslen(t_card.when) == 5 &&
-                  wcscmp(t_card.title, L"\xae30\xc0c1") == 0 && wcscmp(t_card.sub, text_in(1, T_AL_UPCOMING)) == 0);
+                  wcscmp(t_card.title, L"\xae30\xc0c1") == 0 && wcscmp(t_card.sub, text_in(1, T_AQ_HEAD_NONE)) == 0 &&
+                  wcscmp(t_card.button, text_in(1, T_AQ_JUST_TODAY)) == 0);   // the ring is today: 오늘만 끄기; nothing rings after it
             CHECK(t_card.life_ms == 60000 && !t_alarm_ringing());
             t_card_up = FALSE;
             go(2000);
@@ -928,17 +939,28 @@ int main(void)
         // the answer card, then 되돌리기 through the same queue
         t_now = mid - 6 * 3600000LL;
         fresh();
-        ll_str(fl, t_now + 3 * 3600000LL);
+        {   // today's ring (dropped by the off) and one tomorrow: the answer names tomorrow's
+            char tmp2[40];
+            ll_str(fl, t_now + 3 * 3600000LL);
+            strcat(fl, ",");
+            ll_str(tmp2, mid + 7 * 3600000LL);
+            strcat(fl, tmp2);
+        }
         list_pre("pc", "alarm", 15, 0, fl);
         g_njobs = 0;
         t_alarm_off_today(TRUE);
-        CHECK(g_njobs == 1 && t_alarm_off_until() == mid && g_al[0].nf == 0);
+        CHECK(g_njobs == 1 && t_alarm_off_until() == mid && g_al[0].nf == 1 && g_al[0].fires[0] == mid + 7 * 3600000LL);
         oj = g_jobs[0];
         t_card_up = FALSE;
         conf_post(&oj, 3);
         go(0);
-        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && wcscmp(t_card.title, text_in(1, T_AL_OFFDAY_ALL)) == 0 &&
-              wcscmp(t_card.sub, text_in(1, T_AL_OFFDAY_BACK)) == 0 && t_card.button[0] && !t_card.button2[0] && g_pre_mode == 2);
+        {
+            WCHAR hm2[16], want_next[64];
+            clock_text(mid + 7 * 3600000LL, hm2, 16);
+            _snwprintf(want_next, 64, text_in(1, T_AQ_NEXT_IS), text_in(1, T_CL_TOMORROW), hm2);
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && wcscmp(t_card.title, text_in(1, T_AL_OFFDAY_ALL)) == 0 &&
+                  wcscmp(t_card.sub, want_next) == 0 && t_card.button[0] && !t_card.button2[0] && g_pre_mode == 2 && t_card.life_ms == (int)(mid - t_now));
+        }
         t_alarm_pre_click(0);
         CHECK(g_njobs == 2 && strcmp(last_act(), "onday") == 0 && t_alarm_off_until() == 0 && g_pre_mode == 0);
         oj = g_jobs[g_njobs - 1];
@@ -962,11 +984,32 @@ int main(void)
         go(0);
         go(mid + 30 * 60000LL - 130 * 60000LL - t_now);
         go(10 * 60000LL);
-        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.button[0] && !t_card.button2[0] && t_now < mid);
+        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.button[0] && !t_card.button2[0] && t_now < mid &&
+              wcscmp(t_card.button, text_in(1, T_AQ_JUST_TOMORROW)) == 0 && wcscmp(t_card.sub, text_in(1, T_AQ_HEAD_NONE)) == 0);
         g_njobs = 0;
         g_today_off = 0;
         fresh();
         g_n = 0;
+    }
+
+    {   // the ring's second line: a hard 2 alarm has no 다시 알림 line; its tone note stays when the music could not play
+        WCHAR sub[64];
+        g_ring.snz = 5;
+        g_ring.hard = 2;
+        g_ring.tone_why[0] = 0;
+        ring_sub(sub, 64);
+        CHECK(sub[0] == 0);
+        strcpy(g_ring.tone_why, "no file");
+        g_ring.level = 0;
+        ring_sub(sub, 64);
+        CHECK(wcscmp(sub, text_in(1, T_AL_TONE_OFF)) == 0);
+        g_ring.hard = 1;
+        ring_sub(sub, 64);
+        CHECK(wcsstr(sub, L"5") != NULL && wcsstr(sub, text_in(1, T_AL_TONE_OFF)) != NULL);
+        g_ring.tone_why[0] = 0;
+        ring_sub(sub, 64);
+        CHECK(wcsstr(sub, L"5") != NULL && wcsstr(sub, text_in(1, T_AL_TONE_OFF)) == NULL);
+        g_ring.hard = 0;
     }
 
     {   // F4: an alarm's own music: the tone field, the file kinds, the part decoded, the ring with it, the fallback
