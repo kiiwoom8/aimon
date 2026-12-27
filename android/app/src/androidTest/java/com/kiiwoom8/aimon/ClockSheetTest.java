@@ -65,11 +65,11 @@ public class ClockSheetTest {
         long now = cal.getTimeInMillis();
         long offset = 7000;   // the server's clock is ahead
         Alarms.Item daily = item("d", "13:00", 0, true);
-        assertEquals("later today", now + 3600000L + offset, Alarms.nextRing(daily, offset, now));
+        assertEquals("later today, 13:00 sharp whatever the phone's clock is off by", now + 3600000L, Alarms.nextRing(daily, offset, now));
         Alarms.Item earlier = item("e", "11:00", 127, true);
         cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
         cal.set(java.util.Calendar.HOUR_OF_DAY, 11);
-        assertEquals("tomorrow", cal.getTimeInMillis() + offset, Alarms.nextRing(earlier, offset, now));
+        assertEquals("tomorrow", cal.getTimeInMillis(), Alarms.nextRing(earlier, offset, now));
         assertEquals("off never rings", 0, Alarms.nextRing(item("o", "13:00", 127, false), offset, now));
         Alarms.Item served = item("s", "13:00", 127, true);
         served.fires = new long[]{now + offset + 99, now + offset + 999};

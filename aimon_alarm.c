@@ -467,7 +467,7 @@ static BOOL ring_date(long long at, char *out, size_t cch)
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
     if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(NULL, &utc, &loc)) return FALSE;
-    snprintf(out, cch, "%04d-%02d-%02d", (int)loc.wYear, (int)loc.wMonth, (int)loc.wDay);
+    snprintf(out, cch, "%04u-%02u-%02u", loc.wYear % 10000u, loc.wMonth % 100u, loc.wDay % 100u);   // % : mingw-w64 sees it fits
     return TRUE;
 }
 
