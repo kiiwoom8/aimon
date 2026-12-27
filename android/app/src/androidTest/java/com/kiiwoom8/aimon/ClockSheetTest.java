@@ -725,7 +725,7 @@ public class ClockSheetTest {
                 for (View v : found) assertTrue(words + " is " + v.getHeight() + " px", v.getHeight() >= min);
             }
             List<View> switches = all(s[0], v -> v instanceof ClockUi.Toggle);
-            assertEquals("the row's switch and 공휴일's", 2, switches.size());
+            assertEquals("the row's switch, 공휴일's and 잠결 끄기 방지's", 3, switches.size());
             for (View v : switches) assertTrue("a switch is " + v.getHeight() + " px", v.getHeight() >= min);
             int edge = rightOf(switches.get(0), s[0]);
             assertEquals("the headline's button ends where the row's switch does", edge, rightOf(texts(s[0], just).get(0), s[0]), 1);

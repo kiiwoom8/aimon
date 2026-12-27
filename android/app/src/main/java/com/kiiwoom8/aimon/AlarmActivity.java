@@ -5,9 +5,13 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -24,10 +28,50 @@ import android.widget.TextView;
    one scroll of the screen). A hard 2 alarm has no plain 끄기: it opens the three sums (AlarmMission) and stops when they are
    solved, the stop then carrying `mission: 1`; a turned phone keeps the sums it was on. With the module setting `alarm_slide`
    (default on) the 끄기 button is a slide track (AlarmSlide: only a full slide stops, a tap or a short drag does nothing); 다시 알림
-   stays a tap. */
+   stays a tap.
+   A sleep-proof alarm (`AlarmRing.guard()`, field `guard`) has no 다시 알림 and its 끄기 opens GUARD_SUMS sums with a 3 s wait after a
+   wrong number; 비상 해제 is a button held for 30 s (no sums, no network: a stop with `mission` 2). The awake check (`EXTRA_CHECK`,
+   started at the snooze minus 2 min) shows 깼어요 for `Alarms.checkNow`'s fire; a tap sends `Alarms.awake`. */
 public final class AlarmActivity extends Activity {
+    /** the intent extra that opens the awake check ("일어났어요?") instead of a ring */
+    public static final String EXTRA_CHECK = "check";
+    private static final long HOLD_MS = 30000;   // 비상 해제: the button held this long releases a sleep-proof ring
     private static AlarmMission mission;   // the sums of the ring that goes (kept over a turn of the screen), null when not opened
     private static String missionId = "";
+
+    private Alarms.Fire checkFire;   // the awake check's fire; null for a ring
+    private final Runnable checkTick = new Runnable() {   // once a second: the check ends when answered elsewhere, when its ring is due, or when a ring takes over
+        @Override public void run() {
+            if (checkFire == null) return;
+            Alarms.Fire open = Alarms.checkNow(AlarmActivity.this);
+            if (AlarmRing.ringing() || open == null || !open.item.id.equals(checkFire.item.id) || open.at != checkFire.at) {
+                endCheck();
+                return;
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
+    private TextView checkHint;   // the check's words: 'the ring is at H:mm', or why 깼어요 was refused
+    private Button checkOk;   // 깼어요
+    private String holdKey = "";   // the ring the 비상 해제 hold started on: another ring gets its own 30 s
+    private Button hold;   // 비상 해제, only on a sleep-proof ring
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long holdStart;
+    private final Runnable holdTick = new Runnable() {
+        @Override public void run() {
+            long left = HOLD_MS - (SystemClock.elapsedRealtime() - holdStart);
+            if (!ringKey().equals(holdKey)) {   // the ring changed under the hold: that is another alarm, its hold starts at 30 s
+                endHold();
+                return;
+            }
+            if (left <= 0) {
+                emergency();
+                return;
+            }
+            hold.setText(Tx.t("AL_HOLD_LEFT", (left + 999) / 1000));
+            handler.postDelayed(this, 250);
+        }
+    };
 
     private TextView label, kind;
     private Button snooze, stop;
@@ -44,11 +88,25 @@ public final class AlarmActivity extends Activity {
         setShowWhenLocked(true);
         setTurnScreenOn(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (wantsCheck(getIntent())) {
+            checkFire = Alarms.checkNow(this);
+            if (checkFire == null) {   // answered on another device, or the check is over
+                finish();
+                return;
+            }
+            buildCheck();
+            return;
+        }
         if (!AlarmRing.ringing()) {   // opened from a notification that is gone
             finish();
             return;
         }
         build();
+    }
+
+    /** the awake check opens only when nothing rings: a ring that comes first keeps its own screen */
+    private static boolean wantsCheck(android.content.Intent i) {
+        return i != null && i.getBooleanExtra(EXTRA_CHECK, false) && !AlarmRing.ringing();
     }
 
     /** a turn of the screen draws it again (the manifest takes the change itself, so the ring is not interrupted) */
@@ -93,6 +151,12 @@ public final class AlarmActivity extends Activity {
         View gap = new View(this);
         root.addView(gap, new LinearLayout.LayoutParams(1, dp(low ? 8 : 0), 1));
 
+        hold = button(Tx.t("AL_HOLD"), 0xff1d2c2f, 0xffee9696, dp(low ? 52 : 60));
+        hold.setOnTouchListener(this::holdTouch);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, dp(low ? 52 : 60));
+        hp.bottomMargin = dp(10);
+        root.addView(hold, hp);
+
         missionBox = new LinearLayout(this);
         missionBox.setOrientation(LinearLayout.VERTICAL);
         missionBox.setVisibility(View.GONE);
@@ -101,7 +165,7 @@ public final class AlarmActivity extends Activity {
         root.addView(missionBox, mp);
 
         int snoozeH = dp(low ? 52 : 64), stopH = dp(low ? 64 : 84);
-        snooze = button(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()), 0xff1d2c2f, ink, snoozeH);
+        snooze = button(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()), 0xff1d2c2f, ink, snoozeH);   // a sleep-proof ring has none
         snooze.setOnClickListener(v -> answer("snooze"));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, snoozeH);
         sp.bottomMargin = dp(10);
@@ -149,22 +213,42 @@ public final class AlarmActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        if (checkFire != null) { scheduleCheckEnd(); return; }
         AlarmRing.watch(changed);
         refresh();
     }
 
     @Override protected void onStop() {
-        AlarmRing.watch(null);
+        handler.removeCallbacks(holdTick);   // leaving the screen (Home) ends the hold; it starts again from 30 s
+        handler.removeCallbacks(checkTick);
+        if (checkFire == null) AlarmRing.watch(null);
         super.onStop();
     }
 
     @Override protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
-        refresh();
+        setIntent(i);
+        // the check screen shows, or the intent is a check that may open now: the screen is built again from the new intent
+        if (checkFire != null || wantsCheck(i)) recreate();
+        else refresh();
+    }
+
+    /** the check screen follows the check (checkTick): it ends when the check is over; a ring that is due takes the screen */
+    private void scheduleCheckEnd() {
+        handler.removeCallbacks(checkTick);
+        handler.post(checkTick);
+    }
+
+    private void endCheck() {
+        handler.removeCallbacks(checkTick);
+        checkFire = null;
+        if (AlarmRing.ringing()) recreate();
+        else finish();
     }
 
     /** the screen of the ring that goes now; gone when none goes */
     private void refresh() {
+        if (checkFire != null) return;
         if (!AlarmRing.ringing()) {
             mission = null;
             finish();
@@ -178,12 +262,15 @@ public final class AlarmActivity extends Activity {
         label.setText(AlarmRing.label());
         label.setVisibility(AlarmRing.label().isEmpty() ? View.GONE : View.VISIBLE);
         snooze.setText(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()));
-        snooze.setVisibility(timer ? View.GONE : View.VISIBLE);   // a timer has nothing to snooze
-        pick.setVisibility(timer ? View.GONE : View.VISIBLE);
+        final boolean guard = AlarmRing.guard();
+        snooze.setVisibility(timer || guard ? View.GONE : View.VISIBLE);   // a timer has nothing to snooze; a sleep-proof ring has no 다시 알림
+        pick.setVisibility(timer || guard ? View.GONE : View.VISIBLE);
+        hold.setVisibility(guard && !timer ? View.VISIBLE : View.GONE);
         volumeHint.setVisibility(timer || AlarmRing.hard() != 0 ? View.GONE : View.VISIBLE);
         final boolean sums = AlarmRing.hard() == 2;
         stop.setText(sums ? Tx.t("AL_STOP_SUMS") : Tx.t("AL_STOP"));
         if (!sums || !ringKey().equals(missionId)) mission = null;
+        if (mission != null && mission.sums() != sumsFor(guard)) mission = null;   // the ring changed its kind: the sums start again
         boolean open = sums && mission != null;
         final boolean slide = Alarms.slideOn(this);
         stop.setVisibility(open || slide ? View.GONE : View.VISIBLE);
@@ -203,8 +290,97 @@ public final class AlarmActivity extends Activity {
 
     /** 다시 알림 for `mins` minutes (the picked length; the alarm's own is the big button) */
     private void answerSnooze(int mins) {
-        AlarmRing.answer(this, "snooze", AlarmRing.id(), AlarmRing.at(), false, mins);
+        AlarmRing.answer(this, "snooze", AlarmRing.id(), AlarmRing.at(), 0, mins);
         finish();
+    }
+
+    /** the number of sums a ring of this kind asks: a sleep-proof alarm asks more */
+    private static int sumsFor(boolean guard) {
+        return guard ? AlarmMission.GUARD_SUMS : AlarmMission.SUMS;
+    }
+
+    /** 비상 해제: 30 s held on the ring; the stop carries `mission` 2 (no sums, no network needed) */
+    private void emergency() {
+        endHold();
+        mission = null;
+        AlarmRing.answer(this, "stop", AlarmRing.id(), AlarmRing.at(), 2, 0);
+        finish();
+    }
+
+    /** the hold button: 30 s pressed without letting go releases; a finger that drifts off the button keeps the hold */
+    private boolean holdTouch(View v, MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);   // the ScrollView must not take a drifting finger
+                holdStart = SystemClock.elapsedRealtime();
+                holdKey = ringKey();
+                v.setPressed(true);
+                handler.removeCallbacks(holdTick);
+                handler.post(holdTick);
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                endHold();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void endHold() {
+        handler.removeCallbacks(holdTick);
+        hold.setPressed(false);
+        hold.setText(Tx.t("AL_HOLD"));
+    }
+
+    /** the awake check: 깼어요 sends `awake` for this check's fire; nothing else answers it */
+    private void buildCheck() {
+        final int bg = 0xff10191b, ink = 0xffe8f1f1, ink2 = 0xffb7c9cb;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setBackgroundColor(bg);
+        int pad = dp(24);
+        root.setPadding(pad, dp(48), pad, dp(32));
+
+        TextView ask = text(ink, 30, true);
+        ask.setText(Tx.t("AL_CHECK_TITLE"));
+        root.addView(ask, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView name = text(ink2, 18, false);
+        name.setText(checkFire.item.label.isEmpty() ? Tx.t("B_ALARM") : checkFire.item.label);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
+        np.topMargin = dp(12);
+        root.addView(name, np);
+
+        View gap = new View(this);
+        root.addView(gap, new LinearLayout.LayoutParams(1, 0, 1));
+
+        checkHint = text(ink2, 15, false);   // the next ring's time: the check's own words
+        checkHint.setText(Tx.t("AQ_SNZ_PENDING", android.text.format.DateFormat.format("H:mm", checkFire.at).toString()));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+        hp.bottomMargin = dp(14);
+        root.addView(checkHint, hp);
+
+        checkOk = button(Tx.t("AL_AWAKE"), 0xff75c8be, 0xff102527, dp(84));
+        checkOk.setOnClickListener(v -> {
+            if (Alarms.awake(this, checkFire.item.id, checkFire.at)) {
+                finish();
+                return;
+            }
+            // refused (too late, or the check is no longer open): the screen stays and says why; the ring comes on its own
+            handler.removeCallbacks(checkTick);
+            checkHint.setText(Tx.t("AL_AWAKE_LATE"));
+            checkOk.setEnabled(false);
+        });
+        root.addView(checkOk, new LinearLayout.LayoutParams(-1, dp(84)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setBackgroundColor(bg);
+        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
+        setContentView(scroll);
     }
 
     /** the volume keys snooze a ringing alarm that is not hard (a hard alarm's keys do nothing; a timer keeps them for its sound) */
@@ -232,7 +408,8 @@ public final class AlarmActivity extends Activity {
             return;
         }
         if (mission == null) {
-            mission = new AlarmMission(new java.util.Random());
+            boolean guard = AlarmRing.guard();
+            mission = new AlarmMission(new java.util.Random(), sumsFor(guard), guard);
             missionId = ringKey();
         }
         refresh();
@@ -246,7 +423,7 @@ public final class AlarmActivity extends Activity {
     /** the third sum is right: the stop that carries the mission */
     private void solved() {
         mission = null;
-        AlarmRing.answer(this, "stop", AlarmRing.id(), AlarmRing.at(), true);
+        AlarmRing.answer(this, "stop", AlarmRing.id(), AlarmRing.at(), 1, 0);
         finish();
     }
 

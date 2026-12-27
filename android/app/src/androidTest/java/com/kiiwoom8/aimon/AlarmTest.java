@@ -138,6 +138,132 @@ public class AlarmTest {
         assertFalse("answered: no longer unanswered", Alarms.cached(ctx).find("ahard0003").forgotten(System.currentTimeMillis()));
     }
 
+    /* ------------------------------------------------------------ 잠결 끄기 방지 (`guard`) */
+
+    private JSONObject guardItem(String id, long live) throws Exception {
+        return new JSONObject().put("id", id).put("kind", "alarm").put("label", "work").put("on", 1).put("t", "07:00").put("days", 0).put("dev", "auto")
+                .put("rise", 0).put("snz", 5).put("autos", 0).put("hard", 2).put("guard", 1).put("live", live).put("fires", new JSONArray());
+    }
+
+    /* a protected ring takes no 다시 알림 and no bare stop; the stop after the sums leaves an awake check about 7 minutes on */
+    @Test public void aGuardRingTakesNoSnoozeAndItsStopLeavesAnAwakeCheck() throws Exception {
+        storeView(20, guardItem("aguard001", System.currentTimeMillis() - 5000L));
+        Alarms.schedule(ctx);
+        waitRinging(30000);
+        assertTrue(AlarmRing.guard());
+        answer("snooze", false);
+        answer("stop", false);
+        assertTrue("neither ends it", AlarmRing.ringing());
+        assertEquals(0, Alarms.outbox(ctx).length());
+        long before = System.currentTimeMillis();
+        answer("stop", true);
+        assertFalse(AlarmRing.ringing());
+        Alarms.Item it = Alarms.cached(ctx).find("aguard001");
+        assertEquals("one check waits", 1, it.chk);
+        assertTrue("still on", it.on);
+        assertTrue("about 7 minutes on", Math.abs(it.snooze - before - Alarms.CHECK_MS) < 30000L);
+        assertNull("asked only in the last 2 minutes", Alarms.checkNow(ctx));
+        assertFalse("too early to answer", Alarms.awake(ctx, "aguard001", it.snooze));
+    }
+
+    /* 비상 해제 ends the ring without the sums and says so (mission 2) */
+    @Test public void theEmergencyReleaseStopsAGuardRing() throws Exception {
+        storeView(21, guardItem("aguard002", System.currentTimeMillis() - 5000L));
+        Alarms.schedule(ctx);
+        waitRinging(30000);
+        final String id = AlarmRing.id();
+        final long at = AlarmRing.at();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> AlarmRing.answer(ctx, "stop", id, at, 2, 0));
+        assertFalse(AlarmRing.ringing());
+        assertEquals(2, Alarms.outbox(ctx).getJSONObject(0).getInt("mission"));
+        assertEquals("the check still follows", 1, Alarms.cached(ctx).find("aguard002").chk);
+    }
+
+    /* 깼어요 inside its two minutes ends a one-time alarm */
+    @Test public void awakeAnswersTheOpenCheck() throws Exception {
+        long ring = System.currentTimeMillis() + 90000L;
+        storeView(22, guardItem("aguard003", 0).put("chk", 1).put("snooze", ring).put("fires", new JSONArray().put(ring)));
+        Alarms.Fire check = Alarms.checkNow(ctx);
+        assertNotNull(check);
+        assertEquals(ring, check.at);
+        assertTrue(Alarms.awake(ctx, "aguard003", ring));
+        assertEquals("awake", Alarms.outbox(ctx).getJSONObject(0).getString("act"));
+        Alarms.Item it = Alarms.cached(ctx).find("aguard003");
+        assertEquals(0, it.chk);
+        assertFalse(it.on);
+        assertNull(Alarms.checkNow(ctx));
+    }
+
+    /* the third check's ring is the last: its stop leaves nothing, also when that stop is replayed from the outbox */
+    @Test public void theStopOfTheThirdCheckEndsItAlsoWhenReplayed() throws Exception {
+        long ring = System.currentTimeMillis() - 5000L;
+        storeView(24, guardItem("aguard004", ring).put("chk", 3).put("snooze", ring).put("fires", new JSONArray().put(ring)));
+        for (int press = 0; press < 2; press++) {
+            Alarms.complete(ctx, "aguard004", ring, "stop", 1, 0);
+            Alarms.Item it = Alarms.cached(ctx).find("aguard004");
+            assertEquals("no check waits", 0, it.chk);
+            assertEquals(0, it.snooze);
+            assertFalse(it.on);
+        }
+    }
+
+    /* an answer the server did not take leaves the fire unanswered, so it rings again; a refused `missed` is not told twice */
+    @Test public void aRefusedStopRingsAgain() throws Exception {
+        long ring = System.currentTimeMillis() - 5000L;
+        storeView(25, guardItem("aguard005", ring));
+        Alarms.complete(ctx, "aguard005", ring, "stop", 1, 0);
+        Account.cache(ctx).edit().remove("alarmsOutbox").commit();   // as flush(): the entry is out before the server's view is stored
+        storeView(26, guardItem("aguard005", ring));   // the server's view: the ring is still live
+        assertEquals("answered here: nothing pending", 0, Alarms.pending(ctx, Alarms.cached(ctx), System.currentTimeMillis()).size());
+        JSONObject entry = new JSONObject().put("id", "aguard005").put("at", ring);
+        JSONObject no = new JSONObject().put("stored", false).put("reason", "mission");
+        Alarms.refused(ctx, entry.put("act", "missed"), new JSONObject().put("stored", false).put("reason", "stale"));
+        assertEquals(0, Alarms.pending(ctx, Alarms.cached(ctx), System.currentTimeMillis()).size());
+        Alarms.refused(ctx, entry.put("act", "stop"), no);
+        assertEquals("rings again", 1, Alarms.pending(ctx, Alarms.cached(ctx), System.currentTimeMillis()).size());
+        assertEquals("the ring itself", ring, Alarms.pending(ctx, Alarms.cached(ctx), System.currentTimeMillis()).get(0).at);
+    }
+
+    /* what the updater asks before it installs: never just before a ring or while an awake check waits */
+    @Test public void anUpdateWaitsForANearRingAndAnOpenCheck() throws Exception {
+        long now = System.currentTimeMillis(), min = 60000L;
+        storeView(27, guardItem("abusy0001", 0).put("fires", new JSONArray().put(now + 600 * min)));
+        assertFalse("10 h away", Alarms.busy(ctx));
+        storeView(28, guardItem("abusy0001", 0).put("fires", new JSONArray().put(now + 20 * min)));
+        assertTrue("20 minutes away", Alarms.busy(ctx));
+        storeView(29, guardItem("abusy0001", 0).put("chk", 1).put("snooze", now + 6 * min).put("fires", new JSONArray().put(now + 6 * min)));
+        assertTrue("an awake check waits", Alarms.busy(ctx));
+    }
+
+    /* stop, 깼어요, then the first ring's stop replayed: no check comes back */
+    @Test public void aReplayedFirstStopAfterAwakeStartsNoCheck() throws Exception {
+        long ring = System.currentTimeMillis() - 5000L, soon = System.currentTimeMillis() + 90000L;
+        storeView(30, guardItem("aguard006", ring));
+        Alarms.complete(ctx, "aguard006", ring, "stop", 1, 0);
+        // the check is asked 5 minutes from now: move it here, keeping what the stop wrote
+        JSONObject v = new JSONObject(Account.cache(ctx).getString("alarmsView", ""));
+        v.getJSONArray("items").getJSONObject(0).put("snooze", soon).put("fires", new JSONArray().put(soon));
+        Account.cache(ctx).edit().putString("alarmsView", v.toString()).apply();
+        assertTrue(Alarms.awake(ctx, "aguard006", soon));
+        Alarms.complete(ctx, "aguard006", ring, "stop", 1, 0);
+        Alarms.Item it = Alarms.cached(ctx).find("aguard006");
+        assertEquals("no check waits", 0, it.chk);
+        assertEquals(0, it.snooze);
+        assertFalse(it.on);
+    }
+
+    /* the lock starts 8 hours before the ring; an alarm without the option is never locked */
+    @Test public void aGuardAlarmIsLockedWithinEightHours() throws Exception {
+        long now = System.currentTimeMillis(), hour = 3600000L;
+        storeView(23, guardItem("anear0001", 0).put("fires", new JSONArray().put(now + 7 * hour)),
+                guardItem("afar00001", 0).put("fires", new JSONArray().put(now + 9 * hour)),
+                guardItem("aplain001", 0).put("guard", 0).put("fires", new JSONArray().put(now + hour)));
+        Alarms.View v = Alarms.cached(ctx);
+        assertTrue(Alarms.guardLocked(v.find("anear0001"), now));
+        assertFalse(Alarms.guardLocked(v.find("afar00001"), now));
+        assertFalse(Alarms.guardLocked(v.find("aplain001"), now));
+    }
+
     /* the mission: four different numbers with the answer among them; a wrong one starts the three sums again */
     @Test public void theMissionSumsAreFairAndStartAgainOnAWrongNumber() {
         Set<Integer> shapes = new HashSet<>();

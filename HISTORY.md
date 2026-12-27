@@ -8086,6 +8086,20 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - A card that waits for a 다시 알림 must not hold other notices: other notices show at once.
 - Two buttons whose labels read alike (오늘 끄기 for the whole account, 오늘만 끄기 for one ring) need different words: the whole-account button is now 오늘 모두 끄기. Check each label next to the other in the same view before adding a button.
 
+### Alarm that cannot be slept through (2026-12-27)
+
+Report: an alarm did not wake the user. The server kept no record of who stopped a ring, when and on which device, so the
+cause could not be proven (the row now keeps `act`, `actw`, `actby`). Faults found by reading the code:
+
+- Nothing that can end the app (the updater's install first) may run while a ring, an awake check or a near fire waits, and a
+  fire marked handled at its start never rings again after a kill.
+- Raise the alarm volume to a floor whenever it is below it, and again while ringing: lifting only from 0 left 1 of 7.
+- A timeout that must fire while the phone sleeps needs AlarmManager or a wake lock, never a bare `Handler` post.
+- A ring the system killed needs an alarm-clock watchdog (`setAndAllowWhileIdle` comes about every 9 minutes in Doze).
+- An alarm that must wake someone cannot end on one tap or be switched off from bed: 잠결 끄기 방지 (docs/ANDROID.md). Never
+  promise "no case": power off and force stop cannot be blocked.
+- Deploy the server before the clients: an old server refuses `mission: 2` and `awake`.
+
 ### Build and toolchain
 
 - **Pure-header tick timestamps use `unsigned`, never `unsigned long`.** On 64-bit Linux CI (`release.yml` native GCC tests),

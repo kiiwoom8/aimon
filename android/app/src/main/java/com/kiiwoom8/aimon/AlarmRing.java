@@ -1,5 +1,6 @@
 package com.kiiwoom8.aimon;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -7,12 +8,14 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -21,6 +24,8 @@ import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
+
+import org.json.JSONObject;
 
 /* The ring of the 알람 module (docs/ANDROID.md "알람"): a foreground service (mediaPlayback) that plays the alarm sound on the
    alarm stream, vibrates, shows the notification with 끄기 / 다시 알림 and opens AlarmActivity over the lock screen. One ring at
@@ -39,7 +44,9 @@ public class AlarmRing extends Service {
     static final String CHANNEL = "alarm", CHANNEL_LOUD = "alarm_loud";
     static final int NOTE_RING = 7420;
     private static final int NOTE_AFTER = 7451;   // the id of 오늘 끄기's answer (Alarms NOTE_SKIPPED): its answer takes this notice's place
-    private static final int RC_REST = 7427;
+    private static final int RC_REST = 7427, RC_WATCH = 7432, RC_TIMEOUT = 7434;
+    private static final long WATCHDOG_MS = 60000L;   // while a ring goes, AlarmManager looks again this often: a killed ring starts again
+    private static final int MAX_RESTART = 3;         // a normal ring the system killed starts again this many times
     static final long ALARM_MS = 3 * 60000L, TIMER_MS = 60000L, RISE_MS = 60000L, POLL_MS = 3000L, WAKE_HARD_MS = 60000L;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -51,6 +58,7 @@ public class AlarmRing extends Service {
     private static String curId = "", curLabel = "", curKind = "alarm", toneProblem = "";
     private static long curAt;
     private static int curSnz = 5, curHard;
+    private static boolean curGuard;
     private static String startId = "";   // the fire that was just handed to startForegroundService: it counts as ringing for a few seconds
     private static long startAt, startUntil;
     private static Runnable watcher;   // AlarmActivity, main thread
@@ -60,8 +68,7 @@ public class AlarmRing extends Service {
     private AlarmToneLoop customTone;
     private Vibrator vibrator;
     private PowerManager.WakeLock lock;
-    private boolean volumeChanged, polling, rise;
-    private int volumeWas;
+    private boolean polling, rise;
     private long startedAt;
 
     /* ------------------------------------------------------------ what the activity reads */
@@ -74,6 +81,8 @@ public class AlarmRing extends Service {
     static String id() { return curId; }
     static long at() { return curAt; }
     static int hard() { return curHard; }
+    /** the ring is a 잠결 끄기 방지 alarm's: no 다시 알림, 비상 해제 is offered */
+    static boolean guard() { return curGuard; }
 
     /** this fire rings now, or was started a moment ago (Alarms.schedule leaves it alone) */
     static boolean rings(String id, long at) {
@@ -97,18 +106,27 @@ public class AlarmRing extends Service {
         Alarms.Fire f = Alarms.match(Alarms.cached(app), id, at);
         if (f == null || !f.item.phoneRings() || Alarms.handled(app, id, f.at)) { Alarms.schedule(app); return; }
         Alarms.noticeDone(app, id);
-        if (f.item.hard()) {   // a hard fire is answered by a stop or a snooze, not by ringing: handled then (Alarms.complete), so a ring the system killed starts again
-            startId = id;
-            startAt = f.at;
-            startUntil = SystemClock.elapsedRealtime() + 15000L;
-        } else {
-            Alarms.markHandled(app, id, f.at);   // this phone rings it once
-        }
+        keep(app, f.item.id, f.at, -1);   // written before anything can fail: a ring the system kills is found again
+        // a hard fire is answered by a stop or a snooze, not by ringing: handled then (Alarms.complete). A normal one rings once here
+        if (!f.item.hard()) Alarms.markHandled(app, id, f.at);
+        start(app, f);
+        Alarms.schedule(app);   // the next one
+    }
+
+    /** the service, or where Android refuses it the notification that rings by itself */
+    private static void start(Context app, Alarms.Fire f) {
+        String id = f.item.id;
+        lastId = "";   // a ring that comes (back, after a stop the server refused) takes its answer anew, not as a second tap
+        startId = id;
+        startAt = f.at;
+        startUntil = SystemClock.elapsedRealtime() + 15000L;
+        watchRing(app, id, f.at);   // also when the start fails without a word
         Intent start = new Intent(app, AlarmRing.class).putExtra("id", id).putExtra("at", f.at);
         try {
             app.startForegroundService(start);
         } catch (RuntimeException e) {   // Android refused a foreground service from the background: the notification rings
             appRef = app;
+            boolean again = ringing && id.equals(curId) && Math.abs(curAt - f.at) <= Alarms.SAME_MS;   // the watchdog's retry
             ringing = true;   // ended by an answer, or by the timer below (a ring with no service has no poll)
             curId = f.item.id;
             curAt = f.at;
@@ -117,16 +135,124 @@ public class AlarmRing extends Service {
             curKind = f.item.kind;
             curSnz = f.item.snz;
             curHard = f.item.hard;
+            curGuard = f.item.guard == 1;
+            liftVolume(app, curHard, curGuard);
             loudNotification(app, f.item, f.at);
-            if (!f.item.hard()) MAIN.postDelayed(NOTE_TIMEOUT, f.item.timer() ? TIMER_MS : ALARM_MS);
+            // AlarmManager, not a Handler: the phone may sleep before the time is over, and a ring left `ringing` holds the next one back
+            if (!f.item.hard() && !again) wake(app, System.currentTimeMillis() + (f.item.timer() ? TIMER_MS : ALARM_MS), dogIntent(app, AlarmReceiver.TIMEOUT, RC_TIMEOUT, curId, curAt));
             changed();
         }
-        Alarms.schedule(app);   // the next one
     }
 
-    private static final Runnable NOTE_TIMEOUT = () -> {
-        if (ringing && instance == null && appRef != null) answer(appRef, "auto", curId, curAt);
-    };
+    /** the time of a ring that only had its notification is over */
+    static void timedOut(Context app, String id, long at) {
+        if (instance != null || (ringing && !(id.equals(curId) && Math.abs(at - curAt) <= Alarms.SAME_MS))) return;
+        if (Alarms.match(Alarms.cached(app), id, at) != null) answer(app, "auto", id, at);
+        else check(app);
+    }
+
+    /* ------------------------------------------------------------ a ring that was killed */
+
+    /** the ring that goes, where a new process and a reboot find it: {id, at, n = how many times it was started again}; null when none */
+    private static JSONObject kept(Context c) {
+        try {
+            String s = AlarmBoot.prefs(c).getString("ringNow", "");
+            return s.isEmpty() ? null : new JSONObject(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean same(JSONObject r, String id, long at) {
+        return r != null && r.optString("id").equals(id) && Math.abs(r.optLong("at") - at) <= Alarms.SAME_MS;
+    }
+
+    private static void keep(Context c, String id, long at, int n) {
+        try {
+            AlarmBoot.prefs(c).edit().putString("ringNow", new JSONObject().put("id", id).put("at", at).put("n", n).toString()).commit();
+        } catch (Exception ignored) { /* plain values */ }
+    }
+
+    /** the ring is over (answered, ended elsewhere, given up): nothing starts it again, and the volume goes back */
+    static void over(Context c) {
+        AlarmBoot.prefs(c).edit().remove("ringNow").commit();
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am != null) {
+            am.cancel(dogIntent(c, AlarmReceiver.WATCH, RC_WATCH, "", 0));
+            am.cancel(dogIntent(c, AlarmReceiver.TIMEOUT, RC_TIMEOUT, "", 0));
+        }
+        restoreVolume(c);
+    }
+
+    /** every schedule (a reboot, an update, a new process): a ring kept but not going was killed, and the watchdog starts it in a second */
+    static void recover(Context c) {
+        JSONObject r = kept(c);
+        if (r == null) { if (!ringing) restoreVolume(c); return; }
+        if (ringing || rings(r.optString("id"), r.optLong("at"))) return;
+        wake(c, System.currentTimeMillis() + 1000, dogIntent(c, AlarmReceiver.WATCH, RC_WATCH, r.optString("id"), r.optLong("at")));
+    }
+
+    /** the watchdog's wake: looks again while the ring goes, starts it again when it was killed or has only its notification */
+    static void watchdog(Context app, String id, long at) {
+        JSONObject r = kept(app);
+        if (id == null || !same(r, id, at)) return;   // answered meanwhile
+        if (instance != null) { watchRing(app, id, at); return; }
+        Tx.init(app);
+        Alarms.View v = Alarms.cached(app);
+        Alarms.Fire f = Alarms.match(v, id, at);
+        long late = f == null ? 0 : System.currentTimeMillis() + v.offset - f.at;
+        if (f == null || !f.item.phoneRings() || !Alarms.moduleOn(app) || late > (f.item.hard() ? Alarms.HARD_START_MS : Alarms.RING_LATE_MS)) {
+            if (ringing) check(app); else over(app);
+            Alarms.schedule(app);
+            return;
+        }
+        start(app, f);
+    }
+
+    private static PendingIntent dogIntent(Context c, String action, int code, String id, long at) {
+        return PendingIntent.getBroadcast(c, code, new Intent(c, AlarmReceiver.class).setAction(action).putExtra("id", id).putExtra("at", at),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static void watchRing(Context c, String id, long at) {
+        wake(c, System.currentTimeMillis() + WATCHDOG_MS, dogIntent(c, AlarmReceiver.WATCH, RC_WATCH, id, at));
+    }
+
+    /** an exact wake that also works in Doze and may start the service (setAlarmClock); inexact where Android refuses it */
+    static void wake(Context c, long when, PendingIntent pi) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am == null) return;
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setAlarmClock(new AlarmManager.AlarmClockInfo(when, null), pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+        } catch (RuntimeException e) {
+            android.util.Log.w("Aimon", "alarm watchdog not set: " + e.getMessage());
+        }
+    }
+
+    /* ------------------------------------------------------------ the volume */
+
+    /** an alarm stream turned down would ring in silence: a normal ring lifts it from 0, a hard one to 60 %, a 잠결 끄기 방지 one to 80 %.
+     *  The level before is kept (also past a killed process) and put back when the ring is over. */
+    private static void liftVolume(Context c, int hard, boolean guard) {
+        try {
+            AudioManager am = c.getSystemService(AudioManager.class);
+            int now = am.getStreamVolume(AudioManager.STREAM_ALARM), max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+            int floor = guard ? (max * 4 + 4) / 5 : hard > 0 ? (max * 3 + 4) / 5 : now == 0 ? Math.max(1, max * 3 / 5) : 0;
+            if (now >= floor) return;
+            SharedPreferences p = AlarmBoot.prefs(c);
+            if (!p.contains("volWas")) p.edit().putInt("volWas", now).commit();
+            am.setStreamVolume(AudioManager.STREAM_ALARM, floor, 0);
+        } catch (RuntimeException ignored) { /* Do Not Disturb may refuse: it rings at the volume it has */ }
+    }
+
+    private static void restoreVolume(Context c) {
+        SharedPreferences p = AlarmBoot.prefs(c);
+        if (!p.contains("volWas")) return;
+        try { c.getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_ALARM, p.getInt("volWas", 0), 0); }
+        catch (RuntimeException ignored) { /* Do Not Disturb */ }
+        p.edit().remove("volWas").apply();
+    }
 
     /** 끄기 / 다시 알림 (the notification's buttons and the activity's): stop or snooze the ring that goes (id, at) */
     static void answer(Context c, String act, String id, long at) {
@@ -140,7 +266,13 @@ public class AlarmRing extends Service {
 
     /** `mins`: the 다시 알림 length picked on the screen (5, 10, 15 or 30; 0 = the alarm's own) */
     static void answer(Context c, String act, String id, long at, boolean mission, int mins) {
-        if (ringing && "stop".equals(act) && curHard == 2 && !mission) {
+        answer(c, act, id, at, mission ? 1 : 0, mins);
+    }
+
+    /** `mission`: 1 = the sums, 2 = 비상 해제 (the 30 s hold); 0 = neither */
+    static void answer(Context c, String act, String id, long at, int mission, int mins) {
+        if (ringing && "snooze".equals(act) && curGuard) return;   // no 다시 알림: it rings on
+        if (ringing && "stop".equals(act) && curHard == 2 && mission == 0) {
             try {
                 c.startActivity(new Intent(c, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (RuntimeException ignored) { /* the full-screen notification shows it */ }
@@ -152,12 +284,14 @@ public class AlarmRing extends Service {
             return;
         }
         final Context app = c.getApplicationContext();
+        boolean mine = same(kept(app), id, at);   // a button left over from another ring does not end the watch of this one
         if (ringing) {   // a ring that only had its notification
             if (!curId.isEmpty()) { id = curId; at = curAt; }
             ringing = false;
-            MAIN.removeCallbacks(NOTE_TIMEOUT);
+            mine = true;
             changed();
         }
+        if (mine) over(app);
         app.getSystemService(NotificationManager.class).cancel(NOTE_RING);
         if (id == null || id.isEmpty() || (id.equals(lastId) && Math.abs(at - lastAt) <= Alarms.SAME_MS)) return;
         lastId = id;
@@ -187,7 +321,7 @@ public class AlarmRing extends Service {
             if (Alarms.offUntil(v, now) == 0) {   // already off today: nothing more to turn off
                 long mid = Alarms.nextMidnight(now, v.offset);
                 for (Alarms.Item it : v.items) {
-                    if (it.id.equals(id) || !it.on || it.timer()) continue;
+                    if (it.id.equals(id) || !it.on || it.timer() || it.guard == 1) continue;   // a guard alarm rings through 오늘 끄기
                     long n = Alarms.nextRegular(it, v.offset, now);
                     if (n > 0 && n < mid) rest++;
                 }
@@ -217,7 +351,7 @@ public class AlarmRing extends Service {
         Alarms.Fire f = Alarms.match(v, curId, curAt);
         if (f != null && f.item.phoneRings()) return;
         ringing = false;
-        MAIN.removeCallbacks(NOTE_TIMEOUT);
+        over(app);
         app.getSystemService(NotificationManager.class).cancel(NOTE_RING);
         changed();
         Alarms.schedule(app);
@@ -233,16 +367,27 @@ public class AlarmRing extends Service {
         final long at = in == null ? 0 : in.getLongExtra("at", 0);
         Tx.init(this);
         channels(this);
-        if (ringing) {   // fire() does not start a second one; keeps the first ring's notification
-            startForegroundNow(note(this, curLabel, curKind, curId, curAt, curSnz, curHard));
+        if (ringing && instance != null) {   // fire() does not start a second one; keeps the first ring's notification
+            startForegroundNow(note(this, curLabel, curKind, curId, curAt, curSnz, curHard, curGuard));
             return START_NOT_STICKY;
         }
         Alarms.Fire f = Alarms.match(Alarms.cached(this), id, at);
         if (f != null && f.item.hard() && id != null && Alarms.handled(this, id, f.at)) f = null;   // answered meanwhile (a redelivered start)
         String label = f == null ? "" : Alarms.title(f.item);
         startForegroundNow(note(this, label, f == null ? "alarm" : f.item.kind, id == null ? "" : id, at, f == null ? 5 : f.item.snz,
-                f == null ? 0 : f.item.hard));
+                f == null ? 0 : f.item.hard, f != null && f.item.guard == 1));
+        int restarts = 0;
+        if (f != null) {
+            JSONObject r = kept(this);
+            restarts = same(r, f.item.id, f.at) ? r.optInt("n") + 1 : 0;
+            if (restarts > MAX_RESTART && !f.item.hard()) {   // killed again and again: it is told as missed
+                Alarms.missedCard(this, f.item, f.at);
+                f = null;
+            }
+        }
         if (f == null) {   // gone between the fire and here
+            JSONObject r = kept(this);
+            if (!ringing && r != null && r.optString("id").equals(id)) over(this);
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             Alarms.schedule(this);
@@ -257,7 +402,11 @@ public class AlarmRing extends Service {
         curKind = f.item.kind;
         curSnz = f.item.snz;
         curHard = f.item.hard;
-        rise = f.item.rise;
+        curGuard = f.item.guard == 1;
+        rise = f.item.rise && !(curGuard && (f.item.chk > 0 || restarts > 0));   // a guard ring that comes back is loud at once
+        AlarmRing.startId = "";   // (the parameter has the name too)
+        keep(this, curId, curAt, restarts);
+        watchRing(this, curId, curAt);
         startedAt = SystemClock.elapsedRealtime();
         PowerManager pm = getSystemService(PowerManager.class);
         if (pm != null) {
@@ -295,14 +444,10 @@ public class AlarmRing extends Service {
 
     /** the answer: stop / snooze / auto (nobody answered), or null when the view says it was ended elsewhere */
     private void end(String act) {
-        end(act, false);
+        end(act, 0, 0);
     }
 
-    private void end(String act, boolean mission) {
-        end(act, mission, 0);
-    }
-
-    private void end(String act, boolean mission, int mins) {
+    private void end(String act, int mission, int mins) {
         if (!ringing) return;
         final String id = curId;
         final long at = curAt;
@@ -310,6 +455,7 @@ public class AlarmRing extends Service {
         lastId = id;
         lastAt = at;
         release();
+        over(this);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
         changed();
@@ -341,6 +487,7 @@ public class AlarmRing extends Service {
         main.removeCallbacks(timeout);
         main.removeCallbacks(poll);
         main.removeCallbacks(louder);
+        restoreVolume(this);
         if (tone != null) {
             try { tone.stop(); } catch (RuntimeException ignored) { /* never started */ }
             tone = null;
@@ -352,11 +499,6 @@ public class AlarmRing extends Service {
         if (vibrator != null) {
             try { vibrator.cancel(); } catch (RuntimeException ignored) { /* gone */ }
             vibrator = null;
-        }
-        if (volumeChanged) {
-            try { getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_ALARM, volumeWas, 0); }
-            catch (RuntimeException ignored) { /* Do Not Disturb */ }
-            volumeChanged = false;
         }
         if (lock != null) {
             try { if (lock.isHeld()) lock.release(); } catch (RuntimeException ignored) { /* released */ }
@@ -372,6 +514,10 @@ public class AlarmRing extends Service {
             if (!ringing) return;
             main.postDelayed(this, POLL_MS);
             if (lock != null && curHard > 0) lock.acquire(WAKE_HARD_MS);   // a hard ring has no end of its own: the wake lock is renewed while it goes
+            if (curGuard) liftVolume(AlarmRing.this, curHard, true);   // the volume keys pressed half asleep do not keep it down
+            if (tone != null && customTone == null) {   // a sound that stopped by itself would leave the vibration only
+                try { if (!tone.isPlaying()) tone.play(); } catch (RuntimeException ignored) { /* tried again in 3 s */ }
+            }
             if (polling || AlarmBoot.locked(AlarmRing.this)) return;   // before the first unlock there is no account to read: it rings on its own plan
             polling = true;
             final Context app = getApplicationContext();
@@ -394,11 +540,13 @@ public class AlarmRing extends Service {
                     }
                     if (f == null || !f.item.phoneRings()) end(null);
                     else {
-                        final boolean moved = curAt != f.at || curHard != f.item.hard;
+                        final boolean moved = curAt != f.at || curHard != f.item.hard || curGuard != (f.item.guard == 1);
                         curAt = f.at;   // the server's own time for this fire: the answer names it
+                        if (moved) { JSONObject r = kept(app); keep(app, id, curAt, r == null ? 0 : Math.max(0, r.optInt("n"))); watchRing(app, id, curAt); }
                         if (curHard > 0 && !f.item.hard()) main.postDelayed(timeout, f.item.timer() ? TIMER_MS : ALARM_MS);   // made a normal alarm while it rings
                         if (curHard == 0 && f.item.hard()) main.removeCallbacks(timeout);                                       // made a hard one
                         curHard = f.item.hard;
+                        curGuard = f.item.guard == 1;
                         if (moved) changed();   // the screen shows the sums or the slide by these
                     }
                 });
@@ -423,16 +571,7 @@ public class AlarmRing extends Service {
     private void startSound() {
         AudioAttributes aa = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-        try {   // an alarm stream turned all the way down would ring in silence: lift it to 60 %, put back afterwards
-            AudioManager am = getSystemService(AudioManager.class);
-            volumeWas = am.getStreamVolume(AudioManager.STREAM_ALARM);
-            if (volumeWas == 0) {
-                am.setStreamVolume(AudioManager.STREAM_ALARM, Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_ALARM) * 3 / 5), 0);
-                volumeChanged = true;
-            }
-        } catch (RuntimeException e) {
-            volumeChanged = false;   // Do Not Disturb may refuse: it rings at the volume it has
-        }
+        liftVolume(this, curHard, curGuard);
         startRingtone(aa);
     }
 
@@ -448,7 +587,7 @@ public class AlarmRing extends Service {
                 tone.play();
                 if (rise) main.postDelayed(louder, 1000);
             }
-            if ((tone == null || !tone.isPlaying()) && AlarmBoot.locked(this)) {   // the chosen sound may be on storage that is locked: the system's own
+            if (tone == null || !tone.isPlaying()) {   // the chosen sound is gone, broken or on storage that is still locked: the system's own
                 if (tone != null) { try { tone.stop(); } catch (RuntimeException ignored) { /* never started */ } }
                 tone = RingtoneManager.getRingtone(this, Settings.System.DEFAULT_ALARM_ALERT_URI);
                 if (tone == null) tone = RingtoneManager.getRingtone(this, Settings.System.DEFAULT_NOTIFICATION_URI);
@@ -562,7 +701,7 @@ public class AlarmRing extends Service {
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    private static Notification.Builder builder(Context c, String channel, String label, String kind, String id, long at, int snz, int hard) {
+    private static Notification.Builder builder(Context c, String channel, String label, String kind, String id, long at, int snz, int hard, boolean guard) {
         PendingIntent open = PendingIntent.getActivity(c, 7423, new Intent(c, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         boolean timer = "timer".equals(kind);
@@ -576,7 +715,7 @@ public class AlarmRing extends Service {
                 .setAutoCancel(false)
                 .setContentIntent(open)
                 .setFullScreenIntent(open, true);
-        if (!timer) b.addAction(Alarms.action(c, Tx.t("AL_SNOOZE", snz), broadcast(c, 7421, AlarmReceiver.SNOOZE, id, at)));
+        if (!timer && !guard) b.addAction(Alarms.action(c, Tx.t("AL_SNOOZE", snz), broadcast(c, 7421, AlarmReceiver.SNOOZE, id, at)));
         if (hard > 0) {   // a hard alarm is stopped on its own screen (the sums of a hard 2, the slide when it is on)
             b.addAction(Alarms.action(c, Tx.t("AL_STOP_OPEN"), PendingIntent.getActivity(c, 7424,
                     new Intent(c, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
@@ -586,15 +725,15 @@ public class AlarmRing extends Service {
         return b;
     }
 
-    private static Notification note(Context c, String label, String kind, String id, long at, int snz, int hard) {
-        return builder(c, CHANNEL, label, kind, id, at, snz, hard).build();
+    private static Notification note(Context c, String label, String kind, String id, long at, int snz, int hard, boolean guard) {
+        return builder(c, CHANNEL, label, kind, id, at, snz, hard, guard).build();
     }
 
     /** no foreground service could start: the notification rings by itself (its channel's alarm sound, repeating until answered) */
     private static void loudNotification(Context app, Alarms.Item it, long at) {
         try {
             channels(app);
-            Notification.Builder b = builder(app, CHANNEL_LOUD, Alarms.title(it), it.kind, it.id, at, it.snz, it.hard);
+            Notification.Builder b = builder(app, CHANNEL_LOUD, Alarms.title(it), it.kind, it.id, at, it.snz, it.hard, it.guard == 1);
             if (!it.hard()) b.setTimeoutAfter(it.timer() ? TIMER_MS : ALARM_MS);   // a hard alarm has no end of its own
             Notification n = b.build();
             n.flags |= Notification.FLAG_INSISTENT;

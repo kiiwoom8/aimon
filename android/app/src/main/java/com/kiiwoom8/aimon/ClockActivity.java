@@ -288,9 +288,12 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         } catch (Exception ignored) { /* plain values */ }
     }
 
-    @Override public void patch(Alarms.Item item, JSONObject patch) {
+    @Override public void patch(Alarms.Item item, JSONObject patch) { patch(item, patch, 0); }
+
+    @Override public void patch(Alarms.Item item, JSONObject patch, int mission) {
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id).put("patch", patch).put("tz", zone());
+            if (mission > 0) a.put("mission", mission);   // a locked sleep-proof alarm: its sums were solved
             send(new Op("set", item.id, "", patch, item.timer()), "alarmSet", a, why -> {
                 failedItem(item, why);
                 if (why == null && (patch.has("t") || patch.has("days") || patch.optInt("on") == 1)) sayRing(item.id, null, null);
@@ -358,9 +361,12 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         catch (RuntimeException e) { picking = false; }
     }
 
-    @Override public void delete(Alarms.Item item) {
+    @Override public void delete(Alarms.Item item) { delete(item, 0); }
+
+    @Override public void delete(Alarms.Item item, int mission) {
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id);
+            if (mission > 0) a.put("mission", mission);
             send(new Op("del", item.id, "", null, item.timer()), "alarmDel", a, why -> failedItem(item, why));
         } catch (Exception ignored) { /* plain values */ }
     }

@@ -389,6 +389,66 @@ public class AlarmQuietTest {
         assertEquals(d(15), first(item(v, "a")));
     }
 
+    /* 잠결 끄기 방지 (`guard`): 오늘 끄기 never silences a protected ring that is 8 hours away or less at the press */
+    static JSONObject guarded(String id, String t, long... fires) throws Exception { return daily(id, t, fires).put("hard", 2).put("guard", 1); }
+
+    @Test public void allOffLeavesAGuardRingWithinEightHours() throws Exception {
+        long now = at(2026, 12, 14, 23, 0), d15 = at(2026, 12, 15, 0, 0);   // 07:00 is exactly 8 h ahead: still protected
+        JSONObject v = view(guarded("g", "07:00", rings("07:00", d15, 16)), daily("p", "07:00", rings("07:00", d15, 16)));
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-17"), now));
+        assertEquals("the protected ring stays", at(2026, 12, 15, 7, 0), first(item(v, "g")));
+        assertEquals("the next one is far enough to be left out", at(2026, 12, 17, 7, 0), item(v, "g").optJSONArray("fires").optLong(1));
+        assertEquals("an unprotected alarm is silenced", at(2026, 12, 17, 7, 0), first(item(v, "p")));
+    }
+
+    @Test public void allOffSilencesAGuardRingMoreThanEightHoursAway() throws Exception {
+        JSONObject v = view(guarded("g", "07:00", rings("07:00", at(2026, 12, 15, 0, 0), 16)));
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-17"), at(2026, 12, 14, 20, 0)));
+        assertEquals(at(2026, 12, 17, 7, 0), first(item(v, "g")));
+    }
+
+    /* an off made longer from bed does not reach a ring 8 h away or less at that second press */
+    @Test public void extendingAllOffDoesNotReachANearGuardRing() throws Exception {
+        JSONObject v = view(guarded("g", "07:00", rings("07:00", at(2026, 12, 15, 0, 0), 16)));
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-16"), at(2026, 12, 14, 12, 0)));
+        assertEquals(at(2026, 12, 16, 7, 0), first(item(v, "g")));
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-17"), at(2026, 12, 15, 23, 30)));   // the first window still runs
+        assertEquals("7.5 h away at the second press", at(2026, 12, 16, 7, 0), first(item(v, "g")));
+    }
+
+    /* a new press after the first window ended judges by its own time */
+    @Test public void aNewAllOffDoesNotReachANearGuardRing() throws Exception {
+        JSONObject v = view(guarded("g", "07:00", rings("07:00", at(2026, 12, 15, 0, 0), 16)));
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-15"), at(2026, 12, 14, 12, 0)));
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-17"), at(2026, 12, 15, 5, 0)));
+        assertEquals("two hours away at the second press", at(2026, 12, 15, 7, 0), first(item(v, "g")));
+        assertEquals(at(2026, 12, 17, 7, 0), item(v, "g").optJSONArray("fires").optLong(1));
+    }
+
+    /* the lock: inside 8 h a protected alarm is switched off only after the sums (`mission` 1 in the request) */
+    @Test public void aLockedGuardAlarmNeedsTheSumsToSwitchOff() throws Exception {
+        long now = at(2026, 12, 15, 5, 0), ring = at(2026, 12, 15, 7, 0);
+        JSONObject v = view(guarded("g", "07:00", rings("07:00", ring, 16)));
+        assertFalse(change(v, "alarmSet", Alarms.onArg("g", false), now));
+        assertEquals(ring, first(item(v, "g")));
+        assertTrue(change(v, "alarmSet", Alarms.onArg("g", false).put("mission", 1), now));
+        assertEquals(0, count(item(v, "g")));
+    }
+
+    @Test public void aLockedGuardAlarmNeedsTheSumsToSkipOrPause() throws Exception {
+        long now = at(2026, 12, 15, 5, 0), ring = at(2026, 12, 15, 7, 0);
+        JSONObject v = view(guarded("g", "07:00", rings("07:00", ring, 16)));
+        assertFalse(change(v, "alarmSet", skip("g", ring), now));
+        assertFalse(change(v, "alarmSet", pause("g", "2026-12-17"), now));
+        assertEquals(ring, first(item(v, "g")));
+        assertTrue(change(v, "alarmSet", skip("g", ring).put("mission", 1), now));
+        assertEquals(at(2026, 12, 16, 7, 0), first(item(v, "g")));
+        assertTrue("turning the ring back on is free", change(v, "alarmSet", unskip("g", ring), now));
+        assertEquals(ring, first(item(v, "g")));
+        assertTrue(change(v, "alarmSet", pause("g", "2026-12-17").put("mission", 1), now));
+        assertEquals(at(2026, 12, 17, 7, 0), first(item(v, "g")));
+    }
+
     /* the phone list's words (rows 2, 10, 26), the same helpers the list draws with: the test reads the row in the language in use */
     static String row(String id, Object... a) { return Tx.in(Tx.lang(), id).isEmpty() ? id : (a.length == 0 ? Tx.in(Tx.lang(), id) : String.format(java.util.Locale.ROOT, Tx.in(Tx.lang(), id), a)); }
     static String[] weekdays() { return row("AQ_WEEKDAYS").split(","); }

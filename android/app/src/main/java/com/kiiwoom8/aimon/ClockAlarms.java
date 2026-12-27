@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 /* The 알람 tab of the clock sheet (docs/ANDROID.md "알람"): the account's alarms, a button that adds one (알람 추가: the
    system's time picker, then the new row opens for its days and name), and a tap on a row opens it where it is: the time (the system's picker), the seven days, the
@@ -69,6 +70,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private EditText labelField;              // the open alarm's name field, kept while its row is redrawn
     private String labelId = "", labelSent = "";
     private Alarms.Item deleting;             // gone from the list, sent when the undo time runs out
+    private int deletingMission;              // 1 when its sums were solved to delete a sleep-proof alarm that is locked
     private String drawn = "";                // what the rows show now: a view that changes nothing is not drawn again (it would drop the keyboard)
     private boolean rendering, again;
     private boolean pickingNew;               // the time picker is open for a new alarm, not for the open row
@@ -202,7 +204,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         Alarms.View view = viewOf(list);
         Alarms.Fire next = Alarms.nextAlarm(view, now);
         if (offUntil != 0) {
-            TextView line = ui.note(offText(next, now), t.ink);
+            Alarms.Fire still = guardStill(list, now);   // a sleep-proof ring the window does not hold: the bar says it rings (S5)
+            TextView line = ui.note(still != null ? Tx.t("AQ_OFF_GUARD", dayText(still.at, offset, now), clockOf(still.at)) : offText(next, now), t.ink);
             LinearLayout r = hrow();
             r.addView(line, ui.weight(1));
             r.addView(action(Tx.t("AL_OFF_BACK"), true, v -> allOff("")), side());
@@ -296,6 +299,17 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         headline.setText(next.item.label.isEmpty() ? head : head + " · " + next.item.label);
         headRest.setText(timeLeft(next.at - (now + offset)));
         headRest.setVisibility(VISIBLE);
+    }
+
+    /** the first sleep-proof ring still ahead inside the off window (S5 keeps it): null when none */
+    private Alarms.Fire guardStill(List<Alarms.Item> list, long now) {
+        Alarms.Fire best = null;
+        for (Alarms.Item it : list) {
+            if (it.guard == 0 || !it.on || it.timer()) continue;
+            long at = it.chk > 0 && it.snooze > now + offset ? it.snooze : Alarms.nextRegular(it, offset, now);   // a pending check's ring is left out by nextRegular
+            if (at > now + offset && at < offUntil && (best == null || at < best.at)) best = new Alarms.Fire(it, at);
+        }
+        return best;
     }
 
     /** "모든 알람이 꺼져 있어요 · 1/4 (월) 07:30부터 울려요"; without a known ring, the day they come back on */
@@ -402,6 +416,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             s.append('|').append(it.id).append(',').append(it.t).append(',').append(it.days).append(',').append(it.on).append(',').append(it.label)
                     .append(',').append(it.hard).append(',').append(it.live).append(',').append(it.pre).append(',').append(it.snz)
                     .append(',').append(it.hol).append(',').append(it.pause).append(',').append(paused(it, now))
+                    .append(',').append(it.guard).append(',').append(it.chk)
                     .append(',').append(Alarms.nextRing(it, offset, now))
                     .append(',').append(it.tone == null ? "" : it.tone.key + "@" + it.tone.start + "@" + it.tone.end + "@" + it.tone.name);
             for (long f : it.fires) s.append(',').append(f);
@@ -514,7 +529,40 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             // a new time or new days for an alarm that is off are meant to ring (the web page does the same)
             if (!it.on && (p.has("t") || p.has("days")) && !p.has("on")) p.put("on", 1);
         } catch (org.json.JSONException ignored) { /* plain values */ }
-        listener.patch(it.copy(), p);
+        gated(it, p, mission -> listener.patch(it.copy(), p, mission));
+    }
+
+    /** S4: a change that holds a sleep-proof alarm while it is locked (on off, skipped or paused ring, time, days, device, hard, hol, guard off) */
+    static boolean holds(JSONObject p) {
+        if (p.optInt("on", 1) == 0 || p.optInt("skipNext", 0) == 1) return true;
+        if (!p.optString("pauseTo", "").isEmpty()) return true;
+        if (p.has("t") || p.has("days") || p.has("at") || p.has("dev") || p.has("hard") || p.has("hol")) return true;
+        return p.has("guard") && p.optInt("guard", 1) == 0;
+    }
+
+    /** a change of a sleep-proof alarm that is locked asks its sums first; `send` gets mission 1 then, 0 otherwise */
+    private void gated(Alarms.Item it, JSONObject p, IntConsumer send) {
+        if (it == null || it.guard == 0 || !holds(p) || !Alarms.guardLocked(it, System.currentTimeMillis() + offset)) {
+            send.accept(0);
+            return;
+        }
+        sumsThen(true, () -> send.accept(1));
+    }
+
+    /** the sums of a ring or a change: a sleep-proof one asks GUARD_SUMS and waits 3 s after a wrong number; `done` runs when they are solved */
+    private void sumsThen(boolean guard, Runnable done) {
+        final Context c = getContext();
+        final android.app.Dialog d = new android.app.Dialog(c, android.R.style.Theme_Material_Dialog_NoActionBar_MinWidth);
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.px(20), ui.px(20), ui.px(20), ui.px(20));
+        box.setBackground(ui.round(0xff0b0c0f, 20));
+        box.addView(new AlarmMission(new java.util.Random(), guard ? AlarmMission.GUARD_SUMS : AlarmMission.SUMS, guard).view(c, () -> {
+            d.dismiss();
+            done.run();
+        }));
+        d.setContentView(box);
+        d.show();
     }
 
     private void toggleOpen(Alarms.Item it) {
@@ -545,9 +593,18 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private void delete(Alarms.Item it) {
         commitLabel();
         closeEditor();
+        if (it.guard != 0 && Alarms.guardLocked(it, System.currentTimeMillis() + offset)) {   // a locked sleep-proof alarm: its sums first
+            sumsThen(true, () -> deleteNow(it, 1));
+            return;
+        }
+        deleteNow(it, 0);
+    }
+
+    private void deleteNow(Alarms.Item it, int mission) {
         flushDelete();
         hideBar();
         deleting = it.copy();
+        deletingMission = mission;
         showBar(Tx.t("CK_DELETED"), Tx.t("NT_UNDO"), UNDO_MS);
         render();
     }
@@ -574,7 +631,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         Alarms.Item it = deleting;
         deleting = null;
         hideBar();
-        listener.delete(it);
+        listener.delete(it, deletingMission);
     }
 
     private void undo() {
@@ -590,6 +647,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     /** one quiet change: false (with the reason shown) when the list as it is cannot take it */
     private boolean quiet(String fn, JSONObject arg, String stale) {
         failed("");
+        if (arg != null && pendingMission > 0) {   // the sums of a locked sleep-proof alarm were solved for this change
+            try { arg.put("mission", pendingMission); } catch (org.json.JSONException ignored) { /* plain values */ }
+        }
         if (arg != null && listener.quiet(fn, arg)) return true;
         failed(Tx.t(stale));
         return false;
@@ -611,8 +671,26 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         return v == null ? null : v.find(id);
     }
 
+    /** the mission of the quiet change being sent now (1 after the sums of a locked sleep-proof alarm), 0 otherwise */
+    private int pendingMission;
+
+    /** a locked sleep-proof alarm: a change that holds it (S4) asks its sums first, then runs with mission 1 */
+    private boolean sumsFirst(Alarms.Item it, Runnable act) {
+        if (pendingMission > 0 || it.guard == 0 || !Alarms.guardLocked(it, System.currentTimeMillis() + offset)) return false;
+        sumsThen(true, () -> {
+            pendingMission = 1;
+            try { act.run(); } finally { pendingMission = 0; }
+        });
+        return true;
+    }
+
     /** 오늘만 끄기: the next ring of a repeating alarm is left out; a one-time alarm is switched off */
     private void skipNext(Alarms.Item it, long at) {
+        if (at > 0 && sumsFirst(it, () -> skipNow(it, at))) return;
+        skipNow(it, at);
+    }
+
+    private void skipNow(Alarms.Item it, long at) {
         long now = System.currentTimeMillis();
         if (at == 0) { quiet("alarmSet", null, "AL_SKIP_STALE"); return; }
         final String id = it.id;
@@ -635,6 +713,11 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
 
     /** 기간 정해 끄기 (`to` = the first day it rings again) or 다시 켜기 ("") of one repeating alarm */
     private void pause(Alarms.Item it, String to) {
+        if (!to.isEmpty() && sumsFirst(it, () -> pause(it, to))) return;
+        pauseNow(it, to);
+    }
+
+    private void pauseNow(Alarms.Item it, String to) {
         final String id = it.id;
         final long now = System.currentTimeMillis();
         final String was = it.pause > now + offset ? Alarms.dayKey(it.pause, 0) : "";
@@ -709,6 +792,11 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
 
     /** the switch of one alarm as a quiet change (works offline); switched on while all alarms are off, it says so */
     private void setOn(Alarms.Item it, boolean on) {
+        if (!on && sumsFirst(it, () -> setOnNow(it, false))) return;   // a locked sleep-proof alarm: switching it off asks its sums (S4)
+        setOnNow(it, on);
+    }
+
+    private void setOnNow(Alarms.Item it, boolean on) {
         boolean done = false;
         try { done = quiet("alarmSet", Alarms.onArg(it.id, on), "AL_CHANGE_STALE"); } catch (org.json.JSONException ignored) { /* plain values */ }
         if (done && on) noticeAllOff(it.id);
@@ -1021,17 +1109,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             Alarms.complete(c, id, live, "stop");
             return;
         }
-        final android.app.Dialog d = new android.app.Dialog(c, android.R.style.Theme_Material_Dialog_NoActionBar_MinWidth);
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(ui.px(20), ui.px(20), ui.px(20), ui.px(20));
-        box.setBackground(ui.round(0xff0b0c0f, 20));
-        box.addView(new AlarmMission(new java.util.Random()).view(c, () -> {
-            d.dismiss();
-            Alarms.complete(c, id, live, "stop", true);
-        }));
-        d.setContentView(box);
-        d.show();
+        sumsThen(it.guard != 0, () -> Alarms.complete(c, id, live, "stop", 1, 0));   // a sleep-proof alarm asks its GUARD_SUMS, a hard 2 its three
     }
 
     /* the open alarm: its settings in place */
@@ -1109,6 +1187,24 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (labelField.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) labelField.getParent()).removeView(labelField);
         e.addView(labelField, ui.fill());
 
+        // sleep-proof: the switch, and the lock said where it holds
+        LinearLayout gd = hrow();
+        gd.setMinimumHeight(ui.px(48));
+        TextView gw = ui.text(Tx.t("AL_GUARD"), 14, t.ink, false);
+        gw.setSingleLine(false);
+        gd.addView(gw, ui.weight(1));
+        ClockUi.Toggle gsw = toggle(it.guard != 0, Tx.t("AL_GUARD"));
+        View.OnClickListener gflip = v -> patch(it, kv("guard", it.guard != 0 ? 0 : 1));
+        gsw.setOnClickListener(gflip);
+        gd.setOnClickListener(gflip);
+        gd.setFocusable(false);
+        gd.addView(gsw, new LinearLayout.LayoutParams(ui.px(50), ui.px(48)));
+        e.addView(gd, ui.fill());
+        boolean locked = it.guard != 0 && Alarms.guardLocked(it, System.currentTimeMillis() + offset);
+        TextView gh = ui.note(locked ? Tx.t("AL_GUARD_LOCKED") : Tx.t("AL_GUARD_HINT"), t.ink2);   // shown with the switch off too: that is when it is read
+        gh.setPadding(ui.px(2), ui.px(6), 0, 0);
+        e.addView(gh);
+
         // how it rings
         e.addView(ui.caption(Tx.t("CK_HARD")));
         e.addView(ui.chipRow(new String[]{Tx.t("CK_HARD0"), Tx.t("CK_HARD1"), Tx.t("CK_HARD2")}, it.hard,
@@ -1134,11 +1230,13 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         }
         e.addView(ui.chipRow(pre, indexOf(PRE, it.pre) < 0 ? -1 : preAt, k -> patch(it, kv("pre", PRE[k]))), ui.fill());
 
-        // 다시 알림
-        e.addView(ui.caption(Tx.t("CK_SNOOZE")));
-        String[] snz = new String[SNZ.length];
-        for (int i = 0; i < SNZ.length; i++) snz[i] = Tx.t("CK_MIN", SNZ[i]);
-        e.addView(ui.chipRow(snz, indexOf(SNZ, it.snz), k -> patch(it, kv("snz", SNZ[k]))), ui.fill());
+        // 다시 알림 (none for a sleep-proof alarm: S2)
+        if (it.guard == 0) {
+            e.addView(ui.caption(Tx.t("CK_SNOOZE")));
+            String[] snz = new String[SNZ.length];
+            for (int i = 0; i < SNZ.length; i++) snz[i] = Tx.t("CK_MIN", SNZ[i]);
+            e.addView(ui.chipRow(snz, indexOf(SNZ, it.snz), k -> patch(it, kv("snz", SNZ[k]))), ui.fill());
+        }
 
         LinearLayout foot = new LinearLayout(c);
         foot.setOrientation(LinearLayout.HORIZONTAL);
@@ -1261,12 +1359,12 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         return d.getTimeInMillis();
     }
 
-    /** "7시간 12분 뒤에 울려요" from the server's next ring; null when it will not ring (off, a timer, 오늘 끄기) */
+    /** "7시간 12분 뒤에 울려요" from the server's next ring; null when it will not ring (off, a timer, 오늘 끄기 unless sleep-proof) */
     static String ringsIn(Alarms.Item it, long offset, long localNow) {
         long now = localNow + offset, next = 0;
         if (it.on && !it.timer())   // not nextAfter: its SAME_MS would pass over a ring a few seconds away
             for (long f : it.fires) if (f > now && !it.skipped(f) && (next == 0 || f < next)) next = f;
-        if (next == 0 || next < it.off) return null;
+        if (next == 0 || (next < it.off && it.guard == 0)) return null;   // a sleep-proof ring still rings in 오늘 끄기
         return timeLeft(next - now);
     }
 
@@ -1290,8 +1388,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (!it.on) parts.add(Tx.t("CK_OFF_ROW"));
         if (!days.isEmpty()) parts.add(days);
         if (it.on && next > 0 && !(it.days != 0 && it.pause > now + off)) parts.add(dayText(next, off, now));
-        if (it.hard == 1) parts.add(Tx.t("CK_HARD1"));
-        if (it.hard == 2) parts.add(Tx.t("CK_HARD2"));
+        if (it.guard != 0) parts.add(Tx.t("AL_GUARD_ROW"));
+        else if (it.hard == 1) parts.add(Tx.t("CK_HARD1"));
+        else if (it.hard == 2) parts.add(Tx.t("CK_HARD2"));
         StringBuilder s = new StringBuilder();
         for (String p : parts) s.append(s.length() > 0 ? " · " : "").append(p);
         return s.toString();

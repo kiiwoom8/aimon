@@ -41,6 +41,10 @@ final class ClockSheet extends FrameLayout {
         void patch(Alarms.Item item, JSONObject patch);
         /** after the undo time, or at once when the sheet closes */
         void delete(Alarms.Item item);
+        /** a change of a locked sleep-proof alarm: `mission` 1 once its sums are solved (the request carries it), 0 otherwise */
+        default void patch(Alarms.Item item, JSONObject patch, int mission) { patch(item, patch); }
+        /** the same for a delete of a locked sleep-proof alarm (mission 1 after its sums) */
+        default void delete(Alarms.Item item, int mission) { delete(item); }
         /** a quiet change (오늘만 끄기, 기간 정해 끄기, 모든 알람 끄기 and their 되돌리기; Alarms.quiet): false when the list cannot take it */
         default boolean quiet(String fn, JSONObject arg) { return false; }
         /** a new alarm with the same settings */

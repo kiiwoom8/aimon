@@ -107,6 +107,7 @@ final class Updater {
             if (!force && TailmonService.MOVING.get() > 0) {   // a file going up or down would be cut: the next check installs
                 return "";
             }
+            if (Alarms.busy(c)) return force ? Tx.t("AL_AFTER_ALARM") : "";   // the install ends our process: never over a ring, or just before one
             return install(c, latest);
         } catch (Exception e) {
             return Tx.t("U_NOCHECK");

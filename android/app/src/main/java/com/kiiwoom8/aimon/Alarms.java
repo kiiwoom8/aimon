@@ -44,12 +44,19 @@ final class Alarms {
     static final long REFRESH_MS = 60 * 60000L;         // the view is read again at least this often (an alarm set on a PC at night)
     static final long SAME_MS = 10000L;                 // two fires of one alarm this close are one ring (a snooze the phone and the server timed with the same press time); a 30 s timer restarted must ring
     static final int MAX_AUTO = 3;                      // an unanswered ring snoozes this many times, then it is missed (server/Alarms.js)
+    // 잠결 끄기 방지 (`guard`, docs/ANDROID.md; server/Alarms.js has the same numbers)
+    static final long GUARD_LOCK_MS = 8 * 3600000L;     // a guard alarm this close to its ring is changed or turned off only with the sums
+    static final long CHECK_MS = 7 * 60000L;            // a stop of a guard ring is followed by an awake check: it rings again this long after
+    static final long CHECK_ASK_MS = 2 * 60000L;        // 일어났어요? is asked this long before that ring
+    private static final long CHECK_ACCEPT_MS = 125000L;   // 깼어요 is taken from this long before it
+    static final int MAX_CHECK = 3;                     // after the stop of the third check's ring it is over
+    private static final long BUSY_AHEAD_MS = 30 * 60000L;   // no update install this close before a ring
 
     static final String CHANNEL_MISSED = "alarm_missed", CHANNEL_UPCOMING = "alarm_upcoming2";
     private static final int MISSED_NOTE = 7410;
     private static final long UNSKIP_LATE_MS = 30000L;   // 되돌리기 only while the ring is further ahead than this
-    private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451, NOTE_SNOOZE = 7452;   // clear of the missed cards (7410-7449)
-    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426, RC_UNSKIP = 7428, RC_OFF = 7429, RC_ON = 7430, RC_SNZ_STOP = 7431;
+    private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451, NOTE_SNOOZE = 7452, NOTE_CHECK = 7453;   // clear of the missed cards (7410-7449)
+    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426, RC_UNSKIP = 7428, RC_OFF = 7429, RC_ON = 7430, RC_SNZ_STOP = 7431, RC_CHECK = 7433, RC_AWAKE = 7435;
     static final long NOTICE_EARLY_MS = 60000L;         // a wake this much before the notice time still shows it
     static final long NOTICE_LATE_MS = 30000L;          // a notice is not shown later than this before its ring
 
@@ -69,12 +76,16 @@ final class Alarms {
         long[] skips = new long[0];  // every ring left out one by one (오늘만 끄기) and still ahead, ascending; `skip` is the first
         long[] base = new long[0];   // while it is paused or 오늘 끄기 is on: its next rings without them (다시 켜기 works offline)
         TonePart tone;               // null uses the system alarm sound
+        int guard, chk;              // guard 1: 잠결 끄기 방지 (hard is 2 then); chk: the awake check waiting at `snooze` (1-3, 0 = none)
+        String act = "", actby = ""; // the last answer, when it was pressed (actw) and the device that gave it
+        long actw;
 
         Item copy() {
             Item o = new Item();
             o.id = id; o.kind = kind; o.label = label; o.dev = dev; o.t = t; o.on = on; o.rise = rise; o.snz = snz; o.autos = autos;
             o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.snooze = snooze; o.mins = mins; o.tone = tone; o.off = off;
             o.pause = pause; o.base = base.clone(); o.skips = skips.clone();
+            o.guard = guard; o.chk = chk; o.act = act; o.actw = actw; o.actby = actby;
             return o;
         }
 
@@ -183,6 +194,11 @@ final class Alarms {
             it.days = Math.max(0, o.optInt("days"));
             it.hol = o.optInt("hol");
             it.hard = Math.max(0, Math.min(2, o.optInt("hard")));
+            it.guard = "alarm".equals(it.kind) && o.optInt("guard") != 0 ? 1 : 0;
+            it.chk = Math.max(0, o.optInt("chk"));
+            it.act = o.optString("act");
+            it.actw = o.optLong("actw");
+            it.actby = o.optString("actby");
             it.pre = o.has("pre") ? o.optInt("pre") : 30;
             it.at = o.optLong("at");
             it.live = o.optLong("live");
@@ -313,7 +329,8 @@ final class Alarms {
     /** the answer says the server did not store the change (`stored: false`, with a reason such as `stale` or `mission`; a repeat has `repeat: true` and no `stored`): the words, else null */
     static String notStored(JSONObject v) {
         if (v == null || !v.has("stored") || v.optBoolean("stored", true)) return null;
-        return "mission".equals(v.optString("reason")) ? Tx.t("AL_NEEDS_SUMS") : Tx.t("AL_CHANGE_STALE");
+        String reason = v.optString("reason");   // "guard": a 잠결 끄기 방지 alarm that is about to ring
+        return "mission".equals(reason) || "guard".equals(reason) ? Tx.t("AL_NEEDS_SUMS") : Tx.t("AL_CHANGE_STALE");
     }
 
     /** why a call failed, in words: the server's own sentence for a refusal (the 31st alarm), else the connection's */
@@ -330,7 +347,14 @@ final class Alarms {
         if (p.has("label")) it.label = p.optString("label");
         if (p.has("tone")) it.tone = TonePart.parse(p.optJSONObject("tone"));
         if (p.has("dev")) it.dev = p.optString("dev", it.dev);
-        if (p.has("hard")) it.hard = Math.max(0, Math.min(2, p.optInt("hard")));
+        if (p.has("hard")) {
+            it.hard = Math.max(0, Math.min(2, p.optInt("hard")));
+            if (it.hard < 2) it.guard = 0;   // 잠결 끄기 방지 is a sums alarm: an easier one is without it
+        }
+        if (p.has("guard")) {
+            it.guard = p.optInt("guard") != 0 && !it.timer() ? 1 : 0;
+            if (it.guard == 1) it.hard = 2;
+        }
         if (p.has("pre")) it.pre = p.optInt("pre");
         if (p.has("rise")) it.rise = p.optInt("rise") != 0;
         if (p.has("snz")) it.snz = Math.max(1, Math.min(60, p.optInt("snz")));
@@ -339,7 +363,7 @@ final class Alarms {
         if (p.has("t")) { it.t = p.optString("t"); moved = true; }
         if (p.has("days")) { it.days = Math.max(0, p.optInt("days")); moved = true; }
         if (p.has("on")) { it.on = p.optInt("on") != 0; moved = true; }
-        if (moved) { it.fires = new long[0]; it.base = new long[0]; it.skip = 0; it.skips = new long[0]; it.pause = 0; it.live = 0; if (it.days != 0) it.at = 0; }
+        if (moved) { it.fires = new long[0]; it.base = new long[0]; it.skip = 0; it.skips = new long[0]; it.pause = 0; it.live = 0; it.snooze = 0; it.chk = 0; if (it.days != 0) it.at = 0; }
         if (p.has("skipNext") && !it.timer()) {
             long now = System.currentTimeMillis();
             if (it.days == 0) it.on = p.optInt("skipNext") == 0 ? it.on || it.at > now + offset : false;
@@ -380,7 +404,7 @@ final class Alarms {
 
     /** 오늘 끄기 or the alarm's own pause holds this ring back: an alarm (never a timer) whose ring is before the end of the window */
     private static boolean silenced(Item it, long ms) {
-        return !it.timer() && ms < Math.max(it.off, it.pause);
+        return !it.timer() && ms < Math.max(it.guard == 1 ? 0 : it.off, it.pause);   // 오늘 끄기 does not hold a 잠결 끄기 방지 ring (the server's fires say which are out)
     }
 
     /** the next local 0:00 as a server ms (the window of 오늘 끄기 ends there; the server works it out the same way from the zone we send) */
@@ -517,9 +541,18 @@ final class Alarms {
             if (arg.optInt("on") != 0 && until <= now) return false;
             if (until > 0 && !arg.has("to") && off >= until) return true;   // 오늘 끄기 never shortens a longer window
             v.put("off", until);
+            // `ps`, the presses {p, u} of 오늘 끄기: a 잠결 끄기 방지 ring goes only by them (p + 8 h < ring < u), so they are kept as the server keeps them
+            JSONArray was = v.optJSONArray("ps"), presses = new JSONArray();
+            for (int i = 0; was != null && i < was.length(); i++) {
+                JSONObject w = was.optJSONObject(i);
+                long u = w == null ? 0 : Math.min(w.optLong("u"), until);   // turned back on, or shortened
+                if (u > now) presses.put(new JSONObject().put("p", w.optLong("p")).put("u", u));
+            }
+            if (until > now) presses.put(new JSONObject().put("p", now).put("u", until));
+            v.put("ps", presses);
             for (int i = 0; i < items.length(); i++) {
                 JSONObject o = items.optJSONObject(i);
-                if (o != null && o.optInt("on", 1) != 0 && !"timer".equals(o.optString("kind"))) requiet(o, until, pauseOf(o, now), now, offset, zone);
+                if (o != null && o.optInt("on", 1) != 0 && !"timer".equals(o.optString("kind"))) requiet(o, until, pauseOf(o, now), now, offset, zone, v.optJSONArray("ps"));
             }
             return true;
         }
@@ -529,12 +562,16 @@ final class Alarms {
             if (o == null || !o.optString("id").equals(arg.optString("id")) || "timer".equals(o.optString("kind"))) continue;
             boolean once = o.optInt("days") == 0, on = o.optInt("on", 1) != 0;
             long pause = pauseOf(o, now), at = patch.optLong("skipAt");
+            // a 잠결 끄기 방지 alarm that is about to ring is turned off only after the sums (judged at the time of the press)
+            boolean less = patch.has("pauseTo") ? !patch.optString("pauseTo").isEmpty()
+                    : patch.optInt("skipNext") == 1 || (patch.has("on") && patch.optInt("on") == 0);
+            if (less && arg.optInt("mission") != 1 && lockedAt(o, now)) return false;
             if (patch.has("pauseTo")) {
                 String to = patch.optString("pauseTo");
                 long until = to.isEmpty() ? 0 : dayStart(to);
                 if (once || !on || (!to.isEmpty() && until <= now)) return false;
                 o.put("pause", until);
-                requiet(o, off, until, now, offset, zone);
+                requiet(o, off, until, now, offset, zone, v.optJSONArray("ps"));
                 return true;
             }
             if (patch.optInt("skipNext") == 1) {
@@ -543,7 +580,7 @@ final class Alarms {
                 if (!on || at <= now || skips.length >= SKIPS_MAX || !has(longs(o.optJSONArray("fires")), at)) return false;
                 if (once) { o.put("on", 0).put("fires", new JSONArray()).put("snooze", 0).put("live", 0); return true; }
                 putSkips(o, merged(skips, new long[]{at}, now));
-                requiet(o, off, pause, now, offset, zone);
+                requiet(o, off, pause, now, offset, zone, v.optJSONArray("ps"));
                 return true;
             }
             if (patch.has("skipNext")) {   // 되돌리기: of that ring, or of all left out
@@ -551,7 +588,7 @@ final class Alarms {
                     if (on) return true;
                     if (o.optLong("at") <= now) return false;   // its time went by: never another day
                     o.put("on", 1).put("fires", new JSONArray().put(o.optLong("at"))).remove("base");
-                    requiet(o, off, 0, now, offset, zone);   // silent while all alarms are off, and back with them
+                    requiet(o, off, 0, now, offset, zone, v.optJSONArray("ps"));   // silent while all alarms are off, and back with them
                     return true;
                 }
                 if (!on) return true;   // an alarm that is off has no ring left out
@@ -560,13 +597,13 @@ final class Alarms {
                 for (long f : skips) if (at == 0 || f == at) back[m++] = f; else keep[n++] = f;
                 o.put("fires", merged(longs(o.optJSONArray("fires")), java.util.Arrays.copyOf(back, m), 0));
                 putSkips(o, merged(java.util.Arrays.copyOf(keep, n), new long[0], now));
-                requiet(o, off, pause, now, offset, zone);
+                requiet(o, off, pause, now, offset, zone, v.optJSONArray("ps"));
                 return true;
             }
             if (patch.has("on")) {   // the switch
                 boolean want = patch.optInt("on") != 0;
                 if (want == on) return true;
-                o.put("on", want ? 1 : 0).put("pause", 0).put("snooze", 0).put("live", 0).put("fires", new JSONArray()).remove("base");
+                o.put("on", want ? 1 : 0).put("pause", 0).put("snooze", 0).put("live", 0).put("chk", 0).put("fires", new JSONArray()).remove("base");
                 putSkips(o, new JSONArray());
                 if (!want) return true;
                 if (once && o.optLong("at") <= now) {   // a time that went by: the next one like it, where the user is
@@ -575,7 +612,7 @@ final class Alarms {
                     o.put("at", next[0]);
                 }
                 if (once) o.put("fires", new JSONArray().put(o.optLong("at")));
-                requiet(o, off, 0, now, offset, zone);
+                requiet(o, off, 0, now, offset, zone, v.optJSONArray("ps"));
                 return true;
             }
             return false;
@@ -584,6 +621,10 @@ final class Alarms {
     }
 
     private static final int SKIPS_MAX = 16;   // server/Alarms.js ALARMS_.FIRES: as many as the server lists
+
+    private static boolean lockedAt(JSONObject o, long now) throws org.json.JSONException {
+        return guardLocked(parse(new JSONObject().put("now", now).put("items", new JSONArray().put(o)), 0).items.get(0), now);
+    }
 
     private static long pauseOf(JSONObject o, long now) { return o.optLong("pause") > now ? o.optLong("pause") : 0; }
 
@@ -611,8 +652,10 @@ final class Alarms {
 
     /** the rings of one alarm after a quiet change: `base` = every coming ring we know of, `fires` = those no window holds and nobody left out.
      *  When none of them is left (a window longer than the list, or a phone offline for longer than it) the rings after it are worked out here
-     *  from the time and the days, so a phone that stays offline rings when the window ends. */
-    private static void requiet(JSONObject o, long off, long pause, long now, long offset, java.util.TimeZone zone) throws org.json.JSONException {
+     *  from the time and the days, so a phone that stays offline rings when the window ends.
+     *  A 잠결 끄기 방지 alarm loses to 오늘 끄기 only the rings a press in `ps` reaches: more than 8 h after it. */
+    private static void requiet(JSONObject o, long off, long pause, long now, long offset, java.util.TimeZone zone, JSONArray ps) throws org.json.JSONException {
+        boolean guard = o.optInt("guard") != 0;
         long until = Math.max(off, pause), snooze = o.optLong("snooze");
         long[] skips = skipsOf(o, now), fires = longs(o.optJSONArray("fires")), rang = new long[fires.length], ahead = new long[fires.length];
         int n = 0, m = 0;
@@ -622,13 +665,32 @@ final class Alarms {
         }
         // while a window is open `base` is the whole list, also once it has run out: `fires` then starts after the window
         JSONArray all = o.has("base") ? merged(longs(o.optJSONArray("base")), new long[0], now) : merged(java.util.Arrays.copyOf(ahead, m), skips, now);
-        long[] every = longs(all), after = left(every, until, skips);
-        if (after.length == 0 && o.optInt("days") != 0)
-            after = left(regular(o.optString("t"), o.optInt("days"), Math.max(until, now + 1), 16, zone), until, skips);
+        long hold = guard ? pause : until;   // what holds back a ring that goes or waits, whatever its time
+        long[] every = longs(all), after = left(every, hold, skips);
+        if (guard) after = unpressed(after, ps);
+        if (after.length == 0 && o.optInt("days") != 0) {
+            after = left(regular(o.optString("t"), o.optInt("days"), Math.max(hold, now + 1), 16, zone), hold, skips);
+            if (guard) after = unpressed(after, ps);
+        }
         JSONArray list = merged(java.util.Arrays.copyOf(rang, n), after, 0);
-        o.put("fires", snooze > now && snooze >= until ? merged(longs(list), new long[]{snooze}, 0) : list);
-        if (o.optLong("live") > now && (o.optLong("live") < until || has(skips, o.optLong("live")))) o.put("live", 0);
+        o.put("fires", snooze > now && snooze >= hold ? merged(longs(list), new long[]{snooze}, 0) : list);
+        if (o.optLong("live") > now && (o.optLong("live") < hold || has(skips, o.optLong("live")))) o.put("live", 0);
         if (until > 0) o.put("base", all); else o.remove("base");
+    }
+
+    /** the rings of a 잠결 끄기 방지 alarm that no press of 오늘 끄기 takes: a press at p until u takes those with p + 8 h < ring < u */
+    private static long[] unpressed(long[] rings, JSONArray ps) {
+        long[] out = new long[rings.length];
+        int n = 0;
+        for (long x : rings) {
+            boolean taken = false;
+            for (int i = 0; ps != null && i < ps.length(); i++) {
+                JSONObject w = ps.optJSONObject(i);
+                if (w != null && x > w.optLong("p") + GUARD_LOCK_MS && x < w.optLong("u")) taken = true;
+            }
+            if (!taken) out[n++] = x;
+        }
+        return java.util.Arrays.copyOf(out, n);
     }
 
     /** the rings from `until` on that nobody left out */
@@ -868,7 +930,7 @@ final class Alarms {
                     .setOnlyAlertOnce(true)
                     .setTimeoutAfter(Math.max(1000L, f.at - server))
                     .setContentIntent(PendingIntent.getActivity(app, RC_OPEN, noticeOpen(app, f), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-            if (!f.item.skipped(f.at)) {
+            if (!f.item.skipped(f.at) && !guardLocked(f.item, server)) {   // 잠결 끄기 방지: no one-tap skip
                 Intent skip = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SKIP).putExtra("id", f.item.id).putExtra("at", f.at)
                         .putExtra("device", Account.device(app))   // the account the notice was shown for
                         .setData(noticeData(f.item.id, f.at));   // one intent per alarm: a second notice must not take the first one's button
@@ -910,6 +972,7 @@ final class Alarms {
             java.util.Set<String> waiting = new java.util.HashSet<>();
             if (v != null) for (Item it : v.items) {   // (off today: snoozeWaits is false for a silenced one; one after the window still gets its notice)
                 if (it.timer() || !it.phoneRings() || it.snooze <= server || !snoozeWaits(it)) continue;
+                if (it.chk > 0 && it.snooze - server <= CHECK_ASK_MS) continue;   // 일어났어요? says it instead
                 waiting.add(it.id);
                 Notification.Builder nb = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
                         .setContentTitle(Tx.t("AQ_SNZ_PENDING", clock(it.snooze)))
@@ -1322,6 +1385,8 @@ final class Alarms {
             am.cancel(upcomingIntent(app, "", 0));
             noticeDone(app);
             snoozeNotices(app, null, 0);   // every waiting 다시 알림 notice goes too
+            checks(app, null, 0);
+            if (!AlarmRing.ringing()) AlarmRing.over(app);
             return;
         }
         long localNow = System.currentTimeMillis();
@@ -1361,6 +1426,8 @@ final class Alarms {
                 }
             }
         }
+        AlarmRing.recover(app);   // a ring that was killed (a reboot, an update, the system) starts again
+        checks(app, v, localNow);
         if (v != null && !locked) dropStaleNotice(app, v);
         // the notice of the next alarm, `pre` minutes before it: an exact wake when Android lets us (a notice past its time is woken one second ahead)
         Fire notice = v == null || locked ? null : upcoming(app, v, localNow);   // none while locked: its skip needs the account
@@ -1483,13 +1550,24 @@ final class Alarms {
 
     /** `mins`: the length of 다시 알림 picked at the ring (1-60; 0 = the alarm's own) */
     static void complete(Context c, String id, long at, String act, boolean mission, int mins) {
+        complete(c, id, at, act, mission ? 1 : 0, mins);
+    }
+
+    /** `mission`: 1 = the sums were solved, 2 = 비상 해제 (the long hold). A guard alarm takes no `snooze`; its stop leaves an awake check. */
+    static void complete(Context c, String id, long at, String act, int mission, int mins) {
         final Context app = c.getApplicationContext();
         View seen = cached(app);
         Item known = seen == null ? null : seen.find(id);
         if (known != null && known.hard() && ("auto".equals(act) || "missed".equals(act))) return;
+        if (known != null && known.guard == 1 && "snooze".equals(act)) return;
         markHandled(app, id, at);
         final long w = System.currentTimeMillis() + offsetOf(app);   // when the button was pressed, on the server clock
         editLocal(app, id, at, w, act, mins);
+        send(app, id, at, act, w, mission, mins);
+    }
+
+    /** an answer put into the outbox, the screens and AlarmManager told, and sent */
+    private static void send(Context app, String id, long at, String act, long w, int mission, int mins) {
         try {
             synchronized (Alarms.class) {
                 JSONArray old = outbox(app), a = new JSONArray();
@@ -1500,7 +1578,7 @@ final class Alarms {
                     if (e != null) a.put(e);
                 }
                 JSONObject entry = new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", act).put("w", w);
-                if (mission && "stop".equals(act)) entry.put("mission", 1);
+                if (mission > 0 && "stop".equals(act)) entry.put("mission", mission);
                 if (mins > 0 && "snooze".equals(act)) entry.put("mins", mins);
                 a.put(entry);
                 outboxPut(app, a);
@@ -1555,7 +1633,7 @@ final class Alarms {
                 try {
                     JSONObject arg = quiet ? e.optJSONObject("arg") : new JSONObject().put("req", req).put("id", e.optString("id"))
                             .put("at", e.optLong("at")).put("act", e.optString("act")).put("w", e.optLong("w"));
-                    if (e.optInt("mission") == 1) arg.put("mission", 1);
+                    if (e.optInt("mission") > 0) arg.put("mission", e.optInt("mission"));
                     if (e.optInt("mins") > 0) arg.put("mins", e.optInt("mins"));
                     v = call(app, owner, quiet ? e.optString("fn") : "alarmDone", arg, 20000);
                 } catch (Exception ex) {
@@ -1565,9 +1643,7 @@ final class Alarms {
                 }
                 if (!Account.owns(app, owner)) break;   // the answer is for the account that went
                 outboxRemove(app, req);
-                if (v != null && v.has("stored") && !v.optBoolean("stored", true) && "mission".equals(v.optString("reason")))
-                    unhandle(app, e.optString("id"), e.optLong("at"));   // the server kept a hard 2 ring live: it is not answered
-                if (quiet && (v == null || "stale".equals(v.optString("reason")))) quietRefused(app, e);
+                refused(app, e, v);
                 if (v != null) store(app, owner, v);   // the entries still waiting are put onto it again (store)
             }
             if (refused && drained) { try { fetch(app, 20000); } catch (Exception ignored) { /* the cached view stays */ } }
@@ -1576,6 +1652,19 @@ final class Alarms {
         }
         schedule(app);
         if (drained && outboxSize(app) > 0) NET.execute(() -> flush(app));   // one was added as this one ended
+    }
+
+    /** what the server's answer `v` (null: the alarm is gone) to the sent entry `e` leaves to do here when it did not store it */
+    static void refused(Context app, JSONObject e, JSONObject v) {
+        boolean quiet = e.has("fn");
+        String why = v == null ? "" : v.optString("reason");
+        if (v != null && v.has("stored") && !v.optBoolean("stored", true)) {
+            String act = e.optString("act");
+            // not taken: the fire (a hard 2 ring kept live, a refused 깼어요) is not answered, so it rings. A `missed` or `auto`
+            // refused stays handled, else it would be told again and again
+            if ("mission".equals(why) || (!quiet && !"missed".equals(act) && !"auto".equals(act))) unhandle(app, e.optString("id"), e.optLong("at"));
+        }
+        if (quiet && (v == null || "stale".equals(why) || "guard".equals(why))) quietRefused(app, e);
     }
 
     /** the server did not take a quiet change it was sent (the alarm was edited or deleted elsewhere, or its day is over): the view goes back to
@@ -1613,19 +1702,159 @@ final class Alarms {
                     }
                 } else if ("stop".equals(act)) {
                     long sn = o.optLong("snooze");
+                    if (o.optInt("chk") > 0 && sn > at + SAME_MS) break;   // an older fire: its awake check waits already (server/Alarms.js keeps it)
                     if (sn > 0 && at >= sn - SAME_MS) {   // the waiting 다시 알림 is turned off
                         JSONArray keep = new JSONArray();
                         for (long x : longs(o.optJSONArray("fires"))) if (Math.abs(x - sn) > SAME_MS) keep.put(x);
                         o.put("fires", keep).put("snooze", 0);
                     }
                     if ("timer".equals(o.optString("kind"))) items.remove(i);
+                    else if (o.optInt("guard") != 0) checkLocal(o, at, sn, w > 0 ? w : System.currentTimeMillis() + p.getLong("alarmsOff", 0));
                     else if (o.optInt("days") == 0) o.put("on", 0);
+                } else if ("awake".equals(act)) {
+                    long sn = o.optLong("snooze");
+                    if (o.optInt("chk") > 0 && Math.abs(sn - at) <= SAME_MS && w >= sn - CHECK_ACCEPT_MS && w < sn) {
+                        JSONArray keep = new JSONArray();
+                        for (long x : longs(o.optJSONArray("fires"))) if (Math.abs(x - sn) > SAME_MS) keep.put(x);
+                        o.put("fires", keep).put("snooze", 0).put("chk", 0);
+                        if (o.optInt("days") == 0) o.put("on", 0);
+                    }
                 }
                 if (at >= o.optLong("live")) o.put("live", 0);   // answered: nothing is live (a 다시 알림 is a later fire)
                 break;
             }
             p.edit().putString("alarmsView", v.toString()).apply();
         } catch (Exception ignored) { /* no view yet: nothing to edit */ }
+    }
+
+    /** the stop of a guard ring `at` (pressed at `w`) does not end it: an awake check `CHECK_MS` on, until the third one's ring is stopped */
+    private static void checkLocal(JSONObject o, long at, long pending, long w) throws org.json.JSONException {
+        if (o.optInt("chk") == 0 && o.optLong("ack") >= at) return;   // a replay onto a view that has this stop already, the last one of its round
+        int chk = pending > 0 && Math.abs(pending - at) <= SAME_MS ? o.optInt("chk") : 0;   // another fire than the check's: a new round
+        o.put("ack", Math.max(o.optLong("ack"), at));   // every stop, as the server: a second stop of this ring after 깼어요 starts no new check
+        if (chk >= MAX_CHECK) {
+            o.put("chk", 0);
+            if (o.optInt("days") == 0) o.put("on", 0);
+            return;
+        }
+        long ring = Math.max(w, at) + CHECK_MS;
+        JSONArray f = o.optJSONArray("fires");
+        if (f == null) f = new JSONArray();
+        f.put(ring);
+        o.put("fires", f).put("snooze", ring).put("chk", chk + 1).put("on", 1);
+    }
+
+    /* ------------------------------------------------------------ 잠결 끄기 방지 */
+
+    /** a guard alarm that is on and rings, waits (다시, the awake check) or rings within 8 h: turning it off or moving it takes the sums */
+    static boolean guardLocked(Item it, long serverNow) {
+        if (it.guard == 0 || !it.on || it.timer()) return false;
+        if (it.live > 0 || it.snooze > 0 || it.chk > 0) return true;
+        for (long f : it.fires) if (f > serverNow - SAME_MS && f - serverNow <= GUARD_LOCK_MS) return true;
+        return false;
+    }
+
+    /** the awake check that is open now (일어났어요?, the earliest): its item, and `at` = the ring it stands before; null when none */
+    static Fire checkNow(Context c) {
+        if (!moduleOn(c)) return null;
+        View v = cached(c);
+        if (v == null) return null;
+        long server = System.currentTimeMillis() + v.offset;
+        Fire best = null;
+        for (Item it : v.items) {
+            if (it.chk <= 0 || !it.on || server < it.snooze - CHECK_ASK_MS || server >= it.snooze) continue;
+            if (best == null || it.snooze < best.at) best = new Fire(it, it.snooze);
+        }
+        return best;
+    }
+
+    /** 일어났어요?: a notice for every check that is open (this phone's alarms or not), an exact wake for the next one to open */
+    private static void checks(Context app, View v, long localNow) {
+        Intent wakeUp = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.CHECK);
+        PendingIntent pi = PendingIntent.getBroadcast(app, RC_CHECK, wakeUp, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        java.util.Set<String> open = new java.util.HashSet<>();
+        long next = 0;
+        if (v != null) for (Item it : v.items) {
+            long server = localNow + v.offset;
+            if (it.chk <= 0 || !it.on || it.snooze <= server) continue;
+            if (server >= it.snooze - CHECK_ASK_MS) {
+                open.add(it.id);
+                askCheck(app, it, server);
+            } else {
+                long when = it.snooze - CHECK_ASK_MS - v.offset;
+                if (next == 0 || when < next) next = when;
+            }
+        }
+        if (next == 0) {
+            AlarmManager am = app.getSystemService(AlarmManager.class);
+            if (am != null) am.cancel(pi);
+        } else {
+            AlarmRing.wake(app, next, pi);
+        }
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            for (android.service.notification.StatusBarNotification sbn : nm.getActiveNotifications()) {
+                String tag = sbn.getTag();
+                if (sbn.getId() == NOTE_CHECK && tag != null && !open.contains(tag)) nm.cancel(tag, NOTE_CHECK);
+            }
+        } catch (RuntimeException ignored) { /* notifications are off */ }
+    }
+
+    /** once per check: a heads-up notice with 깼어요 and a full-screen AlarmActivity (opened at once where the overlay permission allows) */
+    private static void askCheck(Context app, Item it, long server) {
+        SharedPreferences p = Account.cache(app);
+        if (p.getLong("alarmsAsked:" + it.id, 0) == it.snooze) return;
+        p.edit().putLong("alarmsAsked:" + it.id, it.snooze).apply();
+        Intent open = new Intent(app, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("check", true).setData(noticeData(it.id, it.snooze));
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel("alarm_check", Tx.t("AL_CHECK_TITLE"), NotificationManager.IMPORTANCE_HIGH));
+            PendingIntent full = PendingIntent.getActivity(app, RC_CHECK, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            Intent yes = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.AWAKE).putExtra("id", it.id).putExtra("at", it.snooze)
+                    .setData(noticeData(it.id, it.snooze));
+            nm.notify(it.id, NOTE_CHECK, new Notification.Builder(app, "alarm_check")
+                    .setSmallIcon(R.drawable.ic_tailmon)
+                    .setContentTitle(Tx.t("AL_CHECK_TITLE"))
+                    .setContentText(Tx.t("AQ_SNZ_PENDING", clock(it.snooze)))
+                    .setCategory(Notification.CATEGORY_ALARM)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setTimeoutAfter(Math.max(1000L, it.snooze - server))
+                    .setContentIntent(full)
+                    .setFullScreenIntent(full, true)
+                    .addAction(action(app, Tx.t("AL_AWAKE"), PendingIntent.getBroadcast(app, RC_AWAKE, yes, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)))
+                    .build());
+        } catch (RuntimeException ignored) { /* notifications are off: the ring at the end of the check still comes */ }
+        try { if (android.provider.Settings.canDrawOverlays(app)) app.startActivity(open); }
+        catch (RuntimeException ignored) { /* the notice is there */ }
+    }
+
+    /** a ring goes, a check waits or a ring is close: not a moment to install an update (it ends our process) */
+    static boolean busy(Context c) {
+        if (AlarmRing.ringing()) return true;
+        if (!moduleOn(c)) return false;
+        View v = cached(c);
+        if (v == null) return false;
+        long server = System.currentTimeMillis() + v.offset;
+        for (Item it : v.items) {
+            if (!it.phoneRings()) continue;
+            if (it.chk > 0 && it.snooze > server - RING_LATE_MS) return true;
+            for (long t : times(it)) if (t - server < BUSY_AHEAD_MS && server - t < RING_LATE_MS && !handled(c, it.id, t)) return true;
+        }
+        return false;
+    }
+
+    /** 깼어요: the awake check of (id, at) is answered and the alarm is done; false when that check is not open (any more) */
+    static boolean awake(Context c, String id, long at) {
+        final Context app = c.getApplicationContext();
+        View v = cached(app);
+        Item it = v == null ? null : v.find(id);
+        long w = System.currentTimeMillis() + offsetOf(app);
+        if (it == null || it.chk <= 0 || Math.abs(it.snooze - at) > SAME_MS || w < it.snooze - CHECK_ACCEPT_MS || w >= it.snooze) return false;
+        markHandled(app, id, it.snooze);
+        editLocal(app, id, it.snooze, w, "awake", 0);
+        send(app, id, it.snooze, "awake", w, 0, 0);
+        return true;
     }
 
     /* ------------------------------------------------------------ 놓친 알람 */

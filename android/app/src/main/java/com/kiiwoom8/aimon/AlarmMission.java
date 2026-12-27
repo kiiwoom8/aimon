@@ -3,6 +3,7 @@ package com.kiiwoom8.aimon;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -21,7 +22,9 @@ import java.util.Random;
    here (AlarmActivity holds one while the ring lasts), so turning the phone over does not hand out an easier sum. The same
    panel is drawn on the ringing screen and in the list's dialog for an alarm that was never turned off. */
 final class AlarmMission {
-    static final int SUMS = 3;
+    static final int SUMS = 3;          // a hard 2 alarm
+    static final int GUARD_SUMS = 5;    // a sleep-proof alarm (`guard` 1)
+    static final long WAIT_MS = 3000;   // a sleep-proof alarm: after a wrong number the keys wait this long
 
     /** one sum: its text and four different non-negative numbers, one of them the answer */
     static final class Sum {
@@ -32,19 +35,36 @@ final class AlarmMission {
     }
 
     private final Random rnd;
+    private final int sums;
+    private final boolean waitOnWrong;
     private Sum sum;
     private int solved;
     private boolean wrong, done;
+    private long waitUntil;   // elapsedRealtime until which the keys do not answer (a sleep-proof alarm's wrong number)
 
     AlarmMission(Random r) {
+        this(r, SUMS, false);
+    }
+
+    /** `sums` in a row; `waitOnWrong` makes a wrong number hold the keys for WAIT_MS before the new sums show */
+    AlarmMission(Random r, int sums, boolean waitOnWrong) {
         rnd = r;
+        this.sums = sums;
+        this.waitOnWrong = waitOnWrong;
         sum = make(rnd);
     }
 
     Sum sum() { return sum; }
     int solved() { return solved; }
+    int sums() { return sums; }
     boolean wrong() { return wrong; }
     boolean done() { return done; }
+
+    /** ms left before the keys answer again (0 when they do) */
+    long waitLeft() {
+        long left = waitUntil - SystemClock.elapsedRealtime();
+        return left > 0 ? left : 0;
+    }
 
     /** the number touched: true when it was the right one of the last sum (the mission is done) */
     boolean pick(int value) {
@@ -53,11 +73,12 @@ final class AlarmMission {
             solved = 0;
             wrong = true;
             sum = make(rnd);
+            if (waitOnWrong) waitUntil = SystemClock.elapsedRealtime() + WAIT_MS;
             return false;
         }
         wrong = false;
         solved++;
-        if (solved >= SUMS) {
+        if (solved >= sums) {
             done = true;
             return true;
         }
@@ -117,7 +138,7 @@ final class AlarmMission {
             this.onDone = onDone;
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView title = label(c, Tx.t("AL_MISSION", SUMS), 15, 0xffb7c9cb, false);
+            TextView title = label(c, Tx.t("AL_MISSION", sums), 15, 0xffb7c9cb, false);
             addView(title, new LayoutParams(-1, -2));
             step = label(c, "", 13, 0xff75c8be, true);
             LayoutParams sp = new LayoutParams(-1, -2);
@@ -161,22 +182,28 @@ final class AlarmMission {
         }
 
         private void touched(int k) {
-            if (done) return;
+            if (done || waitLeft() > 0) return;
             boolean finished = pick(sum.options[k]);
             draw();
             if (finished && onDone != null) onDone.run();
         }
 
         private void draw() {
-            step.setText(Tx.t("AL_MISSION_STEP", Math.min(SUMS, solved + 1), SUMS));
+            step.setText(Tx.t("AL_MISSION_STEP", Math.min(sums, solved + 1), sums));
             text.setText(sum.text + " = ?");
             for (int i = 0; i < 4; i++) {
                 keys[i].setText(String.valueOf(sum.options[i]));
                 keys[i].setContentDescription(sum.text + " = " + sum.options[i]);
             }
+            long left = waitLeft();
+            for (Button b : keys) b.setEnabled(left == 0);
             note.setText(wrong ? Tx.t("AL_MISSION_WRONG") : "");
             note.setVisibility(wrong ? View.VISIBLE : View.INVISIBLE);
+            removeCallbacks(redraw);
+            if (left > 0) postDelayed(redraw, left);   // the keys answer again when the wait is over
         }
+
+        private final Runnable redraw = this::draw;
     }
 
     private static TextView label(Context c, String s, int sp, int colour, boolean bold) {

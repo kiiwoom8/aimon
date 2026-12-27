@@ -16,6 +16,8 @@ public class AlarmReceiver extends BroadcastReceiver {
     static final String OFF = "com.kiiwoom8.aimon.ALARM_OFF", ON = "com.kiiwoom8.aimon.ALARM_ON";   // 오늘 끄기 and its 되돌리기
     static final String STOP = "com.kiiwoom8.aimon.ALARM_STOP", SNOOZE = "com.kiiwoom8.aimon.ALARM_SNOOZE";
     static final String SNZ_STOP = "com.kiiwoom8.aimon.ALARM_SNZ_STOP";   // 지금 끄기 on the notice of a waiting 다시 알림
+    static final String WATCH = "com.kiiwoom8.aimon.ALARM_WATCH", TIMEOUT = "com.kiiwoom8.aimon.ALARM_TIMEOUT";
+    static final String CHECK = "com.kiiwoom8.aimon.ALARM_CHECK", AWAKE = "com.kiiwoom8.aimon.ALARM_AWAKE";
 
     @Override
     public void onReceive(final Context c, Intent i) {
@@ -76,6 +78,21 @@ public class AlarmReceiver extends BroadcastReceiver {
                 }, "aimon-alarm-off").start();
                 break;
             }
+            case WATCH:   // the watchdog of a ring (AlarmRing): still going, or killed
+                AlarmRing.watchdog(app, i.getStringExtra("id"), i.getLongExtra("at", 0));
+                break;
+            case TIMEOUT:   // the time of a ring that only has its notification
+                Tx.init(app);
+                AlarmRing.timedOut(app, i.getStringExtra("id"), i.getLongExtra("at", 0));
+                break;
+            case CHECK:   // 잠결 끄기 방지: an awake check opens now (schedule asks 일어났어요?)
+                Tx.init(app);
+                Alarms.schedule(app);
+                break;
+            case AWAKE:   // 깼어요 on that notice
+                Tx.init(app);
+                Alarms.awake(app, i.getStringExtra("id"), i.getLongExtra("at", 0));
+                break;
             case SNZ_STOP:
                 Tx.init(app);
                 Alarms.snoozeStop(app, i.getStringExtra("id"), i.getLongExtra("at", 0));
