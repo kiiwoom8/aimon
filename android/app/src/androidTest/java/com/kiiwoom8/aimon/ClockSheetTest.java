@@ -661,22 +661,25 @@ public class ClockSheetTest {
             long now = System.currentTimeMillis();
             Alarms.Item it = item("a", "07:00", 127, true);
             it.fires = new long[] {dayAt(6, 7, 0), dayAt(7, 7, 0)};
+            Alarms.Item later = item("b", "08:00", 127, true);
+            later.fires = new long[] {dayAt(8, 8, 0)};
+            List<Alarms.Item> both = one(it);
+            both.add(later);
             page.setOff(dayAt(5, 0, 0));
-            page.setItems(one(it), new ArrayList<>(), 0);
+            page.setItems(both, new ArrayList<>(), 0);
             layout(s[0], 1080, 2200);
             assertTrue("until when", shows(s[0], Tx.t("AQ_OFF_BAR", ClockAlarms.dayText(dayAt(6, 7, 0), 0, now), clock(c, "07:00"))));
             assertEquals("one 다시 켜기, above the list", 1, texts(s[0], Tx.t("AL_OFF_BACK")).size());
             assertFalse("nothing more to turn off", shows(s[0], Tx.t("AQ_OFF_ALL")) || shows(s[0], Tx.t("AQ_JUST_DAY", ClockAlarms.dayText(dayAt(6, 7, 0), 0, now))));
-            // switched on while all are off: its row says so too, with no button of its own
-            page.noticeAllOff("a");
-            page.setItems(one(it), new ArrayList<>(), 0);
+            // switched on while all are off: its row says so too, with its own next ring and no button
+            page.noticeAllOff("b");
+            page.setItems(both, new ArrayList<>(), 0);
             layout(s[0], 1080, 2200);
-            View row = (View) all(s[0], v -> v instanceof ClockUi.Toggle).get(0).getParent();
-            String bar = Tx.t("AQ_OFF_BAR", "", "");
-            String start = bar.substring(0, bar.indexOf('\u00b7'));   // the words before "·", the same with and without a time
-            assertEquals("the row says all alarms are off", 1,
-                    all(row, v -> v instanceof TextView && ((TextView) v).getText().toString().startsWith(start)).size());
-            assertTrue("and has no 다시 켜기", texts(row, Tx.t("AL_OFF_BACK")).isEmpty());
+            List<View> lines = texts(s[0], Tx.t("AQ_OFF_BAR", ClockAlarms.dayText(dayAt(8, 8, 0), 0, now), clock(c, "08:00")));
+            assertEquals("the row names this alarm's ring", 1, lines.size());
+            View row = (View) lines.get(0).getParent().getParent();   // the line, the row's words, the row
+            assertFalse("the row has its switch", all(row, v -> v instanceof ClockUi.Toggle).isEmpty());
+            assertTrue("and no 다시 켜기", texts(row, Tx.t("AL_OFF_BACK")).isEmpty());
         });
     }
 

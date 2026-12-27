@@ -873,9 +873,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             }
         }
         if (offNew.contains(it.id) && offUntil > now + off) {   // decision 6: switched on or saved while all alarms are off
-            Alarms.View av = Alarms.cached(c);
+            long mine = Alarms.nextRegular(it, off, now);   // this alarm's own next ring, not the account's first
             // no 다시 켜기 here: on a row it reads as "only this one", but it turns every alarm on (the bar above has it)
-            TextView quietLine = ui.note(offText(av == null ? null : Alarms.nextAlarm(av, now), now), t.ink2);
+            TextView quietLine = ui.note(offText(mine > 0 ? new Alarms.Fire(it, mine) : null, now), t.ink2);
             quietLine.setPadding(0, ui.px(4), 0, ui.px(4));
             body.addView(quietLine);
         }
