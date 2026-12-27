@@ -46,6 +46,27 @@ static BOOL trace_path(WCHAR *out, DWORD cch)
     return TRUE;
 }
 
+// What the server has of the phones' trails, beside this PC's own file. The one before it stays until the new one is whole.
+BOOL alarm_trace_phone(const char *text)
+{
+    WCHAR path[APP_PATH_MAX], to[APP_PATH_MAX + 8], tmp[APP_PATH_MAX + 16];
+    DWORD len = (DWORD)strlen(text), wrote = 0;
+    BOOL ok;
+    HANDLE f;
+    if (!trace_path(path, APP_PATH_MAX)) return FALSE;
+    _snwprintf(to, APP_PATH_MAX + 8, L"%ls.phone", path);
+    to[APP_PATH_MAX + 7] = 0;
+    _snwprintf(tmp, APP_PATH_MAX + 16, L"%ls.phone.tmp", path);
+    tmp[APP_PATH_MAX + 15] = 0;
+    f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+    ok = WriteFile(f, text, len, &wrote, NULL) && wrote == len;
+    CloseHandle(f);
+    if (ok) ok = MoveFileExW(tmp, to, MOVEFILE_REPLACE_EXISTING);
+    if (!ok) DeleteFileW(tmp);
+    return ok;
+}
+
 static void trace_rotate(const WCHAR *path)
 {
     WIN32_FILE_ATTRIBUTE_DATA fa;

@@ -233,6 +233,40 @@ function alarmsView_(aid) {
     off: offUntil, ps: doc.off.reduce(function (l, w) { return l.concat(w.ps.filter(function (q) { return q.u > now; })); }, []), items: items };   // ps: the presses, for a phone offline (guard)
 }
 
+/* The phones' alarm trails (AlarmTrace.java; docs/SERVER.md "알람"): the end of each phone's file as it last sent it, replaced whole,
+   for tools/alarm_trace.py on the account's PC. It changes no list and wakes no `wait`. Steps and times only: a line that is not one
+   (an alarm's name, say) is not kept. Under `at:`, out of the documents (`o:`), the reports (`r:`) and the backup. */
+var TRAIL_MAX_ = 7200;   // characters; with its tabs escaped still under a property's 9,000 bytes
+var TRAIL_LINE_ = /^\d{13}\t[0-9: -]{19}\tphone\t[a-z_]{1,12}\t[A-Za-z0-9_-]{1,24}\t\d{1,13}\t[A-Za-z0-9_=.: -]{1,96}$/;
+function trailKey_(aid, device) { return 'at:' + aid + ':' + devPath_(device); }
+
+function trailPut_(me, a) {
+  if (me.kind !== 'android') throw new Error('invalid_argument: a phone sends its trail');
+  if (!a || typeof a.text !== 'string' || a.text.length > 4 * TRAIL_MAX_) throw new Error('invalid_argument: text');
+  rateLimit_('trail', me.account, me.device);
+  var rows = a.text.split('\n').filter(function (r) { return TRAIL_LINE_.test(r); }), n = 0, i = rows.length;
+  while (i > 0 && n + rows[i - 1].length + 1 <= TRAIL_MAX_) n += rows[--i].length + 1;   // the newest whole lines
+  rows = rows.slice(i);
+  write_(trailKey_(me.account, me.device), { at: Date.now(), text: rows.map(function (r) { return r + '\n'; }).join('') });
+  return { kept: rows.length };
+}
+
+/* {at, text}: all the phones' lines, `phone:<device>` when there are several, and a `synced` line with each one's last sending.
+   `since` (the `at` it has): the text only when something newer came */
+function trailGet_(aid, a) {
+  var acct = read_('a:' + aid) || { devs: {} }, at = 0;
+  var got = Object.keys(acct.devs).filter(function (id) { return acct.devs[id].kind === 'android'; }).map(function (id) {
+    var d = read_(trailKey_(aid, id));
+    return d && { id: id, at: Number(d.at) || 0, text: String(d.text || '') };
+  }).filter(Boolean);
+  got.forEach(function (d) { at = Math.max(at, d.at); });
+  if (a && Number(a.since) === at) return { at: at };
+  return { at: at, text: got.map(function (d) {
+    var src = got.length > 1 ? 'phone:' + d.id.replace(/^android:/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 6) : 'phone';
+    return d.text.replace(/\tphone\t/g, '\t' + src + '\t') + d.at + '\t-\t' + src + '\tsynced\t-\t0\t-\n';
+  }).join('') };
+}
+
 function alarmsSeq_(aid) { var d = read_(docKey_(aid, 'alarms')); return d ? Number(d.seq) || 0 : 0; }
 
 function alarmInt_(v, lo, hi) {

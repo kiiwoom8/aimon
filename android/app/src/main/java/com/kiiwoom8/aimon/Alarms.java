@@ -1387,16 +1387,19 @@ final class Alarms {
             snoozeNotices(app, null, 0);   // every waiting 다시 알림 notice goes too
             checks(app, null, 0);
             if (!AlarmRing.ringing()) AlarmRing.over(app);
+            AlarmTrace.armed(app, "", 0, false, (id, at) -> false);
             return;
         }
         long localNow = System.currentTimeMillis();
         View v = cached(app);
         long next = 0, ringAt = 0;
         String nextId = "";
+        List<Fire> plan = new ArrayList<>();
         boolean watch = false;   // a hard ring goes: the view is read often, so a ring the system killed starts again
         if (v != null) {
             long server = localNow + v.offset;
-            for (Fire f : pending(app, v, localNow)) {
+            plan = pending(app, v, localNow);
+            for (Fire f : plan) {
                 if (AlarmRing.rings(f.item.id, f.at)) { watch = true; continue; }   // it rings now (a hard one stays unanswered, so it is still pending)
                 if (f.item.hard()) {
                     if (server - f.at > HARD_START_MS) { forgotten(app, f); continue; }
@@ -1426,6 +1429,11 @@ final class Alarms {
                 }
             }
         }
+        final List<Fire> planned = plan;
+        AlarmTrace.armed(app, nextId, ringAt, next != 0 && armed, (id, at) -> {
+            for (Fire f : planned) if (f.item.id.equals(id) && Math.abs(f.at - at) <= SAME_MS) return true;
+            return false;
+        });
         AlarmRing.recover(app);   // a ring that was killed (a reboot, an update, the system) starts again
         checks(app, v, localNow);
         if (v != null && !locked) dropStaleNotice(app, v);
@@ -1490,6 +1498,7 @@ final class Alarms {
             MAIN.post(() -> AlarmRing.check(app));   // a ring that only has its notification ends when the view no longer has it
         }
         schedule(app);
+        AlarmTrace.send(app);
     }
 
     private static final ExecutorService NET = Executors.newSingleThreadExecutor();
@@ -1587,7 +1596,7 @@ final class Alarms {
         Runnable w2 = watcher;
         if (w2 != null) MAIN.post(w2);   // the open list shows it turned off
         schedule(app);
-        NET.execute(() -> flush(app));
+        NET.execute(() -> { flush(app); AlarmTrace.send(app); });
     }
 
     private static final java.util.concurrent.atomic.AtomicBoolean FLUSHING = new java.util.concurrent.atomic.AtomicBoolean();
@@ -1662,7 +1671,10 @@ final class Alarms {
             String act = e.optString("act");
             // not taken: the fire (a hard 2 ring kept live, a refused 깼어요) is not answered, so it rings. A `missed` or `auto`
             // refused stays handled, else it would be told again and again
-            if ("mission".equals(why) || (!quiet && !"missed".equals(act) && !"auto".equals(act))) unhandle(app, e.optString("id"), e.optLong("at"));
+            if ("mission".equals(why) || (!quiet && !"missed".equals(act) && !"auto".equals(act))) {
+                unhandle(app, e.optString("id"), e.optLong("at"));
+                AlarmTrace.log(app, "refused", e.optString("id"), e.optLong("at"), "act=" + act + " why=" + why);
+            }
         }
         if (quiet && (v == null || "stale".equals(why) || "guard".equals(why))) quietRefused(app, e);
     }
@@ -1860,6 +1872,7 @@ final class Alarms {
     /* ------------------------------------------------------------ 놓친 알람 */
 
     private static void missed(Context app, Fire f) {
+        AlarmTrace.log(app, "end", f.item.id, f.at, "act=missed");
         markHandled(app, f.item.id, f.at);
         missedCard(app, f.item, f.at);
         final String id = f.item.id;
@@ -1873,6 +1886,7 @@ final class Alarms {
                     outboxPut(app, a);
                 }
                 flush(app);
+                AlarmTrace.send(app);
             } catch (Exception ignored) { /* plain values */ }
         });
     }
@@ -1881,7 +1895,10 @@ final class Alarms {
      *  one 놓친 알람 card per (id, at) kept here, nothing sent. The alarm stays on the server's list as not turned off. */
     private static void forgotten(Context app, Fire f) {
         markHandled(app, f.item.id, f.at);
-        if (rememberLate(app, f.item.id, f.at)) missedCard(app, f.item, f.at);
+        if (rememberLate(app, f.item.id, f.at)) {
+            AlarmTrace.log(app, "end", f.item.id, f.at, "act=missed");
+            missedCard(app, f.item, f.at);
+        }
     }
 
     /** the one card of a ring nobody answered: "놓친 알람" with the time and the label */

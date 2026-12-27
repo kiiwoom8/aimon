@@ -343,7 +343,7 @@ function accountDelete_(aid, confirm) {
     Object.keys(acct.devs).forEach(function (id) { drop['d:' + acct.devs[id].k] = 1; });
     Object.keys(all).forEach(function (k) {
       if (k === 'a:' + aid || k === 'q:' + aid || k === 'pc:' + aid || k.indexOf('o:' + aid + ':') === 0 ||
-          k.indexOf('r:' + aid + ':') === 0) drop[k] = 1;
+          k.indexOf('r:' + aid + ':') === 0 || k.indexOf('at:' + aid + ':') === 0) drop[k] = 1;
       else if (k.indexOf('d:') === 0) { try { if (JSON.parse(all[k]).a === aid) drop[k] = 1; } catch (e) {} }
       else if (k.indexOf('w:') === 0) { try { if (JSON.parse(all[k]).a === aid) drop[k] = 1; } catch (e) {} }
     });

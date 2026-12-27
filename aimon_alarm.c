@@ -25,6 +25,7 @@
 #define AL_MAX         30
 #define AL_FIRES       24
 #define AL_JOBS        12
+#define AL_TRAIL_MS    (10 * 60000)       // how often the program asks for the phones' alarm trails
 #define AL_POLL_MS     (30 * 60000)       // the long poll says when the document changes; this is the spare
 #define AL_RETRY_MS    30000              // an answer not sent
 #define AL_READ_MS     60000              // a list not read
@@ -915,9 +916,29 @@ static void conf_post(const Job *j, int mode)
     if (g_main_wnd) PostMessageW(g_main_wnd, WM_APP_ALARM, 0, 0);
 }
 
+// The phones' trails for tools/alarm_trace.py: the text comes only when a phone sent something since `*at`. Nothing here is
+// retried or told: the next turn asks again.
+static void trail_fetch(long long *at)
+{
+    AimonBuf a = {0}, text = {0};
+    char why[256], *v;
+    const char *t;
+    aimon_buf_str(&a, "{\"since\":");
+    put_ll(&a, *at);
+    aimon_buf_str(&a, "}");
+    v = a.failed ? NULL : tailmon_call("alarmTrail", a.p, AL_SLOT, why, sizeof(why));
+    free(a.p);
+    t = v ? tailmon_jfind(v, "text") : NULL;
+    if (t && tailmon_jstr(t, &text) && !text.failed && alarm_trace_phone(text.p ? text.p : "") && (t = tailmon_jfind(v, "at")) != NULL)
+        *at = tailmon_jnum(t);
+    free(text.p);
+    free(v);
+}
+
 static DWORD WINAPI alarm_worker(LPVOID param)
 {
-    DWORD poll_at = GetTickCount(), retry_at = poll_at;
+    DWORD poll_at = GetTickCount(), retry_at = poll_at, trail_at = poll_at + 30000;
+    long long trail_got = 0;
     int fails = 0;
     (void)param;
 
@@ -981,6 +1002,9 @@ static DWORD WINAPI alarm_worker(LPVOID param)
             poll_at = GetTickCount() + (ok ? poll_ms() : AL_READ_MS);
             InterlockedIncrement(&g_tries);
             if (ok) SetEvent(g_ev);   // the file
+        } else if (!g_guard && g_cfg.module_alarm && !g_ring.on && (long)(now - trail_at) >= 0) {   // last: an answer or a new list goes first
+            trail_fetch(&trail_got);
+            trail_at = GetTickCount() + AL_TRAIL_MS;
         }
     }
     return 0;

@@ -49,6 +49,7 @@
       <tr><th>Clipboard, notifications, find my phone, phone battery, send screen<br>(optional)</th><td>Off by default. The short messages of a module you turned on (copied text up to 400 bytes, a phone notification's app name, title up to 60 and text up to 160 characters, a find-my-phone signal) pass <b>unencrypted</b>, in memory only, through the relay on the Oracle Cloud server in Tokyo to your other device and are dropped after at most one minute. Nothing is written to disk or logged. Notifications are only those of the apps you chose on the phone, never ongoing or hidden ones. Longer text, pictures and captured screens go as "Sent files" in the same way. The phone's battery level and whether it charges are stored with the device's menu information on the Aimon server (Google Apps Script) and removed when the device leaves the account. The modules' other settings are part of "Settings". The clipboard is sent only when you press the button or the hotkey, never on every copy.</td></tr>
       <tr><th>Web sign-in</th><td>When you sign in to the web page, a sign-in marker for this browser is kept on the server for 30 days.</td></tr>
       <tr><th>Diagnostic reports<br>(optional)</th><td>Off by default. Only if you turn them on in Settings, performance numbers such as where it froze and frame times, the app version and the device name are sent. Names, addresses, screens and typed text are not sent. Each device keeps a small record that is deleted after 30 days.</td></tr>
+      <tr><th>Alarm trail</th><td>A phone that uses the alarm module sends which step each alarm got to (set, started, sound, volume, dismissed) and when. It is used only to find out why an alarm did not ring. It has no alarm names. Up to the last 7 days are kept for each phone, and each new sending replaces the one before.</td></tr>
     </table>
   </div>
 
@@ -64,6 +65,7 @@
     <h2>How long it is kept</h2>
     <ul>
       <li>Account data: until you delete the account.</li>
+      <li>Alarm trail: replaced when the phone sends a new one, and deleted when you remove the phone from the account or delete the account. It is not in the backups.</li>
       <li>Diagnostic reports: 30 days. Removing a device from the account also deletes its reports.</li>
       <li>Web sign-in marker: 30 days, or right away when you sign out.</li>
       <li>Backups: as a precaution against failures, server data is copied daily and 14 days and 8 weeks of copies are kept. Deleting an account leaves it in backups already made until the oldest backup is deleted (about 8 weeks at most). Only the developer can open backups.</li>

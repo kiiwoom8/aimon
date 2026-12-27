@@ -879,6 +879,7 @@ void alarm_trace(long long now_ms, const char *step, const char *id, long long f
 BOOL alarm_trace_flush(DWORD ms);                    // waits at most this long until the lines so far are written
 void alarm_trace_volume(long long now_ms, const char *id, long long fire);   // the default output's volume, from a thread of its own
 void alarm_trace_power(BOOL resume);                 // the PC goes to sleep / woke
+BOOL alarm_trace_phone(const char *text);             // worker: the phones' trails, whole, into alarm-trace.log.phone
 void alarm_trace_guard(void);                        // this process is the guard
 // aimon_alarm_ring.c: the ringing alarm's own window (the guard's, and the slide / sums of the program)
 typedef struct { WCHAR title[128], when[24], sub[64]; BOOL snooze, slide, mission; int sums; } AlarmRingView;   // sums: how many end a mission ring (0 = 3)

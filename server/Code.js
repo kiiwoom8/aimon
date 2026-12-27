@@ -106,7 +106,7 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
                 notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1, noteArc: 1, noteImport: 1,
                  links: 1, linkAdd: 1, linkSet: 1, linkDel: 1, linkMove: 1, linkFolder: 1, linkUsed: 1, linkIcon: 1, linkIcons: 1,
-                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, alarmOff: 1, alarmToneBegin: 1, alarmToneFinish: 1, alarmToneGet: 1, alarmToneList: 1, clock: 1, clockSet: 1,
+                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, alarmOff: 1, alarmToneBegin: 1, alarmToneFinish: 1, alarmToneGet: 1, alarmToneList: 1, alarmTrailPut: 1, alarmTrail: 1, clock: 1, clockSet: 1,
                  calList: 1, calOne: 1, calAdd: 1, calSet: 1, calDel: 1, calParse: 1, calSync: 1 };
 /* documents `wait` reports by seq only (a big list, asked for with `since` through its own call; an old client would download all of it at every change) */
 var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal|notesarc)$/;
@@ -235,12 +235,13 @@ function dropDevice_(aid, id) {
   if (!acct || !acct.devs[id]) return;
   props_().deleteProperty('d:' + acct.devs[id].k);
   props_().deleteProperty(reportKey_(aid, id));
+  props_().deleteProperty(trailKey_(aid, id));
   delete acct.devs[id];
   if (!Object.keys(acct.devs).length) {   // the last device left: the account and its documents go
     var p = props_();
     socialPurge_(aid);
     p.getKeys().forEach(function (k) {
-      if (k === 'a:' + aid || k === 'q:' + aid || k === 'pc:' + aid || k.indexOf('o:' + aid + ':') === 0 || k.indexOf('r:' + aid + ':') === 0) p.deleteProperty(k);
+      if (k === 'a:' + aid || k === 'q:' + aid || k === 'pc:' + aid || k.indexOf('o:' + aid + ':') === 0 || k.indexOf('r:' + aid + ':') === 0 || k.indexOf('at:' + aid + ':') === 0) p.deleteProperty(k);
     });
     if (acct.email && p.getProperty(googleKey_(acct.email)) === aid) p.deleteProperty(googleKey_(acct.email));
     return;
@@ -530,6 +531,8 @@ var API_ = {
   alarmToneFinish: function (me, a) { return toneFinish_(me.account, a); },
   alarmToneGet: function (me, a) { return toneGet_(me.account, a); },
   alarmToneList: function (me) { return toneList_(me.account); },
+  alarmTrailPut: function (me, a) { return trailPut_(me, a); },
+  alarmTrail: function (me, a) { return trailGet_(me.account, a); },
   alarmAdd: function (me, a) { return alarmDo_(me.account, me.device, 'add', a); },
   alarmSet: function (me, a) { return alarmDo_(me.account, me.device, 'set', a); },
   alarmDel: function (me, a) { return alarmDo_(me.account, me.device, 'del', a); },

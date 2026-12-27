@@ -101,10 +101,19 @@ public class AlarmRing extends Service {
 
     /** AlarmManager's setAlarmClock fired (AlarmReceiver): ring `id` at `at` unless it was stopped elsewhere, edited away or rung here */
     static void fire(Context app, String id, long at) {
-        if (id == null || id.isEmpty() || !Alarms.moduleOn(app)) { Alarms.schedule(app); return; }
+        if (id == null || id.isEmpty() || !Alarms.moduleOn(app)) {
+            AlarmTrace.log(app, "skip", id, at, "why=off");
+            Alarms.schedule(app);
+            return;
+        }
+        AlarmTrace.awake(app, id, at, ringing);
         if (ringing) return;   // one ring at a time: this fire waits, Alarms.schedule takes it up when the ring ends
         Alarms.Fire f = Alarms.match(Alarms.cached(app), id, at);
-        if (f == null || !f.item.phoneRings() || Alarms.handled(app, id, f.at)) { Alarms.schedule(app); return; }
+        if (f == null || !f.item.phoneRings() || Alarms.handled(app, id, f.at)) {
+            AlarmTrace.log(app, "skip", id, at, f == null ? "why=gone" : !f.item.phoneRings() ? "why=pc" : "why=handled");
+            Alarms.schedule(app);
+            return;
+        }
         Alarms.noticeDone(app, id);
         keep(app, f.item.id, f.at, -1);   // written before anything can fail: a ring the system kills is found again
         // a hard fire is answered by a stop or a snooze, not by ringing: handled then (Alarms.complete). A normal one rings once here
@@ -137,7 +146,11 @@ public class AlarmRing extends Service {
             curHard = f.item.hard;
             curGuard = f.item.guard == 1;
             liftVolume(app, curHard, curGuard);
-            loudNotification(app, f.item, f.at);
+            boolean shown = loudNotification(app, f.item, f.at);
+            if (!again) {   // the watchdog tries every minute: told once
+                AlarmTrace.log(app, "sound", curId, curAt, "ok=" + (shown ? 1 : 0) + " kind=note hard=" + curHard);
+                traceVolume(app, curId, curAt);
+            }
             // AlarmManager, not a Handler: the phone may sleep before the time is over, and a ring left `ringing` holds the next one back
             if (!f.item.hard() && !again) wake(app, System.currentTimeMillis() + (f.item.timer() ? TIMER_MS : ALARM_MS), dogIntent(app, AlarmReceiver.TIMEOUT, RC_TIMEOUT, curId, curAt));
             changed();
@@ -202,7 +215,11 @@ public class AlarmRing extends Service {
         Alarms.Fire f = Alarms.match(v, id, at);
         long late = f == null ? 0 : System.currentTimeMillis() + v.offset - f.at;
         if (f == null || !f.item.phoneRings() || !Alarms.moduleOn(app) || late > (f.item.hard() ? Alarms.HARD_START_MS : Alarms.RING_LATE_MS)) {
-            if (ringing) check(app); else over(app);
+            if (ringing) check(app);
+            else {   // it was killed while it rang, and nothing starts it again
+                AlarmTrace.log(app, "end", id, at, f != null && f.item.phoneRings() && Alarms.moduleOn(app) ? "act=missed why=killed" : "act=elsewhere");
+                over(app);
+            }
             Alarms.schedule(app);
             return;
         }
@@ -296,6 +313,7 @@ public class AlarmRing extends Service {
         if (id == null || id.isEmpty() || (id.equals(lastId) && Math.abs(at - lastAt) <= Alarms.SAME_MS)) return;
         lastId = id;
         lastAt = at;
+        if (mine) AlarmTrace.log(app, "end", id, at, "act=" + act);
         boolean timer = isTimer(app, id);   // before complete() changes the view
         Alarms.complete(app, id, at, act, mission, mins);
         stopped(app, act, id, at, timer);
@@ -351,6 +369,7 @@ public class AlarmRing extends Service {
         Alarms.Fire f = Alarms.match(v, curId, curAt);
         if (f != null && f.item.phoneRings()) return;
         ringing = false;
+        AlarmTrace.log(app, "end", curId, curAt, "act=elsewhere");
         over(app);
         app.getSystemService(NotificationManager.class).cancel(NOTE_RING);
         changed();
@@ -382,8 +401,11 @@ public class AlarmRing extends Service {
             restarts = same(r, f.item.id, f.at) ? r.optInt("n") + 1 : 0;
             if (restarts > MAX_RESTART && !f.item.hard()) {   // killed again and again: it is told as missed
                 Alarms.missedCard(this, f.item, f.at);
+                AlarmTrace.log(this, "end", f.item.id, f.at, "act=missed why=killed");
                 f = null;
             }
+        } else {
+            AlarmTrace.log(this, "skip", id, at, "why=gone");
         }
         if (f == null) {   // gone between the fire and here
             JSONObject r = kept(this);
@@ -415,6 +437,8 @@ public class AlarmRing extends Service {
             lock.acquire(f.item.hard() ? WAKE_HARD_MS : ALARM_MS + 30000L);   // a hard ring renews it at every poll
         }
         startSound();
+        traceSound(tone, "default", restarts);
+        traceVolume(this, curId, curAt);
         if (f.item.tone != null) startCustomTone(f.item.tone, curId, curAt);
         startVibration();
         if (!f.item.hard()) main.postDelayed(timeout, f.item.timer() ? TIMER_MS : ALARM_MS);
@@ -438,6 +462,7 @@ public class AlarmRing extends Service {
 
     @Override
     public void onDestroy() {
+        if (ringing && instance == this) AlarmTrace.log(this, "end", curId, curAt, "act=quit");   // Android stopped the service, nobody answered
         release();
         super.onDestroy();
     }
@@ -454,6 +479,7 @@ public class AlarmRing extends Service {
         final boolean last = "auto".equals(act) && lastChance(id);
         lastId = id;
         lastAt = at;
+        AlarmTrace.log(this, "end", id, at, "act=" + (act == null ? "elsewhere" : act));
         release();
         over(this);
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -541,6 +567,12 @@ public class AlarmRing extends Service {
                     if (f == null || !f.item.phoneRings()) end(null);
                     else {
                         final boolean moved = curAt != f.at || curHard != f.item.hard || curGuard != (f.item.guard == 1);
+                        if (Math.abs(curAt - f.at) > Alarms.SAME_MS) {   // the newer time of the same alarm: this ring goes on as its own
+                            AlarmTrace.log(app, "end", id, curAt, "act=moved");
+                            AlarmTrace.awake(app, id, f.at, false);
+                            AlarmTrace.log(app, "sound", id, f.at, "ok=1 kind=same hard=" + f.item.hard);
+                            traceVolume(app, id, f.at);
+                        }
                         curAt = f.at;   // the server's own time for this fire: the answer names it
                         if (moved) { JSONObject r = kept(app); keep(app, id, curAt, r == null ? 0 : Math.max(0, r.optInt("n"))); watchRing(app, id, curAt); }
                         if (curHard > 0 && !f.item.hard()) main.postDelayed(timeout, f.item.timer() ? TIMER_MS : ALARM_MS);   // made a normal alarm while it rings
@@ -627,6 +659,7 @@ public class AlarmRing extends Service {
                         ready.start(rise ? 0.2f + 0.8f * k : 1f);
                         if (tone != null) { try { tone.stop(); } catch (RuntimeException ignored) { } tone = null; }
                         customTone = ready;
+                        AlarmTrace.log(app, "sound", id, at, "ok=1 kind=tone hard=" + curHard);
                         main.removeCallbacks(louder);
                         if (rise && k < 1f) main.postDelayed(louder, 1000);
                     } catch (RuntimeException e) {
@@ -655,7 +688,25 @@ public class AlarmRing extends Service {
         toneProblem = Tx.t("CK_TONE_FALLBACK");
         startRingtone(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        traceSound(tone, "fallback", 0);
         changed();
+    }
+
+    /** the trail's `sound`: what the player says of itself right after play() */
+    private void traceSound(Ringtone r, String kind, int restarts) {
+        final int hard = curHard;
+        AlarmTrace.log(this, "sound", curId, curAt, () -> "ok=" + (r != null && r.isPlaying() ? 1 : 0) + " kind=" + kind + " hard=" + hard
+                + (restarts > 0 ? " again=" + restarts : ""));
+    }
+
+    /** the trail's `volume`, after liftVolume: a ring at 0 or under Do Not Disturb's total silence (dnd=3) is not heard */
+    private static void traceVolume(Context app, String id, long at) {
+        AlarmTrace.log(app, "volume", id, at, () -> {
+            AudioManager am = app.getSystemService(AudioManager.class);
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_ALARM));
+            return "pct=" + am.getStreamVolume(AudioManager.STREAM_ALARM) * 100 / max + " mute=" + (am.isStreamMute(AudioManager.STREAM_ALARM) ? 1 : 0)
+                    + " dnd=" + app.getSystemService(NotificationManager.class).getCurrentInterruptionFilter();
+        });
     }
 
     @SuppressWarnings("deprecation")   // vibrate(effect, AudioAttributes) is the form every level from 26 has
@@ -730,16 +781,19 @@ public class AlarmRing extends Service {
     }
 
     /** no foreground service could start: the notification rings by itself (its channel's alarm sound, repeating until answered) */
-    private static void loudNotification(Context app, Alarms.Item it, long at) {
+    private static boolean loudNotification(Context app, Alarms.Item it, long at) {
         try {
             channels(app);
             Notification.Builder b = builder(app, CHANNEL_LOUD, Alarms.title(it), it.kind, it.id, at, it.snz, it.hard, it.guard == 1);
             if (!it.hard()) b.setTimeoutAfter(it.timer() ? TIMER_MS : ALARM_MS);   // a hard alarm has no end of its own
             Notification n = b.build();
             n.flags |= Notification.FLAG_INSISTENT;
-            app.getSystemService(NotificationManager.class).notify(NOTE_RING, n);
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            nm.notify(NOTE_RING, n);
+            return nm.areNotificationsEnabled();   // switched off: posted, but neither seen nor heard
         } catch (RuntimeException e) {
             android.util.Log.w("Aimon", "alarm not shown: " + e.getMessage());
+            return false;
         }
     }
 }

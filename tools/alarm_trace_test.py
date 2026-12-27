@@ -37,11 +37,23 @@ def normal():
     }
 
 
+def phone(src="phone", synced=LATER - MIN):
+    """The same alarm on the phone, and when it last sent its trail."""
+    return {
+        "armed": line(FIRE - 8 * 60 * MIN, "armed", "exact=1", src=src),
+        "awake": line(FIRE + 300, "awake", "late=300", src=src),
+        "sound": line(FIRE + 900, "sound", "ok=1 kind=default hard=0", src=src),
+        "volume": line(FIRE + 900, "volume", "pct=80 mute=0 dnd=1", src=src),
+        "end": line(FIRE + 40_000, "end", "act=stop", src=src),
+        "synced": line(synced, "synced", src=src, aid="-", fire=0),
+    }
+
+
 def other(ms, step, detail="-", src="me"):
     return line(ms, step, detail, src=src, aid="-", fire=0)
 
 
-class Reader(unittest.TestCase):
+class Files(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -68,6 +80,8 @@ class Reader(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
+
+class Reader(Files):
     def test_a_normal_alarm_is_ok_and_shows_every_step(self):
         lines = list(normal().values())
         self.assertEqual(self.verdict(lines), "ok")
@@ -246,6 +260,107 @@ class Reader(unittest.TestCase):
     def test_no_file_is_nothing_not_an_error(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(list(alarm_trace.read(self.path)), [])
+
+
+class Phone(Files):
+    """The phone's trail (alarm-trace.log.phone) read beside the PC's: a made clock and made lines."""
+    LEFT = [line(FIRE - 8 * 60 * MIN, "armed", "task=ok wake=1 dev=auto phone=1"), line(FIRE + 200, "awake", "late=200"),
+            line(FIRE + 210, "phone")]   # the PC's: left to the phone
+
+    def both(self, pc, ph, now=LATER):
+        self.write(pc)
+        self.write(ph, self.path + ".phone")
+        return alarm_trace.report(alarm_trace.read(self.path), now)
+
+    def part(self, ph, now=LATER):
+        got = self.both(self.LEFT, list(ph.values()), now)
+        self.assertEqual([(b["id"], b["fire"], b["verdict"]) for b in got], [("a1", FIRE, "phone")])
+        self.assertEqual(len(got[0]["phones"]), 1)
+        return got[0]["phones"][0]
+
+    def test_a_ring_on_the_phone_shows_under_the_pcs(self):
+        self.assertEqual((self.part(phone())["verdict"], self.part(phone())["missing"]), ("ok", []))
+        out = self.text(self.LEFT)
+        self.assertIn("on the phone: ok", out)
+        self.assertIn("[phone]", out)
+        self.assertNotIn("NO LINE", out)
+
+    def test_every_phone_step_removed_in_turn_shows(self):
+        for gone in ("armed", "awake", "sound", "volume", "end"):
+            p = phone()
+            del p[gone]
+            with self.subTest(gone=gone):
+                self.assertEqual(self.part(p)["missing"], [gone])
+                self.assertRegex(self.text(self.LEFT), gone + r"\s+NO LINE")
+
+    def test_each_break_has_its_verdict(self):
+        cases = {
+            "no-awake": {"awake": None, "sound": None, "volume": None, "end": None},
+            "no-sound": {"sound": ("ok=0 kind=default", 900), "volume": None, "end": None},
+            "no-end": {"end": None},
+            "late": {"awake": ("late=%d" % (9 * MIN), 9 * MIN)},
+            "unanswered": {"end": ("act=auto", 3 * MIN)},
+            "cut": {"end": ("act=quit", 5000)},
+        }
+        for want, change in cases.items():
+            p = phone()
+            for step, new in change.items():
+                if new is None:
+                    del p[step]
+                else:
+                    p[step] = line(FIRE + new[1], step, new[0], src="phone")
+            with self.subTest(want=want):
+                self.assertEqual(self.part(p)["verdict"], want)
+
+    def test_muted_on_the_phone(self):
+        for detail in ("pct=0 mute=0 dnd=1", "pct=80 mute=1 dnd=1", "pct=80 mute=0 dnd=3"):
+            p = phone()
+            p["volume"] = line(FIRE + 900, "volume", detail, src="phone")
+            self.assertEqual(self.part(p)["verdict"], "muted", detail)
+
+    def test_found_out_later_by_the_phone_is_not_a_ring(self):
+        p = phone()
+        del p["awake"], p["sound"], p["volume"]
+        p["end"] = line(FIRE + 40 * MIN, "end", "act=missed", src="phone")
+        got = self.part(p)
+        self.assertEqual((got["verdict"], got["missing"][0]), ("no-awake", "awake"))
+
+    def test_skipped_says_why(self):
+        p = phone()
+        del p["sound"], p["volume"], p["end"]
+        p["skip"] = line(FIRE + 310, "skip", "why=gone", src="phone")
+        got = self.part(p)
+        self.assertEqual((got["verdict"], got["missing"]), ("skipped", []))
+        self.assertIn("no longer on the phone's list", " ".join(got["notes"]))
+
+    def test_lines_not_sent_yet_are_not_a_broken_step(self):
+        p = phone(synced=FIRE - 60 * MIN)
+        del p["awake"], p["sound"], p["volume"], p["end"]
+        got = self.part(p)
+        self.assertEqual((got["verdict"], got["missing"]), ("unsent", []))
+
+    def test_no_line_of_it_from_the_phone(self):
+        for ph, want in (([], "no phone's trail has reached this PC"), ([phone(synced=FIRE - 60 * MIN)["synced"]], "last sent its trail before that"),
+                         ([phone()["synced"]], "not armed there")):
+            with self.subTest(want=want):
+                got = self.both(self.LEFT, ph)
+                self.assertEqual(got[0]["phones"], [])
+                self.assertIn(want, " ".join(got[0]["notes"]))
+
+    def test_a_pc_with_no_line_and_two_phones(self):
+        got = self.both([], [*phone("phone:aaa").values(), *phone("phone:bbb").values()])
+        self.assertEqual([(b["verdict"], [p["src"] for p in b["phones"]]) for b in got], [("absent", ["phone:aaa", "phone:bbb"])])
+        self.assertIn("on the phone aaa: ok", self.text([]))
+
+    def test_the_same_time_a_few_seconds_apart_is_one_alarm(self):
+        p = [x.replace(str(FIRE), str(FIRE + 4000)) for x in phone().values()]
+        self.assertEqual(len(self.both(self.LEFT, p)), 1)
+
+    def test_the_phones_lines_change_no_pc_verdict(self):
+        p = phone()
+        p["awake"] = line(FIRE + 9 * MIN, "awake", "late=540000", src="phone")
+        got = self.both(list(normal().values()), list(p.values()))
+        self.assertEqual((got[0]["verdict"], got[0]["phones"][0]["verdict"]), ("ok", "late"))
 
 
 if __name__ == "__main__":

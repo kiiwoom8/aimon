@@ -120,10 +120,15 @@ static BOOL t_input(LASTINPUTINFO *lii) { lii->dwTime = t_tick() - (DWORD)t_idle
 BOOL t_away(void) { return t_is_away; }
 BOOL t_signed_in(void) { return TRUE; }
 BOOL t_identity(AimonId *id) { (void)id; return FALSE; }
-static char t_last_done[600], t_last_set[600], t_last_off[600];
+static char t_last_done[600], t_last_set[600], t_last_off[600], t_last_trail[64];
+static const char *t_trail_answer;
 char *t_call(const char *fn, const char *args, int slot, char *why, int cch)
 {
     (void)slot; (void)why; (void)cch;
+    if (strcmp(fn, "alarmTrail") == 0) {
+        snprintf(t_last_trail, sizeof(t_last_trail), "%s", args ? args : "");
+        return t_trail_answer ? _strdup(t_trail_answer) : NULL;
+    }
     if (strcmp(fn, "alarmDone") == 0 && args) snprintf(t_last_done, sizeof(t_last_done), "%s", args);
     if (strcmp(fn, "alarmSet") == 0 && args) snprintf(t_last_set, sizeof(t_last_set), "%s", args);
     if (strcmp(fn, "alarmOff") == 0 && args) snprintf(t_last_off, sizeof(t_last_off), "%s", args);
@@ -343,6 +348,49 @@ static void trail_fresh(void)
     ZeroMemory(g_seen, sizeof(g_seen));
     strcpy(g_acct, "test");
     t_sound_fail = FALSE;
+}
+
+// The phones' trails: what the server has goes beside this PC's file, and the one before it stays when nothing (whole) came.
+static BOOL phone_file_is(const char *want)
+{
+    WCHAR p[MAX_PATH + 8];
+    char buf[256];
+    DWORD n = 0;
+    HANDLE f;
+    wsprintfW(p, L"%ls.phone", t_trace);
+    f = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return want == NULL;
+    ReadFile(f, buf, sizeof(buf) - 1, &n, NULL);
+    CloseHandle(f);
+    buf[n] = 0;
+    return want && strcmp(buf, want) == 0;
+}
+
+static void phone_trail_tests(void)
+{
+    WCHAR p[MAX_PATH + 8];
+    long long at = 0;
+    wsprintfW(p, L"%ls.phone", t_trace);
+    DeleteFileW(p);
+    t_trail_answer = NULL;   // no network
+    trail_fetch(&at);
+    CHECK(at == 0 && phone_file_is(NULL) && strcmp(t_last_trail, "{\"since\":0}") == 0);
+    t_trail_answer = "{\"at\":1796967600000,\"text\":\"1\\tx\\tphone\\n\"}";
+    trail_fetch(&at);
+    CHECK(at == 1796967600000LL && phone_file_is("1\tx\tphone\n"));
+    t_trail_answer = "{\"at\":1796967600000}";   // nothing newer
+    trail_fetch(&at);
+    CHECK(strcmp(t_last_trail, "{\"since\":1796967600000}") == 0 && at == 1796967600000LL && phone_file_is("1\tx\tphone\n"));
+    t_trail_answer = NULL;
+    trail_fetch(&at);
+    CHECK(at == 1796967600000LL && phone_file_is("1\tx\tphone\n"));
+    DeleteFileW(p);
+    CreateDirectoryW(p, NULL);   // it cannot be written: asked for again next time
+    t_trail_answer = "{\"at\":1796967600009,\"text\":\"2\\n\"}";
+    trail_fetch(&at);
+    CHECK(at == 1796967600000LL);
+    RemoveDirectoryW(p);
+    t_trail_answer = NULL;
 }
 
 static void trail_tests(void)
@@ -1669,6 +1717,7 @@ int main(void)
         free(w);
     }
     trail_tests();
+    phone_trail_tests();
     {
         WCHAR path[APP_PATH_MAX];
         if (alarms_path(path, APP_PATH_MAX)) DeleteFileW(path);

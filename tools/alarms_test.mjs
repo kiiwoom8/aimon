@@ -868,4 +868,39 @@ eq([nv.tz, nv.off], ['America/New_York', RealDate.UTC(2027, 2, 13, 15, 0)], 'Tok
   eq(dev(g.pc, 'get', 'modules').value.alarm, 0, 'unlocked: it goes off');
 }
 
+{   // the phones' alarm trails: the end of each phone's file, for the account's PC
+  const t = account('trail', 'trail@example.com', ['pc', 'android', 'android2']), two = { ...t.phone, device: 'android2:trail' };
+  const row = (ms, step, d = '-') => [ms, '2027-01-21 07:00:00', 'phone', step, 'a1', clock, d].join('\t') + '\n';
+  eq(dev(t.pc, 'alarmTrail'), { at: 0, text: '' }, 'no phone sent anything');
+  const seq = J(env.read_('q:' + t.aid)), text = row(clock, 'armed', 'exact=1') + row(clock + 5, 'end', 'act=stop');
+  eq(dev(t.phone, 'alarmTrailPut', { text: text + row(clock, 'sound', '기상') + 'torn\t1\n' + row(clock, 'sound', 'x').replace('phone', 'aimon') }), { kept: 2 }, 'only a phone\'s steps stay');
+  const got = dev(t.pc, 'alarmTrail', { since: 0 });
+  eq(got, { at: clock, text: text + clock + '\t-\tphone\tsynced\t-\t0\t-\n' }, 'the PC reads it, with when it came');
+  eq(dev(t.pc, 'alarmTrail', { since: got.at }), { at: got.at }, 'nothing new: no text');
+  eq(J(env.read_('q:' + t.aid)), seq, 'it wakes no wait');
+  later(1000);
+  dev(two, 'alarmTrailPut', { text: row(clock, 'boot') });
+  const both = dev(t.pc, 'alarmTrail', { since: got.at });
+  ok(both.at === clock && /\tphone:trail\t/.test(both.text) && both.text.split('\n').length === 6, 'two phones, each with its own name');
+  let long = '';
+  for (let i = 0; i < 300; i++) long += row(clock + i, 'sound', 'ok=1');
+  const n = dev(t.phone, 'alarmTrailPut', { text: long }).kept;
+  ok(n > 50 && n < 300 && dev(t.pc, 'alarmTrail').text.includes(row(clock + 299, 'sound', 'ok=1').slice(0, 13)), 'the newest lines that fit');
+  refuses(() => dev(t.pc, 'alarmTrailPut', { text }), /invalid_argument/, 'a PC has its own file');
+  refuses(() => dev(t.phone, 'alarmTrailPut', { text: 'x'.repeat(40000) }), /invalid_argument/, 'too long');
+  refuses(() => dev(t.phone, 'alarmTrailPut', {}), /invalid_argument/, 'no text');
+  eq(dev(kim.pc, 'alarmTrail').text, '', 'another account sees none of it');
+  fresh();
+  let kept = 0;
+  refuses(() => { for (; kept < 50; kept++) API.alarmTrailPut(t.phone, { text }); }, /busy/, 'a limit');
+  eq(kept, 10, 'ten a minute for a phone');
+  ok(env.AUTHED_.alarmTrailPut && env.AUTHED_.alarmTrail, 'doPost lets them in');
+  const keys = () => [...data.keys()].filter(k => k.startsWith('at:' + t.aid + ':')).length;
+  eq(keys(), 2, 'one key a phone');
+  env.dropDevice_(t.aid, two.device);
+  eq(keys(), 1, 'a phone taken off the account takes its trail along');
+  env.accountDelete_(t.aid, env.DELETE_PHRASE_);
+  eq(keys(), 0, 'and so does a deleted account');
+}
+
 console.log('alarms test: ' + checks + ' checks passed');

@@ -29,6 +29,7 @@ var PVP_ = {
     draft:        { label: '쓰던 글', windows: [{ ms: 60000, acct: 120, dev: 90 }, { ms: 3600000, acct: 1500, dev: 1000 }] },
     note:         { label: '메모', windows: [{ ms: 60000, acct: 40, dev: 30 }, { ms: 3600000, acct: 400, dev: 300 }] },
     alarm:        { label: '알람', windows: [{ ms: 60000, acct: 60, dev: 40 }, { ms: 3600000, acct: 600, dev: 400 }] },
+    trail:        { label: '알람 기록', windows: [{ ms: 60000, acct: 20, dev: 10 }, { ms: 3600000, acct: 240, dev: 120 }] },
     cal:          { label: '달력', windows: [{ ms: 60000, acct: 60, dev: 40 }, { ms: 3600000, acct: 600, dev: 400 }] }
   },
   BATTLE_GAP_MS: 15000,        // the least time between two battle starts of one account (kept in the pvp document)

@@ -127,6 +127,7 @@ var MSG_ROWS_ = [
   ['rate.parcel', '파일 보내기', 'sending files', 'ファイル送信'],
   ['rate.note', '메모', 'notes', 'メモ'],
   ['rate.alarm', '알람', 'alarms', 'アラーム'],
+  ['rate.trail', '알람 기록', 'alarm trail', 'アラームの記録'],
   ['rate.cal', '달력', 'calendar', 'カレンダー'],
   ['rate.draft', '쓰던 글', 'draft', '下書き'],
 

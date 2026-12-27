@@ -585,5 +585,15 @@ public class AlarmTest {
         assertEquals("atest0001", outbox.getJSONObject(0).getString("id"));
         Alarms.View kept = Alarms.cached(ctx);
         assertFalse("a stopped once-alarm is off in the kept view", kept.find("atest0001").on);
+
+        // the same ring's trail (AlarmTrace): every step of it, in order
+        assertTrue(AlarmTrace.settle(5000));
+        StringBuilder steps = new StringBuilder();
+        for (String row : new String(java.nio.file.Files.readAllBytes(new java.io.File(ctx.createDeviceProtectedStorageContext().getFilesDir(),
+                "alarm-trace.log").toPath()), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+            String[] p = row.split("\t");
+            if (p.length == 7 && p[4].equals("atest0001") && p[5].equals(String.valueOf(fire))) steps.append(p[3]).append(' ');
+        }
+        assertEquals("armed awake sound volume end ", steps.toString());
     }
 }
