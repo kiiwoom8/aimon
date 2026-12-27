@@ -620,6 +620,15 @@ typedef enum {
     T_NC_STARTUP_FAIL_H,
     T_NC_BARE_UNKNOWN,
     T_NC_BARE_UNKNOWN_H,
+    T_AL_PROOF,
+    T_AL_PROOF_OFF,
+    T_AL_PROOF_PHONE,
+    T_AL_CHECK_TITLE,
+    T_AL_AWAKE,
+    T_AL_AWAKE_DONE,
+    T_AL_CHECK_SOON,
+    T_AL_PROOF_STILL,
+    T_AL_PROOF_RINGS,
     T__COUNT
 } TextId;
 

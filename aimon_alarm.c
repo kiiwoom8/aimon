@@ -42,6 +42,12 @@
 #define AL_STEP_MS     10000              // in steps of this
 #define AL_NOTICE_LATE_MS 30000           // an upcoming notice is not shown later than this before its ring (as Alarms.NOTICE_LATE_MS)
 #define AL_SAME_MS     10000              // two fires of one alarm this close are one ring (Alarms.SAME_MS)
+// 잠결 끄기 방지 (an alarm's `guard`), the numbers of server/Alarms.js and Alarms.java
+#define AL_PROOF_LOCK_MS  (8LL * 3600000)  // a ring this close locks the alarm: only the phone, after the sums, changes it
+#define AL_CHECK_MS       (7 * 60000LL)    // a stop: it rings again this long after ...
+#define AL_CHECK_ASK_MS   (2 * 60000LL)    // ... unless 깼어요, asked for this long before, is pressed
+#define AL_CHECK_ACCEPT_MS 125000LL        // the server takes 깼어요 from this long before the ring
+#define AL_CHECK_MAX      3                // then the last stop ends it
 
 typedef struct {
     char id[16], dev[8];
@@ -49,7 +55,8 @@ typedef struct {
     BOOL timer, rise, has_tone;
     AlarmTone tone;                       // its own music (F4), when has_tone
     int snz, autos, rev, nf, hard, pre, days;
-    long long live, snooze, fires[AL_FIRES];
+    int guard, chk;                       // 잠결 끄기 방지; chk 1..3: the awake check of the ring at `snooze` is ahead
+    long long live, snooze, ack, fires[AL_FIRES];   // ack: the newest ring that was answered
 } Alarm;
 typedef struct { char req[48], id[16], act[8]; long long at, w; int mission, mins; } Job;   // mins: the 다시 알림 length picked at the ring (0 = the alarm's own)
 
@@ -74,7 +81,7 @@ static struct { char id[16]; long long at; } g_missed[64];
 static int g_nmissed;
 
 // UI thread
-static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise, has_tone; AlarmTone tone; int snz, level, hard; char tone_why[120]; TonePlayer *player; } g_ring;
+static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise, has_tone; AlarmTone tone; int snz, level, hard; BOOL guard; char tone_why[120]; TonePlayer *player; } g_ring;
 static struct { char id[16]; long long at; } g_passed[64];
 static int g_npassed;
 static struct { char id[16]; long long at; } g_noticed[32];   // the upcoming notices shown (once per ring)
@@ -83,7 +90,9 @@ static char g_pre_id[16];                 // the notice on show: its alarm, its 
 static long long g_pre_at;
 static WCHAR g_pre_label[128];
 static DWORD g_pre_until;                 // another notice waits until this tick
-static int g_pre_mode;                    // 0 the upcoming notice (지금 끄기), 1 the card after it (되돌리기)
+static struct { char id[16]; long long at; } g_asked[8];   // the awake checks asked about already
+static int g_nasked;
+static int g_pre_mode;                    // 0 the upcoming notice (지금 끄기), 1 the card after it (되돌리기); 7 the awake check (깼어요)
 static BOOL g_pre_once;                   // g_pre_mode 1: the alarm rings once, so 되돌리기 turns it on again
 static UINT_PTR g_tick;
 static BOOL g_hear;                       // a late time waits for the server ...
@@ -184,6 +193,14 @@ static BOOL read_view(const char *v)
         if (a->snz < 1 || a->snz > 60) a->snz = 5;
         a->hard = get_int(p, "hard");
         a->days = get_int(p, "days");
+        a->guard = !a->timer && get_int(p, "guard") == 1;
+        if (a->guard) {
+            a->hard = 2;   // its stop is always the sums
+            a->chk = get_int(p, "chk");
+            if (a->chk < 0 || a->chk > AL_CHECK_MAX) a->chk = 0;
+        }
+        f = tailmon_jfind(p, "ack");
+        a->ack = f ? tailmon_jnum(f) : 0;
         f = tailmon_jfind(p, "pre");
         a->pre = f ? (int)tailmon_jnum(f) : 30;
         f = tailmon_jfind(p, "snooze");
@@ -217,6 +234,61 @@ static Alarm *find(const char *id)
     return NULL;
 }
 
+static BOOL near_ms(long long a, long long b) { return a - b <= AL_SAME_MS && b - a <= AL_SAME_MS; }
+
+// A 잠결 끄기 방지 alarm that rings soon, snoozes or waits for its awake check: nothing done here turns it off.
+static BOOL proof_locked(const Alarm *a, long long now)
+{
+    int i;
+    if (!a->guard) return FALSE;
+    if (a->live > 0 || a->snooze > 0 || a->chk > 0) return TRUE;
+    for (i = 0; i < a->nf; ++i) if (a->fires[i] > now - AL_SAME_MS && a->fires[i] <= now + AL_PROOF_LOCK_MS) return TRUE;
+    return FALSE;
+}
+
+// 모든 알람 끄기 pressed at `press` silences this ring. Never a 잠결 끄기 방지 ring within 8 h of the press.
+static BOOL off_covers(const Alarm *a, long long at, long long press, long long until)
+{
+    return at >= press && at < until && !(a->guard && at - press <= AL_PROOF_LOCK_MS);
+}
+
+static void add_fire(Alarm *a, long long at)
+{
+    int i, k;
+    if (a->nf == AL_FIRES) --a->nf;
+    for (i = a->nf; i > 0 && a->fires[i - 1] > at; --i) {}
+    if (i > 0 && a->fires[i - 1] == at) return;   // the server had this answer already (only its reply was lost)
+    for (k = a->nf; k > i; --k) a->fires[k] = a->fires[k - 1];
+    a->fires[i] = at;
+    ++a->nf;
+}
+
+// The ring at `at` and, when `drop_to` is a pending ring, that one too leave the list.
+static void drop_fires(Alarm *a, long long at, long long drop_to)
+{
+    int i, n = 0;
+    for (i = 0; i < a->nf; ++i) if (a->fires[i] > at && !(drop_to && near_ms(a->fires[i], drop_to))) a->fires[n++] = a->fires[i];
+    a->nf = n;
+}
+
+// 잠결 끄기 방지: the stop after the sums is not the end. It rings again AL_CHECK_MS later unless 깼어요 is pressed, AL_CHECK_MAX times at most.
+static void proof_stopped(Alarm *a, const Job *j)
+{
+    long long again, pending = a->chk > 0 ? a->snooze : 0;
+    int chk = pending && near_ms(pending, j->at) ? a->chk : 0;   // the stop of another ring starts the count again
+
+    if (pending && pending > j->at + AL_SAME_MS) return;   // a stop of an older ring, or this one once more: the check stands
+    if (!pending && a->ack >= j->at) return;               // the list has this stop already
+    drop_fires(a, j->at, a->snooze > 0 && j->at >= a->snooze - AL_SAME_MS ? a->snooze : 0);
+    a->autos = 0;
+    if (a->ack < j->at) a->ack = j->at;
+    if (chk >= AL_CHECK_MAX) { a->chk = 0; a->snooze = 0; return; }
+    again = (j->w > j->at ? j->w : j->at) + AL_CHECK_MS;
+    a->snooze = again;
+    a->chk = chk + 1;
+    add_fire(a, again);
+}
+
 // What an answer to a ring does to our copy of the list, as alarmDone_ of server/Alarms.js does to the account's. Under g_cs.
 static void apply_done(const Job *j)
 {
@@ -232,16 +304,17 @@ static void apply_done(const Job *j)
         for (k = 0; k < g_n; ++k) {
             Alarm *x = &g_al[k];
             if (x->timer) continue;
-            for (i = 0, n = 0; i < x->nf; ++i) if (x->fires[i] < j->w || x->fires[i] >= until) x->fires[n++] = x->fires[i];
+            for (i = 0, n = 0; i < x->nf; ++i) if (!off_covers(x, x->fires[i], j->w, until)) x->fires[n++] = x->fires[i];
             x->nf = n;
-            if (x->live >= j->w && x->live < until) x->live = 0;
-            if (x->snooze >= j->w && x->snooze < until) x->snooze = 0;
+            if (off_covers(x, x->live, j->w, until)) x->live = 0;
+            if (off_covers(x, x->snooze, j->w, until)) { x->snooze = 0; x->chk = 0; }
         }
         return;
     }
     a = find(j->id);
     if (!a) return;
     if (strcmp(j->act, "skip") == 0) {   // 이번만 건너뛰기: that one ring only (the server leaves it out of the list the same way)
+        if (proof_locked(a, j->w)) return;   // the server refuses it: the ring stays
         for (i = 0; i < a->nf; ++i) if (a->fires[i] != j->at) a->fires[n++] = a->fires[i];
         a->nf = n;
         return;
@@ -254,10 +327,21 @@ static void apply_done(const Job *j)
         ++a->nf;
         return;
     }
+    if (strcmp(j->act, "awake") == 0) {   // 깼어요: the check ring does not come
+        if (a->chk <= 0 || !near_ms(a->snooze, j->at) || j->w < a->snooze - AL_CHECK_ACCEPT_MS || j->w >= a->snooze) return;
+        drop_fires(a, 0, a->snooze);
+        a->snooze = 0;
+        a->chk = 0;
+        if (a->ack < j->at) a->ack = j->at;
+        return;
+    }
     if (a->hard && a->live > j->at) return;
     if (a->hard && a->live == j->at) a->live = 0;
-    for (i = 0; i < a->nf; ++i) if (a->fires[i] > j->at) a->fires[n++] = a->fires[i];
-    a->nf = n;
+    if (a->guard) {
+        if (strcmp(j->act, "stop") == 0) proof_stopped(a, j);
+        return;   // no 다시 알림 for it
+    }
+    drop_fires(a, j->at, 0);
     again = strcmp(j->act, "snooze") == 0;
     if (again) a->autos = 0;
     else if (strcmp(j->act, "auto") == 0 && a->autos < AL_AUTOS) { ++a->autos; again = TRUE; }
@@ -266,12 +350,7 @@ static void apply_done(const Job *j)
     {
         long long at = (j->w > j->at ? j->w : j->at) + (j->mins > 0 ? j->mins : a->snz) * 60000LL;
         a->snooze = at;   // the upcoming notice is for the alarm's own times, not for this one
-        if (a->nf == AL_FIRES) --a->nf;
-        for (i = a->nf; i > 0 && a->fires[i - 1] > at; --i) {}
-        if (i > 0 && a->fires[i - 1] == at) return;   // the server had this answer already (only its reply was lost)
-        for (k = a->nf; k > i; --k) a->fires[k] = a->fires[k - 1];
-        a->fires[i] = at;
-        ++a->nf;
+        add_fire(a, at);
     }
 }
 
@@ -720,7 +799,11 @@ static int job_effect(const Job *j, const char *v)
     const char *stored = tailmon_jfind(v, "stored");
     BOOL stale = stored && strncmp(stored, "false", 5) == 0;
     if (strcmp(j->act, "skip") == 0) {
-        if (stale) { InterlockedExchange(&g_skip_stale, 1); return 0; }
+        if (stale) {   // 3: a 잠결 끄기 방지 alarm that rings soon is the phone's alone to change
+            const char *r = tailmon_jfind(v, "reason");
+            InterlockedExchange(&g_skip_stale, r && strncmp(r, "\"guard\"", 7) == 0 ? 3 : 1);
+            return 0;
+        }
         return 1;
     }
     if (stale && (strcmp(j->act, "offday") == 0 || strcmp(j->act, "offto") == 0 || strcmp(j->act, "onday") == 0 ||
@@ -728,6 +811,30 @@ static int job_effect(const Job *j, const char *v)
     if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "offto") == 0) return 3;
     if (strcmp(j->act, "onday") == 0) return 4;
     return strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0 ? 2 : 0;
+}
+
+// The server did not take an answer. What the list just read still shows as ringing rings here again (a stop without the sums of an alarm that
+// asks for them since); a 깼어요 it refused is said when the check ring still comes.
+static void answer_refused(const Job *j)
+{
+    Alarm *a;
+    BOOL again = FALSE;
+    size_t i;
+    BOOL awake = strcmp(j->act, "awake") == 0;
+
+    if (!awake && strcmp(j->act, "stop") != 0 && strcmp(j->act, "snooze") != 0) return;
+    EnterCriticalSection(&g_cs);
+    a = find(j->id);
+    if (a && awake) {
+        if (a->chk > 0 && near_ms(a->snooze, j->at)) { InterlockedExchange(&g_skip_stale, 2); again = TRUE; }
+    } else if (a && a->live == j->at) {
+        for (i = 0; i < sizeof(g_passed) / sizeof(g_passed[0]); ++i)
+            if (g_passed[i].at == j->at && strcmp(g_passed[i].id, j->id) == 0) g_passed[i].id[0] = 0;
+        again = TRUE;
+        app_log(L"alarm: the answer was not taken, it rings again");
+    }
+    LeaveCriticalSection(&g_cs);
+    if (again && g_main_wnd) PostMessageW(g_main_wnd, WM_APP_ALARM, 0, 0);
 }
 
 // After the list was taken: the UI thread shows what became of it.
@@ -751,7 +858,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
     while (!g_stop) {
         char why[256], *v;
         Job job;
-        BOOL have, ok, refused;
+        BOOL have, ok, refused, not_taken;
         DWORD now;
         int fx;
 
@@ -779,6 +886,10 @@ static DWORD WINAPI alarm_worker(LPVOID param)
                 refused = !v && (strstr(why, "invalid_argument") || strstr(why, "not_found"));
             }
             fx = v ? job_effect(&job, v) : 0;
+            {
+                const char *stored = v ? tailmon_jfind(v, "stored") : NULL;
+                not_taken = stored && strncmp(stored, "false", 5) == 0;
+            }
             ok = v || refused || local_utc_ms() - job.w > AL_JOB_KEEP;
             if (ok) {
                 EnterCriticalSection(&g_cs);
@@ -789,6 +900,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
                 fails = 0;
                 InterlockedExchange(&g_dirty, 1);
                 if (!take_view(v) && !have) InterlockedExchange(&g_wake, 1);   // refused: the list as the server has it
+                else if (not_taken) answer_refused(&job);
                 if (fx) conf_post(&job, fx);
                 SetEvent(g_ev);
             } else {
@@ -874,9 +986,11 @@ static long long server_now(void)
 
 static void pass(const char *id, long long at)
 {
+    EnterCriticalSection(&g_cs);   // answer_refused (the worker) takes one out again
     snprintf(g_passed[g_npassed].id, sizeof(g_passed[0].id), "%s", id);
     g_passed[g_npassed].at = at;
     g_npassed = (g_npassed + 1) % (int)(sizeof(g_passed) / sizeof(g_passed[0]));
+    LeaveCriticalSection(&g_cs);
 }
 
 static BOOL was_passed(const char *id, long long at)
@@ -1078,6 +1192,7 @@ static BOOL ring_card(void)
         v.snooze = g_ring.hard != 2;   // a snooze would be the way out of the sums
         v.slide = g_cfg.module_alarm_slide != 0;
         v.mission = g_ring.hard == 2;
+        v.sums = g_ring.guard ? 5 : 3;   // 잠결 끄기 방지: five, as on the phone
         alarm_ring_show(&v);
         return TRUE;
     }
@@ -1155,7 +1270,8 @@ static void ring_start(const Alarm *a, long long at)
     g_ring.at = at;
     g_ring.since = GetTickCount();
     g_ring.timer = a->timer;
-    g_ring.rise = a->rise;
+    g_ring.guard = a->guard;
+    g_ring.rise = a->rise && !(a->guard && a->chk > 0);   // the ring of an unanswered awake check is at full volume at once
     g_ring.snz = a->snz;
     g_ring.hard = a->hard;
     g_ring.has_tone = a->has_tone;
@@ -1298,6 +1414,9 @@ static void pre_show(const Alarm *a, long long at, long long now)
             c.sub[63] = 0;
         } else lstrcpynW(c.sub, TX(T_AQ_HEAD_NONE), 64);
     }
+    if (proof_locked(a, now)) {   // only the phone changes it now: no button that skips it
+        lstrcpynW(c.sub, TX(T_AL_PROOF_PHONE), 64);
+    } else
     {   // the button names the day of the ring it skips: 오늘만 / 내일만 / 수요일만 끄기
         WCHAR day[24];
         day_text(at, day, 24);
@@ -1393,6 +1512,19 @@ static long long first_ring_from(long long from)
     return best;
 }
 
+// How many 잠결 끄기 방지 alarms ring between `now` and `until` in spite of 모든 알람 끄기.
+static int proof_still(long long now, long long until)
+{
+    int i, k, n = 0;
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_n; ++i) {
+        if (!g_al[i].guard) continue;
+        for (k = 0; k < g_al[i].nf; ++k) if (g_al[i].fires[k] > now && g_al[i].fires[k] < until) { ++n; break; }
+    }
+    LeaveCriticalSection(&g_cs);
+    return n;
+}
+
 // After a 지금 끄기 the server took (or a 되돌리기): what happened and what comes next. The 지금 끄기 card has a 되돌리기 while the ring
 // is more than 30 s ahead, and goes when that stops being so (or after a minute), so the button never does nothing.
 static void conf_show(long long now)
@@ -1425,6 +1557,10 @@ static void conf_show(long long now)
             _snwprintf(c.sub, 64, TX(T_AQ_NEXT_IS), day, nhm);
             c.sub[63] = 0;
         } else lstrcpynW(c.sub, TX(T_AQ_HEAD_NONE), 64);
+        {   // a 잠결 끄기 방지 ring within 8 h is not turned off: say how many
+            int still = proof_still(now, at);
+            if (still) { _snwprintf(c.sub, 64, TX(T_AL_PROOF_STILL), still); c.sub[63] = 0; }
+        }
         lstrcpynW(c.button, TX(T_CL_UNDO), 24);
         c.life_ms = (int)life;
         g_pre_id[0] = 0;
@@ -1486,6 +1622,28 @@ static void conf_show(long long now)
 // The card's 지금 끄기 (0) or 열기 (1); on the card after it, 되돌리기 (0).
 void alarm_pre_click(int which)
 {
+    if (g_pre_mode == 7 && which == 0) {   // 깼어요: the check ring does not come
+        char id[16];
+        long long at = g_pre_at;
+        BOOL taken;
+        snprintf(id, sizeof(id), "%s", g_pre_id);
+        g_pre_id[0] = 0;
+        g_pre_mode = 0;
+        g_pre_until = 0;
+        secretary_pre_card_hide();
+        if (id[0]) {
+            answer(id, at, "awake");
+            EnterCriticalSection(&g_cs);
+            {
+                Alarm *a = find(id);
+                taken = !a || a->chk == 0;   // too late: the ring comes, and says so itself
+            }
+            LeaveCriticalSection(&g_cs);
+            if (taken) notice_card(g_pre_label[0] ? g_pre_label : TX(T_AL_ALARM), TX(T_AL_AWAKE_DONE), 8000);
+        }
+        alarm_step();
+        return;
+    }
     if (g_pre_mode == 6) {   // the waiting 다시 알림: 지금 끄기 stops that ring (the one its card named)
         if (which == 0 && g_pre_id[0]) answer(g_pre_id, g_pre_at, "stop");
         g_pre_id[0] = 0;
@@ -1560,6 +1718,8 @@ static VOID CALLBACK alarm_tick(HWND wnd, UINT msg, UINT_PTR id, DWORD time)
     alarm_step();
 }
 
+static long long check_step(long long now);
+
 // Everything there is to do now, and the timer for the next look.
 void alarm_step(void)
 {
@@ -1632,9 +1792,9 @@ void alarm_step(void)
         LeaveCriticalSection(&g_cs);
         if (!at) { g_hear = FALSE; break; }
         late = now - at;
+        if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }   // an old list may show a ring as missed that was answered: ask first
         if (a.hard && late > AL_HARD_LATE_MS) { pass(a.id, at); if (here && remember_missed(a.id, at)) missed_card(a.label, a.timer, at); continue; }
         if (!a.hard && late > AL_MISSED_MS) { pass(a.id, at); continue; }
-        if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }
         if (!here) { pass(a.id, at); app_log(L"alarm: left to the phone"); continue; }
         if (g_ring.on) break;   // it waits for this one to end
         if (!a.hard && late > AL_LATE_MS) missed(&a, at);
@@ -1645,7 +1805,7 @@ void alarm_step(void)
     else if (next && next - now < (long long)wait) wait = next - now < 20 ? 20 : (DWORD)(next - now);
     {
         LONG stale = InterlockedExchange(&g_skip_stale, 0);
-        if (stale && !g_ring.on) notice_card(TX(T_AL_ALARM), TX(stale == 2 ? T_AL_CHANGE_STALE : T_AL_SKIP_STALE), 10000);
+        if (stale && !g_ring.on) notice_card(TX(T_AL_ALARM), TX(stale == 3 ? T_AL_PROOF_PHONE : stale == 2 ? T_AL_CHANGE_STALE : T_AL_SKIP_STALE), 10000);
     }
     if (on && !g_ring.on && InterlockedExchange(&g_conf_new, 0)) conf_show(now);
     // A card that holds the queue (its minute, its wait) ends when its hold ends, when another card has taken its place or 닫기
@@ -1653,12 +1813,16 @@ void alarm_step(void)
     // The card on show goes too, so a click on it after its hold can never reach a state that is gone.
     if (g_pre_until) {
         DWORD left = g_pre_until - GetTickCount();
-        if ((long)left <= 0 || !secretary_pre_card_shown() || ((g_pre_mode == 0 || g_pre_mode == 6) && g_pre_id[0] && !pre_ring_there())) {
+        if ((long)left <= 0 || !secretary_pre_card_shown() || ((g_pre_mode == 0 || g_pre_mode == 6 || g_pre_mode == 7) && g_pre_id[0] && !pre_ring_there())) {
             secretary_pre_card_hide();
             g_pre_until = 0;
             g_pre_mode = 0;
             g_pre_id[0] = 0;
         }
+    }
+    if (on && !g_ring.on) {   // 일어났어요?, ahead of any other card
+        long long t = check_step(now);
+        if (t && t < (long long)wait) wait = t < 20 ? 20 : (DWORD)t;
     }
     if (on && !g_ring.on) {   // the upcoming notice; one card at a time (a waiting 다시 알림, mode 6, does not hold the queue)
         Alarm a;
@@ -1677,6 +1841,76 @@ void alarm_step(void)
     g_tick = SetTimer(NULL, g_tick, wait, alarm_tick);
 }
 
+// TRUE: the alarm waits for its awake check.
+static BOOL check_ahead(const char *id)
+{
+    Alarm *a;
+    BOOL yes;
+    EnterCriticalSection(&g_cs);
+    a = find(id);
+    yes = a && a->chk > 0;
+    LeaveCriticalSection(&g_cs);
+    return yes;
+}
+
+// 일어났어요? AL_CHECK_ASK_MS before the ring of a 잠결 끄기 방지 alarm that was stopped: on every device, whichever rings it. Once per check.
+// Returns how long until the next question (0 = none ahead).
+static long long check_step(long long now)
+{
+    SecretaryCard c;
+    Alarm a;
+    long long again = 0, later = 0, life;
+    WCHAR hm[16], text[200];
+    int i, k;
+    size_t n;
+
+    ZeroMemory(&a, sizeof(a));
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_n; ++i) {
+        const Alarm *x = &g_al[i];
+        long long ask = x->snooze - AL_CHECK_ASK_MS;
+        BOOL asked = FALSE, there = FALSE;
+        if (x->chk <= 0 || x->snooze <= now) continue;
+        for (k = 0; k < x->nf; ++k) if (x->fires[k] == x->snooze) there = TRUE;
+        for (n = 0; n < sizeof(g_asked) / sizeof(g_asked[0]); ++n)
+            if (g_asked[n].at == x->snooze && strcmp(g_asked[n].id, x->id) == 0) asked = TRUE;
+        if (!there || asked) continue;
+        if (ask > now) { if (!later || ask - now < later) later = ask - now; continue; }
+        if (!again || x->snooze < again) { a = *x; again = x->snooze; }
+    }
+    LeaveCriticalSection(&g_cs);
+    if (!again) return later;
+    snprintf(g_asked[g_nasked].id, sizeof(g_asked[0].id), "%s", a.id);
+    g_asked[g_nasked].at = again;
+    g_nasked = (g_nasked + 1) % (int)(sizeof(g_asked) / sizeof(g_asked[0]));
+
+    life = again - now;
+    if (life < 3000) life = 3000;
+    clock_text(again, hm, 16);
+    ZeroMemory(&c, sizeof(c));
+    c.kind = SECRETARY_CARD_ALARM_PRE;
+    c.life_ms = (int)life;
+    lstrcpynW(c.when, a.label[0] ? a.label : TX(T_AL_ALARM), 24);
+    lstrcpynW(c.title, TX(T_AL_CHECK_TITLE), 128);
+    _snwprintf(c.sub, 64, TX(T_AQ_SNZ_PENDING), hm);
+    c.sub[63] = 0;
+    lstrcpynW(c.button, TX(T_AL_AWAKE), 24);
+    lstrcpynW(c.close, TX(T_AL_OPEN), 16);
+    snprintf(g_pre_id, sizeof(g_pre_id), "%s", a.id);
+    g_pre_at = again;
+    g_pre_mode = 7;
+    lstrcpynW(g_pre_label, a.label, 128);
+    g_pre_until = GetTickCount() + (DWORD)life;
+    if (!g_pre_until) g_pre_until = 1;
+    _snwprintf(text, 200, L"%ls · %ls", c.sub, c.when);
+    text[199] = 0;
+    app_log(L"alarm: awake check");
+    if (g_guard) { if (g_guard_balloon) g_guard_balloon(c.title, text); g_pre_until = 0; g_pre_mode = 0; return later; }   // the guard has no buttons: the phone or the program answers
+    secretary_card_show(&c);
+    if (!secretary_note_shown()) tray_balloon(c.title, text);
+    return later;
+}
+
 // While 다시 알림 waits (its answer is taken and the ring is in the list): the card says when it rings again; 지금 끄기 stops that ring
 // (alarm_pre_click mode 6). Not for a timer (as after_stop_card), not in the guard. A hard alarm gets the text only (it never ends itself).
 static void snooze_card(const char *id)
@@ -1685,7 +1919,7 @@ static void snooze_card(const char *id)
     Alarm *a;
     long long now = server_now(), again = 0, life;
     WCHAR hm[16], label[128];
-    int k, hard = 0;
+    int k, hard = 0, chk = 0;
 
     if (g_guard) return;
     label[0] = 0;
@@ -1694,6 +1928,7 @@ static void snooze_card(const char *id)
     if (a) {
         for (k = 0; k < a->nf; ++k) if (a->snooze > 0 && a->fires[k] == a->snooze) again = a->snooze;   // the snooze is in the list, not a left-over
         hard = a->hard;
+        chk = a->chk;
         lstrcpynW(label, a->label[0] ? a->label : TX(T_AL_ALARM), 128);
     }
     LeaveCriticalSection(&g_cs);
@@ -1709,6 +1944,12 @@ static void snooze_card(const char *id)
     _snwprintf(c.title, 128, TX(T_AQ_SNZ_PENDING), hm);
     c.title[127] = 0;
     if (!hard) lstrcpynW(c.button, TX(T_AL_SKIP), 24);
+    if (chk > 0) {   // 잠결 끄기 방지: the awake check comes first
+        WCHAR ask[16];
+        clock_text(again - AL_CHECK_ASK_MS, ask, 16);
+        _snwprintf(c.sub, 64, TX(T_AL_CHECK_SOON), ask);
+        c.sub[63] = 0;
+    }
     snprintf(g_pre_id, sizeof(g_pre_id), "%s", id);
     g_pre_at = again;
     g_pre_mode = 6;
@@ -1737,7 +1978,7 @@ static void after_stop_card(const char *stopped)
         if (a->timer) continue;
         n = next_regular(a, now);
         if (n > 0 && (next == 0 || n < next)) next = n;
-        if (n > 0 && n < mid && !off && strcmp(a->id, stopped) != 0) ++rest;
+        if (n > 0 && n < mid && !off && strcmp(a->id, stopped) != 0 && !(a->guard && n - now <= AL_PROOF_LOCK_MS)) ++rest;
     }
     LeaveCriticalSection(&g_cs);
     ZeroMemory(&c, sizeof(c));
@@ -1773,12 +2014,13 @@ static void ring_answer(int which, int mins)
     BOOL timer;
     if (mins < 1 || mins > 60) mins = 0;
     if (!g_ring.on) { alarm_ring_hide(); return; }
+    if (g_ring.hard == 2 && which != 2) return;   // only the sums end it (a balloon click is no 끄기: the server would refuse it)
     snprintf(id, sizeof(id), "%s", g_ring.id);
     timer = g_ring.timer;
     answer_mn(g_ring.id, g_ring.at, which == 1 ? "snooze" : "stop", which == 2, which == 1 ? mins : 0);
     ring_end();
-    if (which != 1 && !timer) after_stop_card(id);
-    if (which == 1 && !timer) snooze_card(id);
+    if (which == 1 || check_ahead(id)) { if (!timer) snooze_card(id); }   // it rings again: the card says when
+    else if (!timer) after_stop_card(id);
     alarm_step();
 }
 
@@ -1789,6 +2031,20 @@ void alarm_card_snooze(int mins) { ring_answer(1, mins); }   // the ring window'
 // ---------------------------------------------------------------------------
 
 BOOL alarm_can_open(void) { return g_inited && g_cfg.module_alarm && aimon_signed_in(); }
+
+// UI thread: a 잠결 끄기 방지 alarm rings, waits or comes within 8 h, so the 알람 module stays on (the server refuses it too).
+BOOL alarm_proof_locked(void)
+{
+    long long now;
+    BOOL locked = FALSE;
+    int i;
+    if (!g_inited) return FALSE;
+    now = server_now();
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_n; ++i) if (proof_locked(&g_al[i], now)) locked = TRUE;
+    LeaveCriticalSection(&g_cs);
+    return locked;
+}
 
 void alarm_wake(void)
 {

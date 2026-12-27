@@ -26,6 +26,7 @@
 #define alarm_wake                 t_alarm_wake
 #define alarm_ringing              t_alarm_ringing
 #define alarm_can_open             t_alarm_can_open
+#define alarm_proof_locked         t_alarm_proof_locked
 #define alarm_card_click           t_alarm_card_click
 #define alarm_card_snooze          t_alarm_card_snooze
 #define alarm_pre_click            t_alarm_pre_click
@@ -137,9 +138,9 @@ BOOL t_note_shown(void) { return t_card_up; }
 void t_card_hide(void) { t_card_up = FALSE; }
 void t_pre_card_hide(void) { if (t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE) t_card_up = FALSE; }
 BOOL t_pre_card_shown(void) { return t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE; }
-static int t_ring_up, t_ring_slide, t_ring_mission, t_ring_snooze;
+static int t_ring_up, t_ring_slide, t_ring_mission, t_ring_snooze, t_ring_sums;
 static WCHAR t_ring_sub[64];
-void t_ring_show(const AlarmRingView *v) { lstrcpynW(t_ring_sub, v->sub, 64); t_ring_up = 1; t_ring_slide = v->slide; t_ring_mission = v->mission; t_ring_snooze = v->snooze; }
+void t_ring_show(const AlarmRingView *v) { lstrcpynW(t_ring_sub, v->sub, 64); t_ring_up = 1; t_ring_slide = v->slide; t_ring_mission = v->mission; t_ring_snooze = v->snooze; t_ring_sums = v->sums; }
 void t_ring_hide(void) { t_ring_up = 0; }
 BOOL t_ring_visible(void) { return t_ring_up; }
 BOOL t_ring_message(MSG *m) { (void)m; return FALSE; }
@@ -220,6 +221,31 @@ static void list_pre(const char *dev, const char *kind, int pre, long long snooz
     aimon_buf_str(&b, ",\"fires\":[");
     aimon_buf_str(&b, fires);
     aimon_buf_str(&b, "]}],\"phone\":0,\"armed\":0}");
+    EnterCriticalSection(&g_cs);
+    CHECK(!b.failed && read_view(b.p));
+    LeaveCriticalSection(&g_cs);
+    free(b.p);
+}
+
+// One 잠결 끄기 방지 alarm "a1" of this PC: its check (snooze, chk), what was answered (ack), what rings unanswered (live), one more fire.
+static void list_guard(long long fire, long long snooze, int chk, long long ack, long long live)
+{
+    AimonBuf b = {0};
+    aimon_buf_str(&b, "{\"items\":[{\"id\":\"a1\",\"kind\":\"alarm\",\"label\":\"\\uae30\\uc0c1\",\"on\":1,\"dev\":\"all\",\"rise\":1,\"snz\":5,\"autos\":0,\"rev\":1,"
+                      "\"days\":127,\"pre\":30,\"guard\":1,\"hard\":0,\"chk\":");
+    put_ll(&b, chk);
+    aimon_buf_str(&b, ",\"ack\":");
+    put_ll(&b, ack);
+    aimon_buf_str(&b, ",\"snooze\":");
+    put_ll(&b, snooze);
+    aimon_buf_str(&b, ",\"live\":");
+    put_ll(&b, live);
+    aimon_buf_str(&b, ",\"fires\":[");
+    if (snooze) put_ll(&b, snooze);
+    if (snooze && fire) aimon_buf_str(&b, ",");
+    if (fire) put_ll(&b, fire);
+    aimon_buf_str(&b, "]}],\"phone\":1,\"armed\":1,\"seq\":1}");
+    g_njobs = 0;
     EnterCriticalSection(&g_cs);
     CHECK(!b.failed && read_view(b.p));
     LeaveCriticalSection(&g_cs);
@@ -1251,6 +1277,127 @@ int main(void)
         t_alarm_card_click(0);
         fresh();
         g_n = 0;
+    }
+
+    {   // 잠결 끄기 방지: the sums are the only stop, the awake check follows, and nothing done here turns it off
+        long long f, sn, later;
+        int round;
+        g_cfg.module_alarm = 1;
+        fresh();
+        ZeroMemory(g_asked, sizeof(g_asked));
+        later = t_now + 24 * 3600000LL;
+        f = t_now + 1000;
+        list_guard(f, 0, 0, 0, 0);
+        CHECK(g_al[0].guard == 1 && g_al[0].hard == 2 && g_al[0].chk == 0);
+        go(1000);
+        CHECK(t_alarm_ringing() && t_ring_up && t_ring_mission && !t_ring_snooze && g_ring.rise);
+        CHECK(t_ring_sums == 5);   // five sums, as on the phone
+        t_alarm_card_click(0);   // a balloon click: not the sums
+        t_alarm_card_snooze(5);
+        CHECK(t_alarm_ringing() && !g_njobs);
+
+        for (round = 1; round <= 3; ++round) {
+            char why[64];
+            t_alarm_card_click(2);
+            sn = t_now + 7 * 60000;
+            CHECK(!t_alarm_ringing() && strcmp(last_act(), "stop") == 0 && g_al[0].chk == round && g_al[0].snooze == sn);
+            CHECK(g_al[0].nf == 1 && g_al[0].fires[0] == sn);
+            t_last_done[0] = 0;
+            free(send_done(&g_jobs[g_njobs - 1], why, sizeof(why)));
+            CHECK(strstr(t_last_done, "\"mission\":1"));
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && !t_card.button[0] && g_pre_mode == 6);
+            g_njobs = 0;
+            go(5 * 60000);   // two minutes before the check ring
+            CHECK(t_card_up && g_pre_mode == 7 && wcscmp(t_card.title, TX(T_AL_CHECK_TITLE)) == 0 && wcscmp(t_card.button, TX(T_AL_AWAKE)) == 0);
+            t_card_up = FALSE;
+            go(1000);
+            CHECK(!t_card_up);   // asked once per check
+            go(2 * 60000 - 1000);
+            CHECK(t_alarm_ringing() && g_ring.at == sn && !g_ring.rise && t_ring_mission);
+        }
+        t_alarm_card_click(2);
+        CHECK(!t_alarm_ringing() && g_al[0].chk == 0 && g_al[0].snooze == 0 && g_al[0].nf == 0);   // three checks, then the stop is the end
+
+        fresh();   // 깼어요 in time: no ring, and the call says which ring it was for
+        ZeroMemory(g_asked, sizeof(g_asked));
+        sn = t_now + 100000;
+        list_guard(later, sn, 1, sn - 8 * 60000, 0);
+        go(0);
+        CHECK(t_card_up && g_pre_mode == 7);
+        t_alarm_pre_click(0);
+        CHECK(strcmp(last_act(), "awake") == 0 && g_jobs[g_njobs - 1].at == sn && g_al[0].chk == 0 && g_al[0].snooze == 0);
+        CHECK(g_al[0].nf == 1 && g_al[0].fires[0] == later);
+        CHECK(t_card_up && wcscmp(t_card.title, TX(T_AL_AWAKE_DONE)) == 0);
+        {
+            char why[64], num[24];
+            t_last_done[0] = 0;
+            free(send_done(&g_jobs[g_njobs - 1], why, sizeof(why)));
+            ll_str(num, sn);
+            CHECK(strstr(t_last_done, "\"act\":\"awake\"") && strstr(t_last_done, num) && !strstr(t_last_done, "mission"));
+        }
+        go(100000);
+        CHECK(!t_alarm_ringing());
+
+        fresh();   // too early or too late, 깼어요 changes nothing
+        sn = t_now + 5 * 60000;
+        list_guard(later, sn, 1, 0, 0);
+        answer("a1", sn, "awake");
+        CHECK(g_al[0].chk == 1 && g_al[0].snooze == sn);
+
+        fresh();   // the answered list again: the stop sent once more changes nothing
+        f = t_now - 5000;
+        list_guard(later, f + 7 * 60000, 1, f, 0);
+        answer_mn("a1", f, "stop", TRUE, 0);
+        CHECK(g_al[0].chk == 1 && g_al[0].snooze == f + 7 * 60000);
+        list_guard(later, 0, 0, f, 0);
+        answer_mn("a1", f, "stop", TRUE, 0);
+        CHECK(g_al[0].chk == 0 && g_al[0].snooze == 0);
+
+        fresh();   // 오늘 끄기 and 이번만 건너뛰기 leave a ring within 8 h; one further off is theirs
+        f = t_now + 2 * 3600000LL;
+        later = t_now + 9 * 3600000LL;
+        list_guard(f, 0, 0, 0, 0);
+        g_al[0].fires[g_al[0].nf++] = later;
+        CHECK(t_alarm_proof_locked());
+        t_alarm_off_to(t_now + 24 * 3600000LL);
+        CHECK(g_al[0].nf == 1 && g_al[0].fires[0] == f);
+        list_guard(f, 0, 0, 0, 0);
+        answer("a1", f, "skip");
+        CHECK(g_al[0].nf == 1 && g_al[0].fires[0] == f);
+        list_guard(later, 0, 0, 0, 0);
+        CHECK(!t_alarm_proof_locked());
+        answer("a1", later, "skip");
+        CHECK(g_al[0].nf == 0);
+        g_today_off = 0;
+
+        fresh();   // the upcoming card has no button that skips it
+        t_card_up = FALSE;
+        f = t_now + 20 * 60000;
+        list_guard(f, 0, 0, 0, 0);
+        go(0);
+        CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && !t_card.button[0] && wcsstr(t_card.sub, TX(T_AL_PROOF_PHONE)));
+
+        fresh();   // a stop the server did not take: the ring it still shows rings here again
+        f = t_now;
+        list_guard(later, 0, 0, 0, f);
+        go(0);
+        CHECK(t_alarm_ringing());
+        t_alarm_card_click(2);
+        CHECK(!t_alarm_ringing());
+        list_guard(later, 0, 0, 0, f);
+        {
+            Job j;
+            ZeroMemory(&j, sizeof(j));
+            snprintf(j.id, sizeof(j.id), "a1");
+            snprintf(j.act, sizeof(j.act), "stop");
+            j.at = f;
+            answer_refused(&j);
+        }
+        go(1000);
+        CHECK(t_alarm_ringing() && g_ring.at == f);
+        t_alarm_card_click(2);
+        fresh();
+        ZeroMemory(g_asked, sizeof(g_asked));
     }
 
     {   // the sound file: a header, and nothing clipped

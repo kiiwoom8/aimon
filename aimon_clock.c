@@ -51,6 +51,7 @@ typedef struct {
     BOOL timer;
     int pending;   // 0 as the server has it, PEND_SET a change is on its way, PEND_NEW a row the server has not answered yet (nothing to edit)
     int on, days, rise, hol, snz, hard, pre;
+    int guard, chk;                        // 잠결 끄기 방지 (an alarm only), and the awake check it waits for (1..3, 0 = none)
     BOOL has_tone;                         // its own music (F4)
     AlarmTone tone;
     double mins;                           // a timer's length (may be a fraction: 1.5 is 90 s)
@@ -70,7 +71,7 @@ enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES, CJ_STOP };   // CJ_SW: a pr
 typedef struct { int on; long long start, acc; long long laps[CL_LAPS]; int nlaps; } ClSw;   // a lap is the elapsed time at its press
 enum { SWA_START = 1, SWA_STOP, SWA_LAP, SWA_RESET };
 enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64, PM_TONE = 128, PM_UNSKIP = 256,
-       PM_SKIP = 512, PM_PAUSE = 1024, PM_HOL = 2048 };
+       PM_SKIP = 512, PM_PAUSE = 1024, PM_HOL = 2048, PM_GUARD = 4096 };
 // PM_TONE: `p.has_tone` / `p.tone` is the whole new value (not has_tone = the default sound). PM_SKIP: leave out the ring at `skip_at`;
 // PM_UNSKIP: take back the one at `skip_at` (0 = every one ahead). PM_PAUSE: `pause_to` = the first day it rings again, "" = ring again now.
 #define PM_QUIET (PM_ON | PM_SKIP | PM_UNSKIP | PM_PAUSE)   // these carry the press time `w`: a press older than what it would undo is refused as stale
@@ -161,7 +162,7 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 #define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_QUIET, H_PRESET, H_HOL, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_QUIET, H_PRESET, H_HOL, H_GUARD, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
        H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY, H_NEWPRESET, H_OFFDAY, H_HEAD, H_PICKPREV, H_PICKNEXT, H_PICKDAY, H_PICKCANCEL, H_BACK };
 // H_BACK: 다시 켜기 on the shelf of rings turned off for today (i = the row, at = the ring).
 // H_ADD: 알람 추가 (저장 while the draft is open); H_NEW*: the draft (H_NEWSTEP i 0 hour, 1 minute, d +1 / -1); H_QUIET: the chip on a row's quiet line (d = RL_*);
@@ -351,6 +352,9 @@ static BOOL read_item(const char *p, ClItem *a)
     if (a->snz < 5 || a->snz > 30) a->snz = 5;
     a->hard = get_int(p, "hard");
     a->pre = get_int(p, "pre");
+    a->guard = !a->timer && get_int(p, "guard") == 1;
+    a->chk = a->guard ? get_int(p, "chk") : 0;
+    if (a->guard) a->hard = 2;
     a->has_tone = tone_parse(p, &a->tone);
     f = tailmon_jfind(p, "at");
     a->at = f ? tailmon_jnum(f) : 0;
@@ -540,6 +544,7 @@ static void apply_patch(ClItem *a, const ClJob *j)
         a->skip = 0;
         a->pause = 0;
         a->snooze = 0;
+        a->chk = 0;
     }
     if (j->mask & PM_SKIP) {
         time_put(a->skips, CL_SKIPS, j->skip_at);
@@ -577,7 +582,8 @@ static void apply_patch(ClItem *a, const ClJob *j)
     if (j->mask & PM_T) snprintf(a->t, sizeof(a->t), "%s", j->p.t);
     if (j->mask & PM_DAYS) a->days = j->p.days;
     if (j->mask & PM_LABEL) lstrcpynW(a->label, j->p.label, CL_LABEL + 1);
-    if (j->mask & PM_HARD) a->hard = j->p.hard;
+    if (j->mask & PM_HARD) { a->hard = j->p.hard; if (a->hard < 2) a->guard = 0; }
+    if (j->mask & PM_GUARD) { a->guard = j->p.guard; if (a->guard) a->hard = 2; }
     if (j->mask & PM_PRE) a->pre = j->p.pre;
     if (j->mask & PM_SNZ) a->snz = j->p.snz;
     if (j->mask & PM_TONE) { a->has_tone = j->p.has_tone; a->tone = j->p.tone; }
@@ -740,6 +746,7 @@ static void put_json_item_patch(AimonBuf *a, const ClJob *j)
     if (j->mask & PM_DAYS) NUM("days", j->p.days);
     if (j->mask & PM_LABEL) { SEP(); w_to_u8(j->p.label, u8, sizeof(u8)); aimon_buf_str(a, "\"label\":"); aimon_buf_json(a, u8); }
     if (j->mask & PM_HARD) NUM("hard", j->p.hard);
+    if (j->mask & PM_GUARD) NUM("guard", j->p.guard);
     if (j->mask & PM_PRE) NUM("pre", j->p.pre);
     if (j->mask & PM_SNZ) NUM("snz", j->p.snz);
     if (j->mask & (PM_SKIP | PM_UNSKIP)) {
@@ -782,6 +789,7 @@ static void put_job_args(AimonBuf *args, const ClJob *j, const char *tz)
             aimon_buf_json(args, j->p.dev);
             snprintf(num, sizeof(num), ",\"rise\":%d,\"hol\":%d,\"snz\":%d,\"hard\":%d,\"pre\":%d", j->p.rise, j->p.hol, j->p.snz, j->p.hard, j->p.pre);
             aimon_buf_str(args, num);
+            if (j->p.guard) aimon_buf_str(args, ",\"guard\":1");
             if (j->p.has_tone) {
                 aimon_buf_str(args, ",\"tone\":");
                 put_tone(args, &j->p.tone);
@@ -955,7 +963,7 @@ static int do_job(const ClJob *j, char *why, int cch, char *added)   // `added` 
         if (!stored) {
             char reason[16];
             get_str(v, "reason", reason, sizeof(reason));
-            snprintf(why, cch, strcmp(reason, "stale") == 0 ? "stale" : "invalid_argument");
+            snprintf(why, cch, strcmp(reason, "stale") == 0 ? "stale" : strcmp(reason, "guard") == 0 || strcmp(reason, "mission") == 0 ? "guard" : "invalid_argument");
         }
         if (added && stored && j->op == CJ_ADD) get_str(v, "id", added, 16);
         take_view(v);
@@ -1303,7 +1311,7 @@ static const WCHAR *day_letter(int d)   // d 0 = Monday
 
 static void length_text(double mins, WCHAR *out, int cch);
 
-static void days_text(const ClItem *a, WCHAR *out, int cch)
+static void days_plain(const ClItem *a, WCHAR *out, int cch)
 {
     int d, n = 0;
     if (a->timer) { length_text(a->mins, out, cch); return; }
@@ -1317,6 +1325,14 @@ static void days_text(const ClItem *a, WCHAR *out, int cch)
         if (n++) lstrcatW(out, L" ");
         if (lstrlenW(out) + 4 < cch) lstrcatW(out, day_letter(d));
     }
+}
+
+static void days_text(const ClItem *a, WCHAR *out, int cch)
+{
+    days_plain(a, out, cch);
+    if (!a->guard || lstrlenW(out) + lstrlenW(TX(T_AL_PROOF)) + 4 > cch) return;
+    lstrcatW(out, L" \x00B7 ");
+    lstrcatW(out, TX(T_AL_PROOF));
 }
 
 static long long server_now(void)
@@ -1459,13 +1475,48 @@ static long long ring_after(const ClItem *a, long long end)
     return 0;
 }
 
+static void problem_set(const WCHAR *s);
+
+#define CL_PROOF_MS (8LL * 3600 * 1000)   // a 잠결 끄기 방지 alarm this close to its ring needs the phone's sums to turn off
+
+// Locked as the server has it: on, and ringing, waiting for its awake check, or about to ring. This PC asks no sums, so it
+// says where to do it instead of sending a change the server refuses.
+static BOOL proof_row_locked(const ClItem *a, long long now)
+{
+    int k;
+    if (!a->guard || !a->on) return FALSE;
+    if (a->live > 0 || a->snooze > 0 || a->chk > 0) return TRUE;
+    for (k = 0; k < 3; ++k) if (a->fires[k] > now - 1000 && a->fires[k] <= now + CL_PROOF_MS) return TRUE;
+    return FALSE;
+}
+
+// TRUE when `a` is locked, after saying so
+static BOOL proof_refuse(const ClItem *a)
+{
+    if (!a || !proof_row_locked(a, server_now())) return FALSE;
+    problem_set(TX(T_AL_PROOF_PHONE));
+    return TRUE;
+}
+
+// 오늘 끄기 (every ring before `off`) leaves this ring out: never a 잠결 끄기 방지 ring within 8 h
+static BOOL all_off_covers(const ClItem *a, long long at, long long now, long long off)
+{
+    return off && at < off && !(a->guard && at - now <= CL_PROOF_MS);
+}
+
+// A 잠결 끄기 방지 ring that rings although 오늘 끄기 is on
+static BOOL proof_through(const ClItem *a, long long at, long long now, long long off)
+{
+    return at > now && at < off && !all_off_covers(a, at, now, off);
+}
+
 static int row_line(const ClItem *a, long long now, long long off)
 {
     if (a->timer || a->pending == PEND_NEW) return RL_NONE;
     if (a->snooze > now) return RL_SNOOZE;
     if (!a->on) return RL_NONE;
     if (a->pause > now) return RL_PAUSED;
-    if (off && (a->days || a->at < off)) return RL_ALLOFF;
+    if (off && (a->days || a->at < off) && !proof_through(a, a->fires[0], now, off)) return RL_ALLOFF;
     if (a->days && a->nskips && a->skips[a->nskips - 1] > now) return RL_SKIPPED;
     if (a->days && next_regular_ring(a, now)) return RL_NEXT;
     return RL_NONE;
@@ -1491,7 +1542,7 @@ static void line_chip(const ClItem *a, int line, WCHAR *out, int cch)
     if (line == RL_SNOOZE) { if (!a->hard) lstrcpynW(out, TX(T_AL_SKIP), cch); }
     else if (line == RL_PAUSED) lstrcpynW(out, TX(T_CL_OFFDAY_ON), cch);   // all off: no button on a row, it would turn every alarm on; the bar above the list has it
     else if (line == RL_SKIPPED) lstrcpynW(out, TX(T_CL_UNDO), cch);
-    else if (line == RL_NEXT) just_text(next_regular_ring(a, server_now()), out, cch);
+    else if (line == RL_NEXT && !proof_row_locked(a, server_now())) just_text(next_regular_ring(a, server_now()), out, cch);
 }
 
 // The words on a row's quiet line. RL_SKIPPED: `top` = the ring left out (drawn struck through), `out` = the next one.
@@ -1560,12 +1611,13 @@ static void head_info(Head *h)
         const ClItem *a = &g_rows[i];
         if (a->timer || (!a->on && a->snooze <= now) || a->pending == PEND_NEW) continue;
         for (k = 0; k < 3; ++k)
-            if (a->fires[k] > now && a->fires[k] >= off) {
+            if (a->fires[k] > now && !all_off_covers(a, a->fires[k], now, off)) {
                 if (!h->at || a->fires[k] < h->at) { h->at = a->fires[k]; h->row = i; }
                 break;
             }
     }
-    h->act = off ? HA_ALLON : h->row < 0 ? HA_NONE : g_rows[h->row].snooze != h->at ? HA_STOP : g_rows[h->row].hard ? HA_NONE : HA_SNZ;
+    h->act = off ? HA_ALLON : h->row < 0 || proof_row_locked(&g_rows[h->row], now) ? HA_NONE
+           : g_rows[h->row].snooze != h->at ? HA_STOP : g_rows[h->row].hard ? HA_NONE : HA_SNZ;
 }
 
 // The bar with 되돌리기: what was done, and what rings next
@@ -1605,6 +1657,11 @@ static void toast_text(WCHAR *out, int cch)
         if (a) _snwprintf(out, (size_t)cch, TX(T_AL_OFF_DONE), t);
         break;
     case TK_ALLOFF:
+        for (i = 0; i < g_nrows; ++i) {
+            const ClItem *b = &g_rows[i];
+            if (!b->timer && b->on && proof_through(b, b->fires[0], now, off) && (!at || b->fires[0] < at)) at = b->fires[0];
+        }
+        if (at) { when_fmt(T_AL_PROOF_RINGS, at, out, cch); break; }
         for (i = 0; i < g_nrows; ++i) {
             const ClItem *b = &g_rows[i];
             if (b->timer || !b->on) continue;
@@ -1664,7 +1721,7 @@ static BOOL rings_text(const ClItem *a, long long now, WCHAR *out, int cch)
     int k, d, h;
     if (!a->on || a->timer) return FALSE;
     for (k = 0; k < 3 && !next; ++k) if (a->fires[k] > now && a->fires[k] != a->skip) next = a->fires[k];
-    if (!next || next < until) return FALSE;
+    if (!next || (next < until && !proof_through(a, next, now, until))) return FALSE;
     mins = (long)((next - now + 59999) / 60000);
     if (mins < 1) mins = 1;
     d = (int)(mins / 1440);
@@ -1692,7 +1749,7 @@ static void hit_add(int k, int i, int d, RECT r)
 #define ST(v) ((int)(S(v) * g_tsc + 0.5))
 static int row_closed_h(void) { return S(2 * AT_ROW_PAD) + ST(48); }   // an alarm row: 16 padding round a 48 px body (label and meta)
 static int row_line_h(const ClItem *a) { return row_line(a, server_now(), alarm_off_until()) ? ST(40) : 0; }
-static int row_open_extra(const ClItem *a) { return S(226) + S(42) - (a->days ? 0 : S(42)) + (a->has_tone ? S(42) + S(86) : 0); }
+static int row_open_extra(const ClItem *a) { return S(226) + S(42) + (a->timer ? 0 : S(42)) - (a->days ? 0 : S(42)) + (a->has_tone ? S(42) + S(86) : 0); }
 
 static BOOL has_field(void) { return g_tab == TAB_TIMER || g_tab == TAB_WORLD; }   // an alarm is added by its button, the stopwatch has nothing to type
 
@@ -2160,8 +2217,12 @@ static void layout(void)
                     hit_add(H_HARD, i, 0, R(x, yy, x + half, yy + S(34)));
                     hit_add(H_PRE, i, 0, R(x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
                     yy += S(42);
-                    hit_add(H_SNZ, i, 0, R(x, yy, x + half, yy + S(34)));
-                    hit_add(H_DEL, i, 0, R(x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
+                    if (!a->timer) {
+                        hit_add(H_GUARD, i, 0, R(x, yy, x + 2 * half + S(8), yy + S(34)));
+                        yy += S(42);
+                    }
+                    if (!a->guard) hit_add(H_SNZ, i, 0, R(x, yy, x + half, yy + S(34)));
+                    hit_add(H_DEL, i, 0, R(a->guard ? x : x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
                     yy += S(42);
                     if (a->days) {
                         hit_add(H_HOL, i, 0, R(x, yy, x + 2 * half + S(8), yy + S(34)));
@@ -2524,6 +2585,7 @@ static void chip_text(const Hit *h, const ClItem *a, WCHAR *out, int cch)
     } else if (h->k == H_SNZ) _snwprintf(out, (size_t)cch, TX(T_CL_SNZ_N), a->snz);
     else if (h->k == H_PRESET || h->k == H_NEWPRESET) lstrcpynW(out, TX(h->d == 127 ? T_CL_DAILY : h->d == 31 ? T_CL_WEEKDAYS : T_CL_WEEKEND), cch);
     else if (h->k == H_HOL) lstrcpynW(out, TX(T_AQ_HOL), cch);
+    else if (h->k == H_GUARD) lstrcpynW(out, TX(T_AL_PROOF), cch);
     out[cch - 1] = 0;
 }
 
@@ -2568,9 +2630,9 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             draw_chip(g, br, h->r, chip, is_hot(h), h->d != RL_NEXT, FALSE);
             break;
         }
-        case H_PRESET: case H_HOL:
+        case H_PRESET: case H_HOL: case H_GUARD:
             chip_text(h, a, buf, 96);
-            draw_chip(g, br, h->r, buf, is_hot(h), h->k == H_HOL ? a->hol != 0 : a->days == h->d, FALSE);
+            draw_chip(g, br, h->r, buf, is_hot(h), h->k == H_HOL ? a->hol != 0 : h->k == H_GUARD ? a->guard != 0 : a->days == h->d, FALSE);
             break;
         case H_TIME:
             if (g_ed_what == PM_T && strcmp(g_ed_id, a->id) == 0) break;   // the edit field is over it
@@ -2783,7 +2845,8 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
             draw_chip(g, br, h->r, TX(h->d == HA_ALLON ? T_CL_OFFDAY_ON : h->d == HA_SNZ ? T_AL_SKIP : T_AQ_TURN_OFF), is_hot(h), TRUE, FALSE);
         }
         if (hd.act == HA_ALLON) {
-            if (hd.at) when_fmt(T_AQ_OFF_BAR, hd.at, line, 160);
+            if (hd.row >= 0 && hd.at < hd.off) when_fmt(T_AL_PROOF_RINGS, hd.at, line, 160);
+            else if (hd.at) when_fmt(T_AQ_OFF_BAR, hd.at, line, 160);
             else {
                 WCHAR day[32];
                 when_day(hd.off, day, 32);
@@ -3132,7 +3195,7 @@ static void edit_begin(const Hit *h)
     if (a->pending == PEND_NEW) return;
     if (g_ed_what) edit_end(TRUE);
     a = row_by_id(g_rows[h->i].id);
-    if (!a) return;
+    if (!a || (what == PM_T && proof_refuse(a))) return;
     snprintf(g_ed_id, sizeof(g_ed_id), "%s", a->id);
     g_ed_what = what;
     if (what == PM_T) MultiByteToWideChar(CP_UTF8, 0, a->t, -1, buf, 8);
@@ -3360,7 +3423,7 @@ static void on_view(void)
         snprintf(g_reveal, sizeof(g_reveal), "%s", id);
         snprintf(g_flash, sizeof(g_flash), "%s", id);
         SetTimer(g_win, CL_TM_FLASH, 1200, NULL);
-        if (say && alarm_off_until()) {   // added or switched on while all alarms are off: it stays silent, and says so
+        if (say && alarm_off_until() && !proof_through(a, a->fires[0], server_now(), alarm_off_until())) {   // added or switched on while all alarms are off: it stays silent, and says so
             WCHAR day[32];
             when_day(alarm_off_until(), day, 32);
             _snwprintf(g_note, 96, TX(T_AQ_OFF_BAR_DAY), day);
@@ -3422,7 +3485,7 @@ static void turn_off_ring(const char *id, long long at)
 {
     const ClItem *a = row_by_id(id);
     char t[8];
-    if (!a || !at || a->pending == PEND_NEW) return;
+    if (!a || !at || a->pending == PEND_NEW || proof_refuse(a)) return;
     if (a->snooze == at) {
         if (a->hard) return;
         snprintf(t, sizeof(t), "%s", a->t);
@@ -3439,6 +3502,7 @@ static void turn_off_ring(const char *id, long long at)
 static void set_on(const char *id, BOOL on)
 {
     ClItem p;
+    if (!on && proof_refuse(row_by_id(id))) return;
     ZeroMemory(&p, sizeof(p));
     p.on = on;
     toast_end();
@@ -3458,7 +3522,7 @@ static void pause_to(const char *id, const char *date)
 {
     const ClItem *a = row_by_id(id);
     long long prev;
-    if (!a || a->pending == PEND_NEW) return;
+    if (!a || a->pending == PEND_NEW || proof_refuse(a)) return;
     prev = a->pause > server_now() ? a->pause : 0;
     toast_end();
     set_quiet(id, CJ_SET, PM_PAUSE, 0, date);
@@ -3520,6 +3584,7 @@ static void undo_toast(void)
 // 삭제: the row goes at once, the call waits until the bar does
 static void delete_row(const char *id)
 {
+    if (proof_refuse(row_by_id(id))) return;
     toast_end();
     snprintf(g_gone_id, sizeof(g_gone_id), "%s", id);
     if (strcmp(g_open_id, id) == 0) g_open_id[0] = 0;
@@ -3728,7 +3793,7 @@ static void focus_words(const Hit *h, WCHAR *out, int cch)
     case H_QUIET: line_chip(a, h->d, w, 200); break;
     case H_BACK: lstrcpynW(w, TX(T_CL_OFFDAY_ON), 200); break;
     case H_DAY: case H_NEWDAY: lstrcpynW(w, day_letter(h->d), 200); break;
-    case H_HARD: case H_PRE: case H_SNZ: case H_PRESET: case H_HOL: case H_NEWPRESET: chip_text(h, a, w, 200); break;
+    case H_HARD: case H_PRE: case H_SNZ: case H_PRESET: case H_HOL: case H_GUARD: case H_NEWPRESET: chip_text(h, a, w, 200); break;
     case H_DEL: lstrcpynW(w, TX(T_CL_DEL), 200); break;
     case H_TONE: case H_TOFF: case H_TS: case H_TE: lstrcpynW(w, TX(T_CL_TONE), 200); break;
     case H_TPLAY: lstrcpynW(w, TX(T_CL_TONE_PLAY), 200); break;
@@ -3873,24 +3938,30 @@ static void activate(const Hit *h)
         else turn_off_ring(id, h->at);
         break;
     case H_PRESET:
-        if (a->pending == PEND_NEW || a->days == h->d) return;
+        if (a->pending == PEND_NEW || a->days == h->d || proof_refuse(a)) return;
         p.days = h->d;
         set_patch(id, PM_DAYS, &p);
         break;
     case H_HOL:
-        if (a->pending == PEND_NEW) return;
+        if (a->pending == PEND_NEW || proof_refuse(a)) return;
         p.hol = !a->hol;
         set_patch(id, PM_HOL, &p);
         break;
     case H_DAY:
-        if (a->pending == PEND_NEW) return;
+        if (a->pending == PEND_NEW || proof_refuse(a)) return;
         p.days = a->days ^ (1 << h->d);
         set_patch(id, PM_DAYS, &p);
         break;
     case H_HARD:
-        if (a->pending == PEND_NEW) return;
+        if (a->pending == PEND_NEW || proof_refuse(a)) return;
         p.hard = (a->hard + 1) % 3;
+        if (a->guard && p.hard < 2) say_note(TX(T_AL_PROOF_OFF), "");   // fewer sums than five is not sleep-proof
         set_patch(id, PM_HARD, &p);
+        break;
+    case H_GUARD:
+        if (a->pending == PEND_NEW || (a->guard && proof_refuse(a))) return;
+        p.guard = !a->guard;
+        set_patch(id, PM_GUARD, &p);
         break;
     case H_PRE:
         if (a->pending == PEND_NEW) return;

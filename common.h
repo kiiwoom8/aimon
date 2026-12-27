@@ -823,6 +823,7 @@ void alarm_step(void);                          // UI thread: rings what is due,
 void alarm_wake(void);                          // any thread: the account's `alarms` document changed, or the PC slept
 BOOL alarm_ringing(void);                       // UI thread
 BOOL alarm_can_open(void);                      // signed in with Google and the module is on: the bubble offers 알람
+BOOL alarm_proof_locked(void);                  // UI thread: a 잠결 끄기 방지 alarm rings, waits or comes within 8 h: the 알람 module stays on
 void alarm_pre_click(int which);               // the upcoming-alarm card's 지금 끄기 (0), 열기 (1) or 오늘 끄기 (2)
 void alarm_off_today(BOOL on);                  // UI thread: 오늘 끄기 (every alarm of the account silent until the next 0:00) or, FALSE, 다시 켜기; queued, survives a restart
 long long alarm_off_until(void);                // server-clock ms the alarms stay off until, 0 = on
@@ -874,7 +875,7 @@ BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why);   // a chose
 int  tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int cch);   // worker: 1 stored, 0 later (why), -1 refused
 BOOL alarm_sched_apply(const long long *utc_ms, int n, BOOL wake);   // worker only: the Task Scheduler backstop; n < 0 removes it
 // aimon_alarm_ring.c: the ringing alarm's own window (the guard's, and the slide / sums of the program)
-typedef struct { WCHAR title[128], when[24], sub[64]; BOOL snooze, slide, mission; } AlarmRingView;
+typedef struct { WCHAR title[128], when[24], sub[64]; BOOL snooze, slide, mission; int sums; } AlarmRingView;   // sums: how many end a mission ring (0 = 3)
 void alarm_ring_show(const AlarmRingView *v);   // UI thread: show or refresh
 void alarm_ring_hide(void);
 BOOL alarm_ring_visible(void);

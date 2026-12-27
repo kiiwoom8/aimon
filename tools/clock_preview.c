@@ -333,6 +333,8 @@ static void behaviour(void)
     CHECK(j.mask == PM_PRE && j.p.pre == 60, "pre goes 30 -> 60");
     json_check(&j, "{\"pre\":60}");
     clear_jobs();
+    g_scroll = 120;   // it sits under the fold of the opened row
+    relayout();
     CHECK(click_hit(H_SNZ, "a0000001", 0), "snooze chip");
     j = last_job();
     CHECK(j.mask == PM_SNZ && j.p.snz == 10, "snooze goes 5 -> 10");
@@ -387,13 +389,18 @@ static void behaviour(void)
     CHECK(njobs() == 0 && !g_ed_what, "Esc leaves the name as it was");
 
     // delete: the row goes at once, 되돌리기 brings it back and queues nothing, otherwise one DEL
+    g_scroll = 120;   // 삭제 sits under the fold of the opened row
+    relayout();
     CHECK(click_hit(H_DEL, "a0000001", 0), "delete chip");
     CHECK(g_nrows == 3 && !row_of("a0000001") && njobs() == 0, "the row is hidden, nothing sent yet");
     save(L"light-100-undo");
     CHECK(click_hit(H_UNDO, NULL, 0), "undo");
     CHECK(g_nrows == 4 && row_of("a0000001") && njobs() == 0, "undo brings it back and sends nothing");
     CHECK(click_hit(H_ROW, "a0000001", 0), "open again");
+    g_scroll = 120;
+    relayout();
     CHECK(click_hit(H_DEL, "a0000001", 0), "delete again");
+    g_scroll = 0;
     flush_gone();
     j = last_job();
     CHECK(njobs() == 1 && j.op == CJ_DEL && strcmp(j.id, "a0000001") == 0 && g_nrows == 3, "the delete is one job once the five seconds are over");
@@ -834,6 +841,79 @@ static void script(const char *a, const char *b, const char *c)
 static BOOL has_swv(int on, long long acc, int nlaps)
 {
     return g_swv.on == on && g_swv.acc == acc && g_swv.nlaps == nlaps;
+}
+
+// 잠결 끄기 방지: the row's switch, what a locked alarm refuses on this PC (it asks no sums), and what 오늘 끄기 leaves ringing.
+static const char *GUARD_VIEW =
+    "{\"now\":1780000000000,\"seq\":8,\"tz\":\"Asia/Seoul\",\"max\":30,\"phone\":1,\"armed\":7,\"items\":["
+    "{\"id\":\"a0000001\",\"kind\":\"alarm\",\"label\":\"출근\",\"on\":1,\"t\":\"07:30\",\"days\":31,\"at\":0,\"mins\":0,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":2,\"pre\":30,\"guard\":1,\"fires\":[1780003000000],\"live\":0},"
+    "{\"id\":\"a0000003\",\"kind\":\"alarm\",\"label\":\"\",\"on\":1,\"t\":\"05:40\",\"days\":96,\"at\":0,\"mins\":0,\"dev\":\"all\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":2,\"pre\":0,\"guard\":1,\"fires\":[1780090000000],\"live\":0}"
+    "]}";
+
+static void guard_checks(void)
+{
+    const ClItem *a;
+    WCHAR meta[160];
+    long long now;
+    Head hd;
+    ClJob j;
+
+    open_win(pal_light, 100, 96);
+    if (!g_win) return;
+    take_view(_strdup(GUARD_VIEW));
+    rows_rebuild();
+    relayout();
+    a = row_of("a0000001");
+    now = server_now();
+    CHECK(a && a->guard && a->hard == 2 && proof_row_locked(a, now), "a sleep-proof alarm about to ring is locked");
+    CHECK(row_of("a0000003") && !proof_row_locked(row_of("a0000003"), now), "one that rings in a day is not");
+    days_text(a, meta, 160);
+    CHECK(wcsstr(meta, TX(T_AL_PROOF)) != NULL, "the row names the option");
+    CHECK(proof_through(a, a->fires[0], now, now + 86400000LL) && !all_off_covers(a, a->fires[0], now, now + 86400000LL), "오늘 끄기 does not leave it out");
+    head_info(&hd);
+    CHECK(hd.act == HA_NONE, "no button on the headline to turn it off");
+    CHECK(!click_hit(H_QUIET, "a0000001", 0), "no 오늘만 끄기 chip on the row");
+    g_pick_cmd = MI_ALWAYS;
+    CHECK(click_hit(H_SW, "a0000001", 0), "its switch");
+    CHECK(njobs() == 0 && wcscmp(g_problem, TX(T_AL_PROOF_PHONE)) == 0, "the switch says to use the phone and sends nothing");
+    g_problem[0] = 0;
+    CHECK(click_hit(H_TIME, "a0000001", 0), "its time");
+    CHECK(!g_ed_what && njobs() == 0 && g_problem[0], "the time is not edited here");
+    g_problem[0] = 0;
+    CHECK(strcmp(g_open_id, "a0000001") == 0, "the row is open");
+    save(L"light-100-proof");
+    CHECK(!click_hit(H_SNZ, "a0000001", 0), "no 다시 알림 length on a sleep-proof alarm");
+    CHECK(click_hit(H_DAY, "a0000001", 5) && click_hit(H_HARD, "a0000001", 0) && click_hit(H_GUARD, "a0000001", 0), "day, sums and the option");
+    CHECK(njobs() == 0 && g_problem[0], "none of them changes a locked alarm");
+    g_problem[0] = 0;
+    g_scroll = 120;
+    relayout();
+    CHECK(click_hit(H_DEL, "a0000001", 0), "delete");
+    CHECK(njobs() == 0 && g_toast.kind == TK_NONE && row_of("a0000001") && g_problem[0], "a locked alarm is not deleted here");
+    g_problem[0] = 0;
+
+    g_open_id[0] = 0;
+    g_scroll = 0;
+    relayout();
+    CHECK(click_hit(H_ROW, "a0000003", 0), "the other row");
+    g_scroll = 120;
+    relayout();
+    CHECK(click_hit(H_GUARD, "a0000003", 0), "the option, while not locked");
+    j = last_job();
+    CHECK(j.mask == PM_GUARD && j.p.guard == 0 && !row_of("a0000003")->guard, "it is switched off");
+    json_check(&j, "{\"guard\":0}");
+    relayout();
+    CHECK(click_hit(H_GUARD, "a0000003", 0), "and on again");
+    j = last_job();
+    CHECK(j.mask == PM_GUARD && j.p.guard == 1 && row_of("a0000003")->guard && row_of("a0000003")->hard == 2, "on: five sums");
+    json_check(&j, "{\"guard\":1}");
+    relayout();
+    CHECK(click_hit(H_HARD, "a0000003", 0), "fewer sums");
+    CHECK(!row_of("a0000003")->guard && wcscmp(g_note, TX(T_AL_PROOF_OFF)) == 0, "that switches the option off, and says so");
+    g_scroll = 0;
+    g_note[0] = 0;
+    g_open_id[0] = 0;
+    clear_jobs();
 }
 
 static void stopwatch(void)
@@ -1386,6 +1466,7 @@ int main(void)
 
     waveform();
     behaviour();
+    guard_checks();
     waveform_ui();
     stopwatch();
     world();

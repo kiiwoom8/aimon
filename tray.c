@@ -1358,7 +1358,8 @@ BOOL tray_on_command(WORD id)
         toggle_module(L"shortcuts", g_cfg.module_shortcuts);
         return TRUE;
     case IDM_MOD_ALARM:
-        toggle_module(L"alarm", g_cfg.module_alarm);
+        if (g_cfg.module_alarm && alarm_proof_locked()) tray_balloon(TX(T_MOD_ALARM), TX(T_AL_PROOF_PHONE));   // 잠결 끄기 방지: switching it off here would silence the ring
+        else toggle_module(L"alarm", g_cfg.module_alarm);
         return TRUE;
     case IDM_MOD_ALARMSLIDE:
         toggle_module(L"alarm_slide", g_cfg.module_alarm_slide);

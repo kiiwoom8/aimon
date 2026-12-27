@@ -152,7 +152,7 @@ static void answer_sum(HWND wnd)
     GetWindowTextW(g_edit, text, 16);
     if (_wtoi(text) == g_sum_answer && text[0]) {
         g_wrong = 0;
-        if (++g_sum_n >= 3) { finish(wnd, TRUE); return; }
+        if (++g_sum_n >= (g_view.sums > 3 ? g_view.sums : 3)) { finish(wnd, TRUE); return; }
         new_sum();
     } else {
         g_wrong = 1;
@@ -201,7 +201,7 @@ static void paint(HWND wnd, HDC dc)
     SetTextColor(mem, PAL(g_pal.ink2));
     {
         RECT r = {pad, pad + scaled(wnd, 82), w - pad - scaled(wnd, 140), pad + scaled(wnd, 104)};
-        if (g_mode == RING_SUMS) { _snwprintf(line, 96, TX(T_AL_SUMS), g_sum_n + 1); line[95] = 0; DrawTextW(mem, line, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS); }
+        if (g_mode == RING_SUMS) { _snwprintf(line, 96, TX(T_AL_SUMS), g_sum_n + 1, g_view.sums > 3 ? g_view.sums : 3); line[95] = 0; DrawTextW(mem, line, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS); }
         else DrawTextW(mem, g_view.sub, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     t = track_rect(wnd);
