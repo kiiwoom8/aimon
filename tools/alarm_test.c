@@ -26,6 +26,7 @@
 #define alarm_ringing              t_alarm_ringing
 #define alarm_can_open             t_alarm_can_open
 #define alarm_card_click           t_alarm_card_click
+#define alarm_card_snooze          t_alarm_card_snooze
 #define alarm_pre_click            t_alarm_pre_click
 #define alarm_off_today           t_alarm_off_today
 #define alarm_off_until           t_alarm_off_until
@@ -221,6 +222,24 @@ static void list_pre(const char *dev, const char *kind, int pre, long long snooz
     free(b.p);
 }
 
+// Two alarms in one view: a1 at f1, a2 at f2 (one firing each).
+static void list2(long long f1, long long f2)
+{
+    static char v[900];
+    AimonBuf b1 = {0}, b2 = {0};
+    put_ll(&b1, f1);
+    put_ll(&b2, f2);
+    snprintf(v, sizeof(v), "{\"items\":[{\"id\":\"a1\",\"kind\":\"alarm\",\"label\":\"\\uae30\\uc0c1\",\"on\":1,\"dev\":\"all\",\"rise\":0,\"snz\":5,\"autos\":0,\"rev\":1,\"fires\":[%s]},"
+             "{\"id\":\"a2\",\"kind\":\"alarm\",\"label\":\"\\uae30\\uc0c1\",\"on\":1,\"dev\":\"all\",\"rise\":0,\"snz\":5,\"autos\":0,\"rev\":1,\"fires\":[%s]}],"
+             "\"phone\":1,\"armed\":1,\"seq\":1}", b1.p ? b1.p : "", b2.p ? b2.p : "");
+    free(b1.p);
+    free(b2.p);
+    free(g_raw);
+    g_raw = _strdup(v);
+    g_njobs = 0;
+    CHECK(read_view(v) && g_n == 2);
+}
+
 static void fresh(void)
 {
     ring_end();
@@ -266,10 +285,32 @@ int main(void)
     CHECK(t_card_up && t_sounds == 1);
     // 끄기
     t_alarm_card_click(0);
-    CHECK(!t_alarm_ringing() && !t_loud && !t_card_up && strcmp(last_act(), "stop") == 0 && g_jobs[0].at == at && t_es == ES_CONTINUOUS);
+    CHECK(!t_alarm_ringing() && !t_loud && strcmp(last_act(), "stop") == 0 && g_jobs[0].at == at && t_es == ES_CONTINUOUS);
+    CHECK(t_card_up && t_card.button[0] == 0 && wcslen(t_card.title) > 0);   // 21: the card says what rings next; no other alarm today, so no button
     go(60000);
     CHECK(!t_alarm_ringing() && g_njobs == 1);
 
+    // 19: the ring window's 10-minute chip is a snooze of 10 minutes
+    fresh();
+    at = t_now + 1000;
+    list("all", "alarm", 0, 1, at, at + 86400000LL, 1, 1);
+    go(1000);
+    t_alarm_card_snooze(10);
+    CHECK(!t_alarm_ringing() && strcmp(last_act(), "snooze") == 0 && g_jobs[g_njobs - 1].mins == 10 && g_al[0].fires[0] == t_now + 600000 && g_al[0].nf == 2);
+    // 20: after 끄기 with another alarm still ringing today, the card's button turns the rest of today off
+    {
+        long long m = next_midnight();
+        fresh();
+        t_now = m - 6 * 3600000LL;
+        at = t_now + 1000;
+        list2(at, t_now + 3600000LL);
+        go(1000);
+        CHECK(t_alarm_ringing());
+        t_alarm_card_click(0);
+        CHECK(!t_alarm_ringing() && strcmp(last_act(), "stop") == 0 && t_card_up && t_card.button[0] != 0);
+        t_alarm_pre_click(0);
+        CHECK(strcmp(last_act(), "offday") == 0);
+    }
     // 다시 알림: five minutes later, with no server
     fresh();
     at = t_now + 1000;

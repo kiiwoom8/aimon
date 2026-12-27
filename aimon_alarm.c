@@ -51,7 +51,7 @@ typedef struct {
     int snz, autos, rev, nf, hard, pre, days;
     long long live, snooze, fires[AL_FIRES];
 } Alarm;
-typedef struct { char req[48], id[16], act[8]; long long at, w; int mission; } Job;
+typedef struct { char req[48], id[16], act[8]; long long at, w; int mission, mins; } Job;   // mins: the 다시 알림 length picked at the ring (0 = the alarm's own)
 
 static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
@@ -262,7 +262,7 @@ static void apply_done(const Job *j)
     else a->autos = 0;
     if (!again) { a->snooze = 0; return; }
     {
-        long long at = (j->w > j->at ? j->w : j->at) + a->snz * 60000LL;
+        long long at = (j->w > j->at ? j->w : j->at) + (j->mins > 0 ? j->mins : a->snz) * 60000LL;
         a->snooze = at;   // the upcoming notice is for the alarm's own times, not for this one
         if (a->nf == AL_FIRES) --a->nf;
         for (i = a->nf; i > 0 && a->fires[i - 1] > at; --i) {}
@@ -313,7 +313,8 @@ static void alarms_save(void)
         put_ll(&b, j->at);
         aimon_buf_str(&b, " ");
         put_ll(&b, j->w);
-        if (j->mission) aimon_buf_str(&b, " 1");
+        if (j->mission || j->mins) aimon_buf_str(&b, j->mission ? " 1" : " 0");
+        if (j->mins) { char mb[16]; snprintf(mb, sizeof(mb), " %d", j->mins); aimon_buf_str(&b, mb); }
         aimon_buf_str(&b, "\n");
     }
     for (i = 0; i < g_nmissed; ++i) {
@@ -346,7 +347,7 @@ static void alarms_parse(char *text)
 
     for (; line && *line && *line != '{'; line = next) {
         char at[24], w[24], act[8];
-        int mission = 0;
+        int mission = 0, mins = 0;
         Job j;
         next = strchr(line, '\n');
         if (next) *next++ = 0;
@@ -360,8 +361,9 @@ static void alarms_parse(char *text)
         } else if (sscanf(line, "missed %15s %23s", j.id, at) == 2 && g_nmissed < 64) {
             snprintf(g_missed[g_nmissed].id, sizeof(g_missed[0].id), "%s", j.id);
             g_missed[g_nmissed++].at = tailmon_jnum(at);
-        } else if (sscanf(line, "done %47s %15s %7s %23s %23s %d", j.req, j.id, act, at, w, &mission) >= 5 && g_njobs < AL_JOBS) {
+        } else if (sscanf(line, "done %47s %15s %7s %23s %23s %d %d", j.req, j.id, act, at, w, &mission, &mins) >= 5 && g_njobs < AL_JOBS) {
             j.mission = mission == 1;
+            j.mins = mins;
             snprintf(j.act, sizeof(j.act), "%s", act);
             j.at = tailmon_jnum(at);
             j.w = tailmon_jnum(w);
@@ -494,6 +496,7 @@ static char *send_done(const Job *j, char *why, int cch)
     aimon_buf_str(&b, ",\"w\":");
     put_ll(&b, j->w);
     if (j->mission) aimon_buf_str(&b, ",\"mission\":1");   // a hard 2 alarm's stop is taken only after its sums
+    if (j->mins > 0 && strcmp(j->act, "snooze") == 0) { char mb[40]; snprintf(mb, sizeof(mb), ",\"mins\":%d", j->mins); aimon_buf_str(&b, mb); }
     aimon_buf_str(&b, "}");
     v = b.failed ? NULL : tailmon_call("alarmDone", b.p, AL_SLOT, why, cch);
     free(b.p);
@@ -884,7 +887,7 @@ static BOOL rings_here(const Alarm *a)
 }
 
 // Queues what became of a ring and does it to our copy of the list.
-static void answer_m(const char *id, long long at, const char *act, BOOL mission)
+static void answer_mn(const char *id, long long at, const char *act, BOOL mission, int mins)
 {
     static unsigned serial;
     LARGE_INTEGER q;
@@ -899,6 +902,7 @@ static void answer_m(const char *id, long long at, const char *act, BOOL mission
     j.at = at;
     j.w = server_now();
     j.mission = mission;
+    j.mins = mins;
     EnterCriticalSection(&g_cs);
     if (g_njobs == AL_JOBS) memmove(g_jobs, g_jobs + 1, sizeof(g_jobs[0]) * (size_t)--g_njobs);
     g_jobs[g_njobs++] = j;
@@ -909,6 +913,8 @@ static void answer_m(const char *id, long long at, const char *act, BOOL mission
     if (g_ev) SetEvent(g_ev);
     app_log(L"alarm: %hs", act);
 }
+
+static void answer_m(const char *id, long long at, const char *act, BOOL mission) { answer_mn(id, at, act, mission, 0); }
 
 static void answer(const char *id, long long at, const char *act) { answer_m(id, at, act, FALSE); }
 
@@ -1400,6 +1406,13 @@ static void conf_show(long long now)
 // The card's 지금 끄기 (0) or 열기 (1); on the card after it, 되돌리기 (0).
 void alarm_pre_click(int which)
 {
+    if (g_pre_mode == 5) {   // the card after 끄기: 오늘 남은 알람 N개도 끄기 (0) turns the rest of today off
+        if (which == 0) alarm_off_today(TRUE);
+        g_pre_mode = 0;
+        g_pre_until = 0;
+        alarm_step();
+        return;
+    }
     if (g_pre_mode == 2) {   // the card after 오늘 끄기: 되돌리기 turns the alarms on again
         if (which == 0) alarm_off_today(FALSE);
         g_pre_mode = 0;
@@ -1564,14 +1577,65 @@ void alarm_step(void)
     g_tick = SetTimer(NULL, g_tick, wait, alarm_tick);
 }
 
-// The card's 끄기 (0) or 다시 알림 (1); the tray balloon's click (0).
-void alarm_card_click(int which)
+// After 끄기 (the user's, not a timeout or a snooze): the card says what rings next; with other alarms still ringing today its button
+// turns them all off (mode 5, alarm_pre_click 0 = the call of 오늘 끄기). Not in the guard (it has no cards), not for a timer.
+static void after_stop_card(const char *stopped)
 {
+    SecretaryCard c;
+    long long now = server_now(), mid = next_midnight(), next = 0, n;
+    WCHAR day[24], hm[16], text[96];
+    int k, rest = 0;
+    BOOL off;
+
+    if (g_guard) return;
+    EnterCriticalSection(&g_cs);
+    off = g_today_off > now;
+    for (k = 0; k < g_n; ++k) {
+        Alarm *a = &g_al[k];
+        if (a->timer) continue;
+        n = next_regular(a, now);
+        if (n > 0 && (next == 0 || n < next)) next = n;
+        if (n > 0 && n < mid && !off && strcmp(a->id, stopped) != 0) ++rest;
+    }
+    LeaveCriticalSection(&g_cs);
+    ZeroMemory(&c, sizeof(c));
+    c.kind = SECRETARY_CARD_ALARM_PRE;
+    c.life_ms = 12000;
+    if (next) {
+        day_text(next, day, 24);
+        clock_text(next, hm, 16);
+        _snwprintf(text, 96, TX(T_AQ_NEXT_IS), day, hm);
+        text[95] = 0;
+        lstrcpynW(c.when, hm, 24);
+        lstrcpynW(c.title, text, 128);
+    } else lstrcpynW(c.title, TX(T_AQ_HEAD_NONE), 128);
+    if (rest > 0 && !off) _snwprintf(c.button, 16, TX(T_AQ_REST_OFF), rest);
+    g_pre_id[0] = 0;
+    g_pre_mode = 5;
+    g_pre_until = GetTickCount() + 12000;
+    if (!g_pre_until) g_pre_until = 1;
+    secretary_card_show(&c);
+    if (!secretary_note_shown()) tray_balloon(c.title, c.when);
+    app_log(L"alarm: after stop");
+}
+
+// One answer of the ring: which 0 끄기, 1 다시 알림 (`mins` the length picked, 0 = the alarm's own), 2 끄기 after the sums.
+static void ring_answer(int which, int mins)
+{
+    char id[16];
+    BOOL timer;
     if (!g_ring.on) { alarm_ring_hide(); return; }
-    answer_m(g_ring.id, g_ring.at, which == 1 ? "snooze" : "stop", which == 2);
+    snprintf(id, sizeof(id), "%s", g_ring.id);
+    timer = g_ring.timer;
+    answer_mn(g_ring.id, g_ring.at, which == 1 ? "snooze" : "stop", which == 2, which == 1 ? mins : 0);
     ring_end();
+    if (which != 1 && !timer) after_stop_card(id);
     alarm_step();
 }
+
+// The card's 끄기 (0) or 다시 알림 (1); the tray balloon's click (0).
+void alarm_card_click(int which) { ring_answer(which, 0); }
+void alarm_card_snooze(int mins) { ring_answer(1, mins); }   // the ring window's chips: 5, 10, 15 or 30 minutes
 
 // ---------------------------------------------------------------------------
 

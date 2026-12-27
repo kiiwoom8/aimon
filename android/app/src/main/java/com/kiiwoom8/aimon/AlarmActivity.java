@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -30,6 +31,8 @@ public final class AlarmActivity extends Activity {
 
     private TextView label, kind;
     private Button snooze, stop;
+    private LinearLayout pick;   // 다시 알림 for 5, 10, 15 or 30 minutes, picked at the ring
+    private TextView volumeHint;   // the volume keys snooze (not on a hard alarm): said on the screen
     private AlarmSlide track;   // 밀어서 끄기 in place of the 끄기 button while the module setting `alarm_slide` is on
     private LinearLayout missionBox;
     private final Runnable changed = this::refresh;
@@ -101,8 +104,34 @@ public final class AlarmActivity extends Activity {
         snooze = button(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()), 0xff1d2c2f, ink, snoozeH);
         snooze.setOnClickListener(v -> answer("snooze"));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, snoozeH);
-        sp.bottomMargin = dp(14);
+        sp.bottomMargin = dp(10);
         root.addView(snooze, sp);
+
+        pick = new LinearLayout(this);   // the four lengths: a touch picks one (48 dp or more each)
+        pick.setOrientation(LinearLayout.VERTICAL);
+        TextView ask = text(ink2, 15, false);
+        ask.setText(Tx.t("AQ_SNZ_PICK"));
+        pick.addView(ask, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int m : new int[]{5, 10, 15, 30}) {
+            Button b = button(Tx.t("AQ_SNZ_N", m), 0xff1d2c2f, ink, dp(low ? 48 : 52));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            b.setOnClickListener(v -> answerSnooze(m));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(low ? 48 : 52), 1);
+            bp.setMargins(dp(3), dp(6), dp(3), 0);
+            row.addView(b, bp);
+        }
+        pick.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
+        pp.bottomMargin = dp(14);
+        root.addView(pick, pp);
+
+        volumeHint = text(ink2, 14, false);
+        volumeHint.setText(Tx.t("AQ_VOL_HINT"));
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
+        vp.bottomMargin = dp(10);
+        root.addView(volumeHint, vp);
 
         stop = button(Tx.t("AL_STOP"), accent, 0xff102527, stopH);
         stop.setOnClickListener(v -> stopPressed());
@@ -150,6 +179,8 @@ public final class AlarmActivity extends Activity {
         label.setVisibility(AlarmRing.label().isEmpty() ? View.GONE : View.VISIBLE);
         snooze.setText(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()));
         snooze.setVisibility(timer ? View.GONE : View.VISIBLE);   // a timer has nothing to snooze
+        pick.setVisibility(timer ? View.GONE : View.VISIBLE);
+        volumeHint.setVisibility(timer || AlarmRing.hard() != 0 ? View.GONE : View.VISIBLE);
         final boolean sums = AlarmRing.hard() == 2;
         stop.setText(sums ? Tx.t("AL_STOP_SUMS") : Tx.t("AL_STOP"));
         if (!sums || !ringKey().equals(missionId)) mission = null;
@@ -168,6 +199,25 @@ public final class AlarmActivity extends Activity {
     private void answer(String act) {
         AlarmRing.answer(this, act, AlarmRing.id(), AlarmRing.at());
         finish();
+    }
+
+    /** 다시 알림 for `mins` minutes (the picked length; the alarm's own is the big button) */
+    private void answerSnooze(int mins) {
+        AlarmRing.answer(this, "snooze", AlarmRing.id(), AlarmRing.at(), false, mins);
+        finish();
+    }
+
+    /** the volume keys snooze a ringing alarm that is not hard (a hard alarm's keys do nothing; a timer keeps them for its sound) */
+    @Override public boolean onKeyDown(int code, KeyEvent e) {
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyDown(code, e);
+        if (!AlarmRing.ringing() || "timer".equals(AlarmRing.kind())) return super.onKeyDown(code, e);
+        if (AlarmRing.hard() == 0 && e.getRepeatCount() == 0) answer("snooze");
+        return true;
+    }
+
+    @Override public boolean onKeyUp(int code, KeyEvent e) {
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyUp(code, e);
+        return AlarmRing.ringing() && !"timer".equals(AlarmRing.kind()) || super.onKeyUp(code, e);
     }
 
     /** the slide went all the way: the same as the 끄기 button (a hard 2 alarm only opens its sums) */

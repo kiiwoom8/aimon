@@ -82,6 +82,20 @@ static RECT snooze_rect(HWND wnd)
     return r;
 }
 
+// 다시 알림 for 5, 10, 15 or 30 minutes: four chips left of the snooze button, on its row (index 0..3 = 5, 10, 15, 30 minutes).
+static const int g_snz_mins[4] = { 5, 10, 15, 30 };
+
+static RECT snooze_chip_rect(HWND wnd, int i)
+{
+    RECT sn = snooze_rect(wnd), r;
+    int cw = scaled(wnd, 40), gap = scaled(wnd, 4), right = sn.left - scaled(wnd, 8) - (3 - i) * (cw + gap);
+    r.left = right - cw;
+    r.right = right;
+    r.top = sn.top;
+    r.bottom = sn.bottom;
+    return r;
+}
+
 static void new_sum(void)
 {
     g_sum_a = 3 + rand() % 7;
@@ -202,6 +216,24 @@ static void paint(HWND wnd, HDC dc)
         SelectObject(mem, mid);
         SetTextColor(mem, PAL(g_pal.ink));
         DrawTextW(mem, TX(T_AL_AGAIN), -1, &sn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        {
+            int i;
+            WCHAR label[16];
+            for (i = 0; i < 4; ++i) {
+                RECT cr = snooze_chip_rect(wnd, i);
+                b = CreateSolidBrush(PAL(g_pal.acc_soft));
+                SelectObject(mem, b);
+                SelectObject(mem, GetStockObject(NULL_PEN));
+                RoundRect(mem, cr.left, cr.top, cr.right, cr.bottom, scaled(wnd, 2 * AT_R_CHIP), scaled(wnd, 2 * AT_R_CHIP));
+                SelectObject(mem, GetStockObject(NULL_BRUSH));
+                DeleteObject(b);
+                SelectObject(mem, mid);
+                SetTextColor(mem, PAL(g_pal.ink));
+                _snwprintf(label, 16, TX(T_AQ_SNZ_N), g_snz_mins[i]);
+                label[15] = 0;
+                DrawTextW(mem, label, -1, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            }
+        }
     }
     if (g_mode == RING_SUMS) {
         SelectObject(mem, big);
@@ -290,6 +322,13 @@ static LRESULT CALLBACK ring_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 1;
     case WM_LBUTTONDOWN: {
         RECT k = knob_rect(wnd), t = track_rect(wnd), sn = snooze_rect(wnd);
+        if (g_mode == RING_IDLE && g_view.snooze) {
+            int i;
+            for (i = 0; i < 4; ++i) {
+                RECT cr = snooze_chip_rect(wnd, i);
+                if (in_rect(&cr, x, y)) { alarm_card_snooze(g_snz_mins[i]); return 0; }
+            }
+        }
         if (g_mode == RING_IDLE && g_view.snooze && in_rect(&sn, x, y)) { alarm_card_click(1); return 0; }
         if (g_mode != RING_IDLE) return 0;
         if (!g_view.slide) { if (in_rect(&t, x, y)) { if (g_view.mission) start_sums(wnd); else finish(wnd, FALSE); } return 0; }
