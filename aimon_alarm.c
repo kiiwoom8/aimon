@@ -1611,22 +1611,31 @@ void alarm_step(void)
     else if (next && next - now < (long long)wait) wait = next - now < 20 ? 20 : (DWORD)(next - now);
     if (InterlockedExchange(&g_skip_stale, 0) && !g_ring.on) notice_card(TX(T_AL_ALARM), TX(T_AL_SKIP_STALE), 10000);
     if (on && !g_ring.on && InterlockedExchange(&g_conf_new, 0)) conf_show(now);
-    if (on && !g_ring.on) {   // the upcoming notice; one card at a time
+    // A card that holds the queue (its minute, its wait) ends when its hold ends, when another card has taken its place or 닫기
+    // closed it, and when its ring is no longer in the list (stopped on the phone or the web page, deleted or edited, all off).
+    // The card on show goes too, so a click on it after its hold can never reach a state that is gone.
+    if (g_pre_until) {
+        DWORD left = g_pre_until - GetTickCount();
+        if ((long)left <= 0 || !secretary_pre_card_shown() || ((g_pre_mode == 0 || g_pre_mode == 6) && g_pre_id[0] && !pre_ring_there())) {
+            secretary_pre_card_hide();
+            g_pre_until = 0;
+            g_pre_mode = 0;
+            g_pre_id[0] = 0;
+        }
+    }
+    if (on && !g_ring.on) {   // the upcoming notice; one card at a time (a waiting 다시 알림, mode 6, does not hold the queue)
         Alarm a;
         long long at = 0, later = 0;
         DWORD hold = g_pre_until ? g_pre_until - GetTickCount() : 0;
-        if (g_pre_until && (long)hold <= 0) { g_pre_until = 0; g_pre_mode = 0; }
-        if (g_pre_until && g_pre_mode == 0 && g_pre_id[0] && !pre_ring_there()) {   // turned off on the phone or the web page: its card goes
-            secretary_pre_card_hide();
-            g_pre_until = 0;
-            g_pre_id[0] = 0;
-            hold = 0;
-        }
-        if (g_pre_until) { if (hold < wait) wait = hold + 20; }
+        if (g_pre_until && g_pre_mode != 6) { if (hold < wait) wait = hold + 20; }
         else if (notice_due(now, &a, &at, &later)) {
             pre_show(&a, at, now);
             if (wait > 5000) wait = 5000;   // the next one, if there is, after this card
         } else if (later && later - now < (long long)wait) wait = later - now < 20 ? 20 : (DWORD)(later - now);
+    }
+    if (g_pre_until && g_pre_mode == 6) {   // the waiting 다시 알림 ends by itself: wake at its end
+        DWORD left = g_pre_until - GetTickCount();
+        if (left + 20 < wait) wait = left + 20;
     }
     g_tick = SetTimer(NULL, g_tick, wait, alarm_tick);
 }

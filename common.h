@@ -805,6 +805,7 @@ typedef struct {
     WCHAR button2[24];                 // a second button beside it ("" = none; ALARM_PRE: 오늘 끄기, alarm_pre_click(2))
 } SecretaryCard;
 void secretary_card_show(const SecretaryCard *card);   // nothing while an alarm's card rings, but for that card itself
+BOOL secretary_pre_card_shown(void);     // the upcoming-alarm card (SECRETARY_CARD_ALARM_PRE) is the one on show
 void secretary_pre_card_hide(void);             // the upcoming-alarm card (SECRETARY_CARD_ALARM_PRE) goes when it is the one on show
 void secretary_alarm_card_hide(void);           // a ring ended: its card goes, another's stays
 // aimon_alarm.c: 알람 (docs/SERVER.md "알람"). The UI thread rings, a worker talks to the server.

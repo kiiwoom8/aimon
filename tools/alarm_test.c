@@ -10,7 +10,8 @@
 #define secretary_dismiss          t_dismiss
 #define secretary_note_shown       t_note_shown
 #define secretary_alarm_card_hide  t_card_hide
-#define secretary_pre_card_hide    t_card_hide
+#define secretary_pre_card_hide    t_pre_card_hide
+#define secretary_pre_card_shown   t_pre_card_shown
 #define tray_balloon               t_balloon
 #define tray_balloon_alarm         t_balloon_alarm
 #define config_path                t_config_path
@@ -133,6 +134,8 @@ void t_card_show(const SecretaryCard *c) { if (t_has_pet) { t_card = *c; t_card_
 void t_dismiss(void) {}
 BOOL t_note_shown(void) { return t_card_up; }
 void t_card_hide(void) { t_card_up = FALSE; }
+void t_pre_card_hide(void) { if (t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE) t_card_up = FALSE; }
+BOOL t_pre_card_shown(void) { return t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE; }
 static int t_ring_up, t_ring_slide, t_ring_mission, t_ring_snooze;
 static WCHAR t_ring_sub[64];
 void t_ring_show(const AlarmRingView *v) { lstrcpynW(t_ring_sub, v->sub, 64); t_ring_up = 1; t_ring_slide = v->slide; t_ring_mission = v->mission; t_ring_snooze = v->snooze; }
@@ -684,13 +687,15 @@ int main(void)
                   wcscmp(t_card.title, L"\xae30\xc0c1") == 0 && wcscmp(t_card.sub, text_in(1, T_AQ_HEAD_NONE)) == 0 &&
                   wcscmp(t_card.button, text_in(1, T_AQ_JUST_TODAY)) == 0);   // the ring is today: 오늘만 끄기; nothing rings after it
             CHECK(t_card.life_ms == 60000 && !t_alarm_ringing());
-            t_card_up = FALSE;
             go(2000);
-            CHECK(!t_card_up);                                         // once per ring
+            CHECK(t_card_up);                                          // still on show: the click below is the one
             // skip this once: that ring leaves the list, the answer is a change of the alarm
+            t_card_up = FALSE;                                         // the click hides the card first, as secretary.c does
             t_alarm_pre_click(0);
             CHECK(strcmp(last_act(), "skip") == 0 && g_jobs[g_njobs - 1].at == fire && g_al[0].nf == 0);
             CHECK(!t_card_up);                                         // her card waits for the server's answer
+            go(2000);
+            CHECK(!t_card_up);                                         // once per ring: no notice comes back
             {
                 Job sj = g_jobs[g_njobs - 1];
                 CHECK(job_effect(&sj, "{\"stored\":true}") == 1 && !g_skip_stale);
@@ -991,6 +996,64 @@ int main(void)
         g_today_off = 0;
         fresh();
         g_n = 0;
+    }
+
+    {   // a waiting 다시 알림 holds nothing: another alarm's notice comes inside its 30 min snooze
+        long long a2 = t_now + 45 * 60000LL;
+        fresh();
+        at = t_now + 1000;
+        list2(at, a2);
+        go(1000);
+        CHECK(t_alarm_ringing());
+        t_alarm_card_snooze(30);
+        CHECK(g_pre_mode == 6 && t_card_up);
+        go(15 * 60000LL);   // a2 rings at 45 min: its notice (30 min before) is due now, inside the snooze
+        CHECK(g_pre_mode == 0 && strcmp(g_pre_id, "a2") == 0 && t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE);
+    }
+    {   // a card that takes the place of the upcoming notice ends its hold: the next look drops it
+        SecretaryCard o;
+        long long f = t_now + 31 * 60000LL;
+        fresh();
+        list("all", "alarm", 0, 1, f, 0, 1, 1);
+        go(61000);
+        CHECK(g_pre_mode == 0 && t_card_up && g_pre_until != 0);
+        memset(&o, 0, sizeof o);
+        o.kind = SECRETARY_CARD_ALARM;
+        t_card_show(&o);
+        go(0);
+        CHECK(g_pre_until == 0 && g_pre_mode == 0 && g_pre_id[0] == 0 && t_card.kind == SECRETARY_CARD_ALARM);
+    }
+    {   // a snooze stopped on the phone or the web page: its card goes at the next look
+        fresh();
+        at = t_now + 1000;
+        list("all", "alarm", 0, 1, at, at + 86400000LL, 1, 1);
+        go(1000);
+        t_alarm_card_snooze(10);
+        CHECK(g_pre_mode == 6 && t_card_up);
+        list("all", "alarm", 0, 2, at + 86400000LL, 0, 1, 1);   // the snooze is no longer in the list
+        go(1000);
+        CHECK(!t_card_up && g_pre_mode == 0 && g_pre_until == 0);
+    }
+    {   // 되돌리기 after its minute ran out: the card is gone and nothing is sent
+        long long f = t_now + 31 * 60000LL;
+        int n;
+        fresh();
+        list("all", "alarm", 0, 1, f, 0, 1, 1);
+        go(61000);   // the notice (30 min before) is due
+        CHECK(g_pre_mode == 0 && t_card_up);
+        t_alarm_pre_click(0);   // 지금 끄기: skip
+        CHECK(strcmp(last_act(), "skip") == 0);
+        {
+            Job sj = g_jobs[g_njobs - 1];
+            conf_post(&sj, job_effect(&sj, "{}"));
+        }
+        go(0);
+        CHECK(t_card_up && g_pre_mode == 1);
+        go(61000);   // its minute ran out: the card goes with the hold
+        CHECK(!t_card_up && g_pre_mode == 0 && g_pre_id[0] == 0);
+        n = g_njobs;
+        t_alarm_pre_click(0);
+        CHECK(g_njobs == n);   // no 'skip' is queued by a late click
     }
 
     {   // the ring's second line: a hard 2 alarm has no 다시 알림 line; its tone note stays when the music could not play

@@ -2740,6 +2740,8 @@ void secretary_pre_card_hide(void)
     if (note_on && note_kind == SECRETARY_CARD_ALARM_PRE) secretary_note_hide();
 }
 
+BOOL secretary_pre_card_shown(void) { return note_on && note_kind == SECRETARY_CARD_ALARM_PRE; }
+
 void secretary_alarm_card_hide(void)
 {
     if (note_rings()) secretary_note_hide();
