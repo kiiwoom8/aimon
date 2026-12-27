@@ -162,7 +162,8 @@ public class AlarmNoticeTest {
             Alarms.View x = Alarms.cached(ctx);
             Alarms.Item it = x == null ? null : x.find(id);
             return it != null && it.skipped(at) && outboxHas(e -> e != null && "alarmSet".equals(e.optString("fn"))
-                    && e.optJSONObject("arg") != null && e.optJSONObject("arg").optLong("skipAt") == at);
+                    && e.optJSONObject("arg") != null && e.optJSONObject("arg").optJSONObject("patch") != null
+                    && e.optJSONObject("arg").optJSONObject("patch").optLong("skipAt") == at);
         });
         Alarms.Item it = Alarms.cached(ctx).find(id);
         assertEquals("exactly that ring is left out", 1, it.skips.length);
