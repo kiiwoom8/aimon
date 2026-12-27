@@ -460,9 +460,9 @@ function alRow(i, now) {
   });
   var f = alRegular(i, now);
   if (alOffUntil(now)) q += '<div class="al-q"><span class="al-note">' + esc(f ? t('모든 알람이 꺼져 있어요 · {d} {t}부터 울려요', { d: alDay(f, now), t: alHm(f) }) : t('모든 알람이 꺼져 있어요 · {d}에 다시 켜져요', { d: alDay(alOffUntil(now), now) })) +
-    '</span>' + alBtn('ghost', 'data-al-all="0"', t('다시 켜기')) + '</div>';
-  else if (pause) q += '<div class="al-q"><span class="al-note">' + esc(t('{d}부터 다시 울려요', { d: f ? alDay(f, now) + ' ' + alHm(f) : alDay(pause, now) })) + '</span>' + alBtn('ghost', 'data-al-back="' + id + '"', t('다시 켜기')) + '</div>';
-  else if (i.days && f) q += '<div class="al-q">' + alBtn('ghost', 'data-al-skip="' + f + '" ' + data, alOffName(f, now)) + '</div>';
+    '</span>' + alBtn('', 'data-al-all="0"', t('다시 켜기')) + '</div>';
+  else if (pause) q += '<div class="al-q"><span class="al-note">' + esc(t('{d}부터 다시 울려요', { d: f ? alDay(f, now) + ' ' + alHm(f) : alDay(pause, now) })) + '</span>' + alBtn('', 'data-al-back="' + id + '"', t('다시 켜기')) + '</div>';
+  else if (i.days && f) q += '<div class="al-q">' + alBtn('', 'data-al-skip="' + f + '" ' + data, alOffName(f, now)) + '</div>';
   return h + (q ? '<div class="al-acts">' + q + '</div>' : '');
 }
 /* the editor: of an alarm, a timer, or (i null) a new alarm */
