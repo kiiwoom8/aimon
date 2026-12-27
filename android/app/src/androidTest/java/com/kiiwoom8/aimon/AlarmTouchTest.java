@@ -266,7 +266,10 @@ public class AlarmTouchTest {
             assertTrue("the day after rings", has(Alarms.cached(ctx).find("menu00001").fires, second));
             screen.findObject(By.text(bar)).getParent().findObject(By.text(Tx.t("AL_UNDO"))).click();
             until("the ring is back", 10000, () -> has(Alarms.cached(ctx).find("menu00001").fires, first));
-            screen.click(x, y);   // the row opens: its editor
+            assertTrue("the bar goes", screen.wait(Until.gone(By.text(bar)), 10000));
+            screen.waitForIdle();   // the list is drawn again: a touch that starts on the old row is lost with it
+            row = screen.wait(Until.findObject(By.desc(Tx.t("B_ALARM") + " " + time)), 10000).getParent().getVisibleBounds();
+            screen.click(row.left + row.width() / 6, row.centerY());   // the row opens: its editor
             assertNotNull("the day presets", screen.wait(Until.findObject(By.text(Tx.t("CK_WEEKDAYS"))), 10000));
             picture(screen, "alarm-real-editor");
         } finally {
