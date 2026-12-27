@@ -17,7 +17,10 @@ import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.UiObject2;
+import androidx.test.uiautomator.Until;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -35,7 +38,7 @@ import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.*;
 
-/* The alarm module's touches outside the list's rows (docs/ALARM_QUIET.md 11, 22-25), on the emulator with no network
+/* The alarm module's touches outside the list's rows and the question of a row's switch (docs/ALARM_QUIET.md 5, 11, 22-25), on the emulator with no network
    (Alarms.offline): the headline's 끄기, a volume key at the ring, the quick settings tile, the launcher's shortcuts and the
    warnings that the phone cannot ring. Each is judged by what it leaves in the outbox and the kept view. */
 @RunWith(AndroidJUnit4.class)
@@ -169,6 +172,53 @@ public class AlarmTouchTest {
         assertFalse("that ring is gone", has(after.find("a").fires, first));
         assertTrue("the next day's stays", has(after.find("a").fires, second));
         assertTrue("the other alarm is untouched", has(after.find("b").fires, dayAt(1, 8, 0)));
+    }
+
+    /** touches the switch of the 07:00 alarm on the open page and reads the choices of its question */
+    private List<UiObject2> ask(UiDevice screen) {
+        UiObject2 sw = screen.wait(Until.findObject(By.desc(Tx.t("B_ALARM") + " " + ClockAlarms.timeText(ctx, "07:00"))), 15000);
+        assertNotNull("the switch of the row", sw);
+        sw.click();
+        assertNotNull("it asks how long", screen.wait(Until.findObject(By.text(Tx.t("AQ_ASK"))), 10000));
+        return screen.findObjects(By.res("android:id/text1"));
+    }
+
+    /* 5: the switch of a repeating alarm asks just this day / some days / keep it off, and sends only what is chosen */
+    @Test public void theSwitchAsksHowLong() throws Exception {
+        long first = dayAt(1, 7, 0), second = dayAt(2, 7, 0);
+        UiDevice screen = UiDevice.getInstance(ins);
+        store(alarm("ask000001", "07:00", 127, 0, first, second));
+        Instrumentation.ActivityMonitor shown = ins.addMonitor(ClockActivity.class.getName(), null, false);
+        Activity a = null;
+        try {
+            ClockActivity.open(ctx);
+            a = ins.waitForMonitorWithTimeout(shown, 15000);
+            assertNotNull("the alarm page", a);
+            List<UiObject2> choices = ask(screen);
+            List<String> words = new ArrayList<>();
+            for (UiObject2 c : choices) words.add(c.getText());
+            assertEquals(java.util.Arrays.asList(ClockAlarms.justLabel(first, 0, System.currentTimeMillis()), Tx.t("AQ_ASK_DAYS"), Tx.t("AQ_ASK_ALWAYS")), words);
+            screen.pressBack();
+            assertTrue("the question closes", screen.wait(Until.gone(By.text(Tx.t("AQ_ASK"))), 10000));
+            assertEquals("closed without a choice: nothing is sent", 0, Alarms.outbox(ctx).length());
+            assertEquals("and it stays on", 1, Alarms.cached(ctx).items.size());
+            assertTrue(Alarms.cached(ctx).find("ask000001").on);
+
+            ask(screen).get(0).click();   // just this day
+            until("one ring is left out", 10000, () -> Alarms.outbox(ctx).length() == 1);
+            JSONObject patch = Alarms.outbox(ctx).getJSONObject(0).getJSONObject("arg").getJSONObject("patch");
+            assertEquals(first, patch.getLong("skipAt"));
+            assertFalse("never switched off", patch.has("on"));
+            assertTrue("the day after rings", has(Alarms.cached(ctx).find("ask000001").fires, second));
+
+            ask(screen).get(2).click();   // keep it off
+            until("switched off", 10000, () -> Alarms.outbox(ctx).length() == 2);
+            assertEquals(0, Alarms.outbox(ctx).getJSONObject(1).getJSONObject("arg").getJSONObject("patch").getInt("on"));
+            assertFalse(Alarms.cached(ctx).find("ask000001").on);
+        } finally {
+            ins.removeMonitor(shown);
+            if (a != null) ins.runOnMainSync(a::finish);
+        }
     }
 
     /** the ring screen of the ring that goes now (the ring itself may have opened it already) */
