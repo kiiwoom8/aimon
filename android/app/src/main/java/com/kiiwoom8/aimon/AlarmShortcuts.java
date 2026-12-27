@@ -20,7 +20,7 @@ final class AlarmShortcuts {
         try {
             Intent alarm = new Intent(c, ClockActivity.class).setAction(Intent.ACTION_VIEW);   // the native alarm list: it works offline
             Intent off = new Intent(c, AlarmOffActivity.class).setAction(Intent.ACTION_VIEW);
-            Icon icon = Icon.createWithResource(c, R.drawable.ic_tailmon);
+            Icon icon = Icon.createWithResource(c, R.mipmap.ic_launcher);   // the launcher icon: a shortcut is drawn on the launcher's own background
             sm.setDynamicShortcuts(Arrays.asList(
                     new ShortcutInfo.Builder(c, "alarm").setShortLabel(Tx.t("CK_TITLE")).setLongLabel(Tx.t("CK_TITLE")).setIcon(icon).setIntent(alarm).build(),
                     new ShortcutInfo.Builder(c, "alarm_off").setShortLabel(Tx.t("AQ_TILE")).setLongLabel(Tx.t("AQ_TILE")).setIcon(icon).setIntent(off).build()));

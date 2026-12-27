@@ -563,7 +563,9 @@ final class Alarms {
             else if (snooze > 0 && Math.abs(f - snooze) <= SAME_MS) { if (f >= until) past[n++] = f; }   // a 다시 알림 is no regular ring
             else ahead[m++] = f;
         }
-        JSONArray all = merged(java.util.Arrays.copyOf(ahead, m), base, now);
+        // back from a pause or off window: the list is the one kept before it (base), not both lists (the 16 regenerated while
+        // paused are not rings of their own); a skip is put back below
+        JSONArray all = until == 0 && base.length > 0 ? merged(base, new long[0], now) : merged(java.util.Arrays.copyOf(ahead, m), base, now);
         if (skip > now) all = merged(longs(all), new long[]{skip}, now);
         long[] every = longs(all), after = new long[every.length];
         int k = 0;
