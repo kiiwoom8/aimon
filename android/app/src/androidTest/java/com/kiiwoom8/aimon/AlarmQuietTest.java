@@ -429,4 +429,23 @@ public class AlarmQuietTest {
         it.on = false;
         assertNull("off: no time left", ClockAlarms.ringsIn(it, 0, now));
     }
+
+    /* A server time is the true instant: a phone whose clock is behind or ahead of the server's dates it the same. Read
+       through the clock difference, 0:00 was the day before (and 되돌리기 of a pause rang a day early), 7:00 was 6:59. */
+    @Test public void aServerTimeIsDatedAsItIsWhateverThePhonesClockSays() throws Exception {
+        long day = at(2026, 12, 14, 0, 0), noon = at(2026, 12, 13, 12, 0);   // the server's: 0:00, and noon the day before
+        assertEquals(day, Alarms.dayStart("2026-12-14"));
+        for (long offset : new long[] {0, 80, 2000, -2000}) {
+            long local = noon - offset;
+            String say = "offset " + offset;
+            assertEquals(say, day, Alarms.nextMidnight(local, offset));
+            assertEquals(say, Tx.t("AQ_JUST_TOMORROW"), Alarms.skipLabel(day, offset, local));
+            assertEquals(say, Tx.t("CK_TOMORROW"), ClockAlarms.dayText(day, offset, local));
+            assertEquals(say, Tx.t("AQ_JUST_TOMORROW"), ClockAlarms.justLabel(day, offset, local));
+            Alarms.View v = Alarms.parse(view(daily("a", "07:00")), offset);
+            assertFalse(say + ": 0:00 tonight is not today", Alarms.offAllowed(v, day, local));
+            assertEquals(say + ": counted on the phone, 7:00 sharp", at(2026, 12, 14, 7, 0), Alarms.nextRing(v.items.get(0), offset, local));
+            assertEquals(say, at(2026, 12, 14, 7, 0), Alarms.regular("07:00", 127, day, 1, TimeZone.getDefault())[0]);
+        }
+    }
 }

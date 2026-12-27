@@ -194,7 +194,7 @@ public class AlarmRing extends Service {
             }
             String when = next == null ? Tx.t("AQ_HEAD_NONE")
                     : Tx.t("AQ_NEXT_IS", ClockAlarms.dayText(next.at, v.offset, now),
-                    android.text.format.DateFormat.getTimeFormat(app).format(new java.util.Date(next.at - v.offset)));
+                    android.text.format.DateFormat.getTimeFormat(app).format(new java.util.Date(next.at)));
             NotificationManager nm = app.getSystemService(NotificationManager.class);
             Alarms.upcomingChannel(nm);   // the same channel: no second row in the phone's settings
             Notification.Builder b = new Notification.Builder(app, Alarms.CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)

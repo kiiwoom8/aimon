@@ -231,7 +231,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             long at = Alarms.nextRegular(it, offset, now);
             if (at > 0 && Alarms.offAllowed(view, at, now)) today = true;
         }
-        if (today) chips.addView(action(Tx.t("AL_OFF_TODAY"), false, v -> allOff(Alarms.dayKey(System.currentTimeMillis(), 1))), side());
+        if (today) chips.addView(action(Tx.t("AL_OFF_TODAY"), false, v -> allOff(Alarms.dayKey(System.currentTimeMillis() + offset, 1))), side());
         chips.addView(action(Tx.t("AQ_OFF_ALL"), false, v -> pickDays(Tx.t("AQ_OFF_ALL"), true, this::allOff)), side());
         LinearLayout.LayoutParams cl = ui.fill();
         cl.topMargin = ui.px(4);
@@ -589,7 +589,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private void pause(Alarms.Item it, String to) {
         final String id = it.id;
         final long now = System.currentTimeMillis();
-        final String was = it.pause > now + offset ? Alarms.dayKey(it.pause - offset, 0) : "";
+        final String was = it.pause > now + offset ? Alarms.dayKey(it.pause, 0) : "";
         try {
             if (!quiet("alarmSet", Alarms.pauseArg(id, to), "AL_CHANGE_STALE")) return;
         } catch (org.json.JSONException e) { return; }
@@ -603,14 +603,14 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             return;
         }
         String words = next > 0 ? Tx.t("AQ_PAUSE_BAR", dayText(next, offset, now), clockOf(next))
-                : Tx.t("AQ_PAUSED", dayText(Alarms.dayStart(to, offset), offset, now));
+                : Tx.t("AQ_PAUSED", dayText(Alarms.dayStart(to), offset, now));
         offered(words, back);
     }
 
     /** 모든 알람 끄기 until the day `to` (the first day they ring again), "" = back on */
     private void allOff(String to) {
         final long now = System.currentTimeMillis();
-        final String was = offUntil > now + offset ? Alarms.dayKey(offUntil - offset, 0) : "";
+        final String was = offUntil > now + offset ? Alarms.dayKey(offUntil, 0) : "";
         try {
             if (!quiet("alarmOff", Alarms.offArg(to), "AL_CHANGE_STALE")) return;
         } catch (org.json.JSONException e) { return; }
@@ -618,7 +618,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         Alarms.View v = Alarms.cached(getContext());
         Alarms.Fire next = v == null ? null : Alarms.nextAlarm(v, now);
         String words = next != null ? Tx.t("AQ_OFF_BAR", dayText(next.at, offset, now), clockOf(next.at))
-                : Tx.t("AQ_OFF_BAR_DAY", dayText(Alarms.dayStart(to, offset), offset, now));
+                : Tx.t("AQ_OFF_BAR_DAY", dayText(Alarms.dayStart(to), offset, now));
         offered(words, () -> {
             try { quiet("alarmOff", Alarms.offArg(was), "AL_CHANGE_STALE"); } catch (org.json.JSONException ignored) { /* plain values */ }
         });
@@ -634,7 +634,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         words.add(Tx.t("AQ_D_7")); plus.add(7);
         words.add(Tx.t("AQ_D_PICK")); plus.add(0);
         new AlertDialog.Builder(getContext()).setTitle(title).setItems(words.toArray(new String[0]), (d, k) -> {
-            if (plus.get(k) > 0) then.accept(Alarms.dayKey(System.currentTimeMillis(), plus.get(k)));
+            if (plus.get(k) > 0) then.accept(Alarms.dayKey(System.currentTimeMillis() + offset, plus.get(k)));
             else pickDate(then);
         }).show();
     }
@@ -1148,10 +1148,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         return (h < 12 ? Tx.t("CK_AM") : Tx.t("CK_PM")) + " " + String.format(java.util.Locale.ROOT, "%d:%02d", h % 12 == 0 ? 12 : h % 12, m);
     }
 
-    /** a server time as this phone shows a clock */
+    /** a server time (the true instant) as a clock shows it here; minus the clock difference 7:00 would read 6:59 */
     private String clockOf(long serverMs) {
         Calendar a = Calendar.getInstance();
-        a.setTimeInMillis(serverMs - offset);
+        a.setTimeInMillis(serverMs);
         return timeText(getContext(), String.format(java.util.Locale.ROOT, "%02d:%02d", a.get(Calendar.HOUR_OF_DAY), a.get(Calendar.MINUTE)))
                 .replace(' ', '\u00a0');   // "AM 7:30" never breaks across lines
     }
@@ -1159,8 +1159,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     /** the button that names the day of the ring it turns off: 오늘만 / 내일만 / 수요일만 끄기 (a week or more ahead: the date) */
     static String justLabel(long serverMs, long offset, long localNow) {
         Calendar a = Calendar.getInstance(), b = Calendar.getInstance();
-        a.setTimeInMillis(localNow);
-        b.setTimeInMillis(serverMs - offset);
+        a.setTimeInMillis(localNow + offset);
+        b.setTimeInMillis(serverMs);
         int dn = (int) Math.round((startOfDay(b) - startOfDay(a)) / 86400000.0);
         if (dn == 0) return Tx.t("AQ_JUST_TODAY");
         if (dn == 1) return Tx.t("AQ_JUST_TOMORROW");
@@ -1183,8 +1183,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     /** the day of a time in words: 오늘, 내일, or "12/15 (화)" */
     static String dayText(long serverMs, long offset, long localNow) {
         Calendar a = Calendar.getInstance(), b = Calendar.getInstance();
-        a.setTimeInMillis(localNow);
-        b.setTimeInMillis(serverMs - offset);
+        a.setTimeInMillis(localNow + offset);
+        b.setTimeInMillis(serverMs);
         int dn = (int) Math.round((startOfDay(b) - startOfDay(a)) / 86400000.0);
         if (dn == 0) return Tx.t("CK_TODAY");
         if (dn == 1) return Tx.t("CK_TOMORROW");

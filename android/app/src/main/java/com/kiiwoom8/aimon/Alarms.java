@@ -29,7 +29,8 @@ import java.util.concurrent.Executors;
    AlarmReceiver is where AlarmManager, the boot and the notification buttons arrive.
 
    Time: every fire is the server's clock (ms). The view's `now` against this phone's clock gives the offset kept with it; an
-   alarm is set for fire - offset. Rules (the design memo): a fire up to 10 min late rings, 10-60 min late shows one card
+   alarm is set for fire - offset (a fire is the true instant: it is shown and dated as it is, never minus the offset).
+   Rules (the design memo): a fire up to 10 min late rings, 10-60 min late shows one card
    "놓친 알람" and answers `missed`, older is the server's to drop. A fire this phone has rung, snoozed or missed is remembered
    (`handled`), so no fire rings twice here. Nothing here runs on the main thread except the arithmetic, the cache and the
    AlarmManager calls. */
@@ -364,14 +365,14 @@ final class Alarms {
         try { h = Integer.parseInt(it.t.substring(0, 2)); m = Integer.parseInt(it.t.substring(3)); } catch (NumberFormatException e) { return 0; }
         java.util.Calendar cal = java.util.Calendar.getInstance();
         for (int n = 0; n < 8; n++) {
-            cal.setTimeInMillis(localNow);
+            cal.setTimeInMillis(serverNow);
             cal.add(java.util.Calendar.DAY_OF_MONTH, n);
             cal.set(java.util.Calendar.HOUR_OF_DAY, h);
             cal.set(java.util.Calendar.MINUTE, m);
             cal.set(java.util.Calendar.SECOND, 0);
             cal.set(java.util.Calendar.MILLISECOND, 0);
             int dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Monday 0 .. Sunday 6, as the server's `days` bits
-            long ms = cal.getTimeInMillis() + offset;
+            long ms = cal.getTimeInMillis();
             if (ms > serverNow && !it.skipped(ms) && !silenced(it, ms) && (it.days == 0 || (it.days >> dow & 1) != 0)) return ms;
         }
         return 0;
@@ -385,13 +386,13 @@ final class Alarms {
     /** the next local 0:00 as a server ms (the window of 오늘 끄기 ends there; the server works it out the same way from the zone we send) */
     static long nextMidnight(long localNow, long offset) {
         java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.setTimeInMillis(localNow);
+        cal.setTimeInMillis(localNow + offset);
         cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
         cal.set(java.util.Calendar.MINUTE, 0);
         cal.set(java.util.Calendar.SECOND, 0);
         cal.set(java.util.Calendar.MILLISECOND, 0);
         cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
-        return cal.getTimeInMillis() + offset;
+        return cal.getTimeInMillis();
     }
 
     /** until when the alarms are off today (the server's ms), 0 when they are not */
@@ -403,8 +404,8 @@ final class Alarms {
     static boolean offAllowed(View v, long at, long localNow) {
         if (v == null || offUntil(v, localNow) != 0) return false;
         java.util.Calendar a = java.util.Calendar.getInstance(), b = java.util.Calendar.getInstance();
-        a.setTimeInMillis(at - v.offset);
-        b.setTimeInMillis(localNow);
+        a.setTimeInMillis(at);
+        b.setTimeInMillis(localNow + v.offset);
         return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
     }
 
@@ -438,13 +439,13 @@ final class Alarms {
         return String.format(Locale.ROOT, "%04d-%02d-%02d", cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH));
     }
 
-    /** 0:00 of that day on this phone's clock, as a server ms; 0 when it is no date */
-    static long dayStart(String key, long offset) {
+    /** 0:00 of that day in this phone's zone (a server ms: the true instant); 0 when it is no date */
+    static long dayStart(String key) {
         if (key == null || !key.matches("\\d{4}-\\d\\d-\\d\\d")) return 0;
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.clear();
         cal.set(Integer.parseInt(key.substring(0, 4)), Integer.parseInt(key.substring(5, 7)) - 1, Integer.parseInt(key.substring(8)));
-        return cal.getTimeInMillis() + offset;
+        return cal.getTimeInMillis();
     }
 
     /** all alarms off until 0:00 of the day `to` (dayKey), "" = back on */
@@ -512,7 +513,7 @@ final class Alarms {
         JSONArray items = v.optJSONArray("items");
         if (items == null) return false;
         if ("alarmOff".equals(fn)) {
-            long until = arg.optInt("on") == 0 ? 0 : arg.has("to") ? dayStart(arg.optString("to"), offset) : nextMidnight(localNow, offset);
+            long until = arg.optInt("on") == 0 ? 0 : arg.has("to") ? dayStart(arg.optString("to")) : nextMidnight(localNow, offset);
             if (arg.optInt("on") != 0 && until <= now) return false;
             if (until > 0 && !arg.has("to") && off >= until) return true;   // 오늘 끄기 never shortens a longer window
             v.put("off", until);
@@ -530,7 +531,7 @@ final class Alarms {
             long pause = pauseOf(o, now), at = patch.optLong("skipAt");
             if (patch.has("pauseTo")) {
                 String to = patch.optString("pauseTo");
-                long until = to.isEmpty() ? 0 : dayStart(to, offset);
+                long until = to.isEmpty() ? 0 : dayStart(to);
                 if (once || !on || (!to.isEmpty() && until <= now)) return false;
                 o.put("pause", until);
                 requiet(o, off, until, now, offset, zone);
@@ -569,7 +570,7 @@ final class Alarms {
                 putSkips(o, new JSONArray());
                 if (!want) return true;
                 if (once && o.optLong("at") <= now) {   // a time that went by: the next one like it, where the user is
-                    long[] next = regular(o.optString("t"), 127, now + 1, offset, 1, java.util.TimeZone.getDefault());
+                    long[] next = regular(o.optString("t"), 127, now + 1, 1, java.util.TimeZone.getDefault());
                     if (next.length == 0) return false;
                     o.put("at", next[0]);
                 }
@@ -623,7 +624,7 @@ final class Alarms {
         JSONArray all = o.has("base") ? merged(longs(o.optJSONArray("base")), new long[0], now) : merged(java.util.Arrays.copyOf(ahead, m), skips, now);
         long[] every = longs(all), after = left(every, until, skips);
         if (after.length == 0 && o.optInt("days") != 0)
-            after = left(regular(o.optString("t"), o.optInt("days"), Math.max(until, now + 1), offset, 16, zone), until, skips);
+            after = left(regular(o.optString("t"), o.optInt("days"), Math.max(until, now + 1), 16, zone), until, skips);
         JSONArray list = merged(java.util.Arrays.copyOf(rang, n), after, 0);
         o.put("fires", snooze > now && snooze >= until ? merged(longs(list), new long[]{snooze}, 0) : list);
         if (o.optLong("live") > now && (o.optLong("live") < until || has(skips, o.optLong("live")))) o.put("live", 0);
@@ -649,20 +650,20 @@ final class Alarms {
     }
 
     /** the first `count` rings at `t` on the days `days`, from the server ms `from` on, on the clock of `zone` (holidays are the server's to know) */
-    static long[] regular(String t, int days, long from, long offset, int count, java.util.TimeZone zone) {
+    static long[] regular(String t, int days, long from, int count, java.util.TimeZone zone) {
         long[] out = new long[count];
         int n = 0, h, m;
         try { h = Integer.parseInt(t.substring(0, 2)); m = Integer.parseInt(t.substring(3)); } catch (RuntimeException e) { return new long[0]; }
         java.util.Calendar cal = java.util.Calendar.getInstance(zone);
         for (int d = 0; d < 400 && n < count; d++) {
-            cal.setTimeInMillis(from - offset);
+            cal.setTimeInMillis(from);
             cal.add(java.util.Calendar.DAY_OF_MONTH, d);
             cal.set(java.util.Calendar.HOUR_OF_DAY, h);
             cal.set(java.util.Calendar.MINUTE, m);
             cal.set(java.util.Calendar.SECOND, 0);
             cal.set(java.util.Calendar.MILLISECOND, 0);
             int dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;
-            long ms = cal.getTimeInMillis() + offset;
+            long ms = cal.getTimeInMillis();
             if (ms >= from && (days >> dow & 1) != 0) out[n++] = ms;
         }
         return java.util.Arrays.copyOf(out, n);
@@ -887,13 +888,13 @@ final class Alarms {
         } catch (RuntimeException ignored) { /* notifications are off */ }
     }
 
-    /** the notice's button names the day it leaves out: 오늘만 끄기, 내일만 끄기, "수요일만 끄기" (the day of the ring on this phone's clock) */
+    /** the notice's button names the day it leaves out: 오늘만 끄기, 내일만 끄기, "수요일만 끄기" (the ring's day in this phone's zone) */
     static String skipLabel(long at, long offset, long localNow) {
-        String ringDay = dayKey(at - offset, 0);
-        if (ringDay.equals(dayKey(localNow, 0))) return Tx.t("AQ_JUST_TODAY");
-        if (ringDay.equals(dayKey(localNow, 1))) return Tx.t("AQ_JUST_TOMORROW");
+        String ringDay = dayKey(at, 0);
+        if (ringDay.equals(dayKey(localNow + offset, 0))) return Tx.t("AQ_JUST_TODAY");
+        if (ringDay.equals(dayKey(localNow + offset, 1))) return Tx.t("AQ_JUST_TOMORROW");
         java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.setTimeInMillis(at - offset);
+        cal.setTimeInMillis(at);
         String[] names = Tx.t("CK_DAYS").split(",");
         int dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Monday = 0, as CK_DAYS lists them
         return Tx.t("AQ_JUST_DAY", dow < names.length ? names[dow] : ringDay);
