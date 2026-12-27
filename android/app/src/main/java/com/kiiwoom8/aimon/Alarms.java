@@ -900,15 +900,14 @@ final class Alarms {
     }
 
     /** a waiting 다시 알림 (snooze) gets its own notice: "7:10에 다시 울려요" with 지금 끄기; it goes when the time has come, when it is
-     *  stopped, or when the phone will not ring it (오늘 끄기, a pause, a skip, the module off, a deleted alarm). A hard 2 alarm gets no
-     *  button until its stop needs no mission (docs/ALARM_QUIET.md base point 7). */
+     *  stopped, or when the phone will not ring it (오늘 끄기, a pause, a skip, the module off, a deleted alarm). A hard alarm (1 or 2) A hard alarm (1 or 2) gets no
+     *  button: its stop needs a mission (docs/ALARM_QUIET.md base point 7). */
     private static void snoozeNotices(Context app, View v, long server) {
         try {
             NotificationManager nm = app.getSystemService(NotificationManager.class);
             upcomingChannel(nm);
             java.util.Set<String> waiting = new java.util.HashSet<>();
-            boolean off = v != null && offUntil(v, server - v.offset) > 0;
-            if (v != null && !off) for (Item it : v.items) {
+            if (v != null) for (Item it : v.items) {   // (off today: snoozeWaits is false for a silenced one; one after the window still gets its notice)
                 if (it.timer() || !it.phoneRings() || it.snooze <= server || !snoozeWaits(it)) continue;
                 waiting.add(it.id);
                 Notification.Builder nb = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
@@ -922,7 +921,7 @@ final class Alarms {
                         .setOnlyAlertOnce(true)
                         .setTimeoutAfter(Math.max(1000L, it.snooze - server))
                         .setContentIntent(showIntent(app));
-                if (it.hard < 2) {
+                if (it.hard == 0) {
                     Intent stop = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SNZ_STOP).putExtra("id", it.id).putExtra("at", it.snooze)
                             .putExtra("device", Account.device(app)).setData(noticeData(it.id, it.snooze));
                     nb.addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SNZ_STOP, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
@@ -956,7 +955,7 @@ final class Alarms {
                 int sep = kind.lastIndexOf('@');
                 String id = kind.substring(5, sep);   // "skip:" is 5 characters
                 long at = Long.parseLong(kind.substring(sep + 1));
-                for (Item x : v.items) if (x.id.equals(id) && x.skip == at) gone = false;
+                for (Item x : v.items) if (x.id.equals(id) && (x.skipped(at) || (x.days == 0 && !x.on))) gone = false;   // a one-time alarm is left out by on=0
             } catch (RuntimeException ignored) { gone = true; }
         }
         if (!gone) return;
