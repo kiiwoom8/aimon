@@ -224,16 +224,18 @@ static void apply_done(const Job *j)
     BOOL again;
     int i, k, n = 0;
 
-    if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "onday") == 0) {   // 오늘 끄기 / 다시 켜기: no alarm of the account, not a timer, rings until j->at
+    if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "offto") == 0 || strcmp(j->act, "onday") == 0) {   // 모든 알람 끄기 / 다시 켜기: no alarm of the account, not a timer, rings until j->at
+        long long until = j->at;
         if (strcmp(j->act, "onday") == 0) { g_today_off = 0; return; }   // the server's on:0 ends the window at now: the rings after now are back in the answered view; until it arrives they stay dropped here
-        g_today_off = j->at;
+        if (strcmp(j->act, "offday") == 0 && g_today_off > until) until = g_today_off;   // 오늘 끄기 never shortens a longer window
+        g_today_off = until;
         for (k = 0; k < g_n; ++k) {
             Alarm *x = &g_al[k];
             if (x->timer) continue;
-            for (i = 0, n = 0; i < x->nf; ++i) if (x->fires[i] < j->w || x->fires[i] >= j->at) x->fires[n++] = x->fires[i];
+            for (i = 0, n = 0; i < x->nf; ++i) if (x->fires[i] < j->w || x->fires[i] >= until) x->fires[n++] = x->fires[i];
             x->nf = n;
-            if (x->live >= j->w && x->live < j->at) x->live = 0;
-            if (x->snooze >= j->w && x->snooze < j->at) x->snooze = 0;
+            if (x->live >= j->w && x->live < until) x->live = 0;
+            if (x->snooze >= j->w && x->snooze < until) x->snooze = 0;
         }
         return;
     }
@@ -454,16 +456,41 @@ static BOOL take_view(char *v)
     return ok;
 }
 
+// The local date of a server-clock time, as alarmOff's `to` takes it.
+static BOOL ring_date(long long at, char *out, size_t cch)
+{
+    SYSTEMTIME utc, loc;
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    long long off;
+
+    EnterCriticalSection(&g_cs);
+    off = g_off;
+    LeaveCriticalSection(&g_cs);
+    u.QuadPart = (unsigned long long)(at - off) * 10000ULL + 116444736000000000ULL;
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(NULL, &utc, &loc)) return FALSE;
+    snprintf(out, cch, "%04d-%02d-%02d", (int)loc.wYear, (int)loc.wMonth, (int)loc.wDay);
+    return TRUE;
+}
+
 static char *send_done(const Job *j, char *why, int cch)
 {
     AimonBuf b = {0};
     char *v;
     aimon_buf_str(&b, "{\"req\":");
     aimon_buf_json(&b, j->req);
-    if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "onday") == 0) {   // 오늘 끄기 / 다시 켜기 for the whole account; the server counts the day in this PC's zone
-        char tz[64];
+    if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "offto") == 0 || strcmp(j->act, "onday") == 0) {   // 모든 알람 끄기 / 다시 켜기 for the whole account; the server counts the day in this PC's zone
+        char tz[64], date[16];
         clock_iana_zone(tz, sizeof(tz));
-        aimon_buf_str(&b, strcmp(j->act, "offday") == 0 ? ",\"on\":1" : ",\"on\":0");
+        aimon_buf_str(&b, strcmp(j->act, "onday") == 0 ? ",\"on\":0" : ",\"on\":1");
+        if (strcmp(j->act, "offto") == 0 && ring_date(j->at, date, sizeof(date))) {   // the first day they ring again
+            aimon_buf_str(&b, ",\"to\":");
+            aimon_buf_json(&b, date);
+        }
+        aimon_buf_str(&b, ",\"w\":");
+        put_ll(&b, j->w);
         if (tz[0]) {
             aimon_buf_str(&b, ",\"tz\":");
             aimon_buf_json(&b, tz);
@@ -478,13 +505,19 @@ static char *send_done(const Job *j, char *why, int cch)
     if (strcmp(j->act, "skip") == 0) {   // not an answer to a ring: one change of the alarm, which the server refuses when that ring is no longer the next
         aimon_buf_str(&b, ",\"patch\":{\"skipNext\":1,\"skipAt\":");
         put_ll(&b, j->at);
-        aimon_buf_str(&b, "}}");
+        aimon_buf_str(&b, "},\"w\":");
+        put_ll(&b, j->w);
+        aimon_buf_str(&b, "}");
         v = b.failed ? NULL : tailmon_call("alarmSet", b.p, AL_SLOT, why, cch);
         free(b.p);
         return v;
     }
-    if (strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0) {   // 되돌리기: the repeat takes its skip back, a one-time alarm is on again (its time is still ahead)
-        aimon_buf_str(&b, strcmp(j->act, "unskip") == 0 ? ",\"patch\":{\"skipNext\":0}}" : ",\"patch\":{\"on\":1}}");
+    if (strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0) {   // 되돌리기 of that one ring; a one-time alarm too, which the server refuses once its time went by (on:1 would set another day)
+        aimon_buf_str(&b, ",\"patch\":{\"skipNext\":0,\"skipAt\":");
+        put_ll(&b, j->at);
+        aimon_buf_str(&b, "},\"w\":");
+        put_ll(&b, j->w);
+        aimon_buf_str(&b, "}");
         v = b.failed ? NULL : tailmon_call("alarmSet", b.p, AL_SLOT, why, cch);
         free(b.p);
         return v;
@@ -684,16 +717,19 @@ static void tones_prepare(void)
     }
 }
 
-// What a finished job means for the person (worker): 1 = a 지금 끄기 the server took, 2 = a 되돌리기 it took, 0 = nothing to say; a
-// 지금 끄기 the server did not take (that ring was no longer the next) raises g_skip_stale.
+// What a finished job means for the person (worker): 1 = a 지금 끄기 the server took, 2 = a 되돌리기 it took, 0 = nothing to say. A
+// quiet call the server did not take raises g_skip_stale: 1 = that ring was no longer the next, 2 = changed since it was pressed.
 static int job_effect(const Job *j, const char *v)
 {
+    const char *stored = tailmon_jfind(v, "stored");
+    BOOL stale = stored && strncmp(stored, "false", 5) == 0;
     if (strcmp(j->act, "skip") == 0) {
-        const char *stored = tailmon_jfind(v, "stored");
-        if (stored && strncmp(stored, "false", 5) == 0) { InterlockedExchange(&g_skip_stale, 1); return 0; }
+        if (stale) { InterlockedExchange(&g_skip_stale, 1); return 0; }
         return 1;
     }
-    if (strcmp(j->act, "offday") == 0) return 3;
+    if (stale && (strcmp(j->act, "offday") == 0 || strcmp(j->act, "offto") == 0 || strcmp(j->act, "onday") == 0 ||
+                  strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0)) { InterlockedExchange(&g_skip_stale, 2); return 0; }
+    if (strcmp(j->act, "offday") == 0 || strcmp(j->act, "offto") == 0) return 3;
     if (strcmp(j->act, "onday") == 0) return 4;
     return strcmp(j->act, "unskip") == 0 || strcmp(j->act, "reon") == 0 ? 2 : 0;
 }
@@ -738,7 +774,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
             if ((long)(now - retry_at) < 0 && !g_wake) continue;
             InterlockedExchange(&g_wake, 0);
             why[0] = 0;
-            if (strcmp(job.act, "offday") == 0 && local_utc_ms() + g_off >= job.at) {   // the day it was for has ended while it waited: it must not switch the next day off
+            if ((strcmp(job.act, "offday") == 0 || strcmp(job.act, "offto") == 0) && local_utc_ms() + g_off >= job.at) {   // the days it was for have ended while it waited: it must not switch the next day off
                 v = NULL;
                 refused = TRUE;
                 snprintf(why, sizeof(why), "invalid_argument: the day ended");
@@ -956,6 +992,13 @@ void alarm_off_today(BOOL on)
     until = on ? next_midnight() : 0;
     if (on && !until) return;
     answer("-", until, on ? "offday" : "onday");
+}
+
+// 모든 알람 끄기 up to `until` (0:00 of the day they ring again, server clock), longer or shorter than a window already open
+void alarm_off_to(long long until)
+{
+    if (!g_inited || until <= server_now()) return;
+    answer("-", until, "offto");
 }
 
 // The time the alarms stay off until (ms, server clock), 0 = they are on.
@@ -1609,7 +1652,10 @@ void alarm_step(void)
     rouse(on && g_cfg.module_alarm_wake ? wake : 0);
     if (g_ring.on) wait = 1000;
     else if (next && next - now < (long long)wait) wait = next - now < 20 ? 20 : (DWORD)(next - now);
-    if (InterlockedExchange(&g_skip_stale, 0) && !g_ring.on) notice_card(TX(T_AL_ALARM), TX(T_AL_SKIP_STALE), 10000);
+    {
+        LONG stale = InterlockedExchange(&g_skip_stale, 0);
+        if (stale && !g_ring.on) notice_card(TX(T_AL_ALARM), TX(stale == 2 ? T_AL_CHANGE_STALE : T_AL_SKIP_STALE), 10000);
+    }
     if (on && !g_ring.on && InterlockedExchange(&g_conf_new, 0)) conf_show(now);
     // A card that holds the queue (its minute, its wait) ends when its hold ends, when another card has taken its place or 닫기
     // closed it, and when its ring is no longer in the list (stopped on the phone or the web page, deleted or edited, all off).

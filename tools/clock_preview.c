@@ -115,7 +115,7 @@ static void measure(const char *name)
     if (has_field()) rect_check("field", &L.field);
     if (has_field()) rect_check("send", &L.send);
     if (has_field() && L.field.right > L.send.left) { printf("WARN %s: field and send overlap\n", name); ++g_warn; }
-    if (L.list_b <= L.list_t) { printf("WARN %s: no room for the list\n", name); ++g_warn; }
+    if (L.list_b <= L.list_t && !g_pick.on) { printf("WARN %s: no room for the list\n", name); ++g_warn; }
     for (i = 0; i < g_nh; ++i) {
         if (g_h[i].k < H_DAY || g_h[i].k > H_DEL) continue;
         if (g_h[i].r.left < 0 || g_h[i].r.right > L.W) { printf("WARN %s: control %d outside the width\n", name, g_h[i].k); ++g_warn; }
@@ -192,8 +192,9 @@ static BOOL click_hit(int kind, const char *id, int d)
         const Hit *h = &g_h[i];
         if (h->k != kind) continue;
         if (id && !(h->i < g_nrows && strcmp(g_rows[h->i].id, id) == 0)) continue;
-        if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK || kind == H_NEWDAY || kind == H_NEWSTEP) && h->d != d) continue;
-        if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND && h->k != H_TAB && h->k != H_QUICK && h->k != H_SWMAIN && h->k != H_SWSIDE) continue;
+        if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK || kind == H_NEWDAY || kind == H_NEWSTEP || kind == H_PICKDAY) && h->d != d) continue;
+        if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND && h->k != H_TAB && h->k != H_QUICK && h->k != H_SWMAIN && h->k != H_SWSIDE &&
+            h->k != H_HEAD && h->k != H_PICKDAY) continue;
         click_at((h->r.left + h->r.right) / 2, (h->r.top + h->r.bottom) / 2);
         return TRUE;
     }
@@ -239,17 +240,23 @@ static void json_check(const ClJob *j, const char *want)
     free(b.p);
 }
 
+// What the next menu answers (0 = closed without a choice): a real menu would wait for a person.
+static UINT g_pick_cmd;
+static UINT pick_menu(HMENU m) { (void)m; return g_pick_cmd; }
+
 static void behaviour(void)
 {
     ClJob j;
 
+    g_menu_pick = pick_menu;
     open_win(pal_light, 0, 96);
     CHECK(g_nrows == 4, "four rows from the view");
     CHECK(row_of("a0000001") && row_of("a0000001")->days == 31 && row_of("a0000001")->hard == 0 && row_of("a0000001")->pre == 30, "row 1 fields");
     CHECK(row_of("a0000003") && row_of("a0000003")->hard == 2 && row_of("a0000003")->pre == 60 && row_of("a0000003")->days == 96, "row 3 hard / pre / days");
     CHECK(row_of("a0000004") && row_of("a0000004")->timer && row_of("a0000004")->mins == 10, "row 4 is a timer");
 
-    // the switch: off at once, one SET with on 0, shown pending
+    // the switch of a repeating alarm asks how long; 계속 끄기: off at once, one SET with on 0, shown pending
+    g_pick_cmd = MI_ALWAYS;
     CHECK(click_hit(H_SW, "a0000001", 0), "switch is on the layout");
     CHECK(njobs() == 1, "a switch queues one job");
     j = last_job();
@@ -378,10 +385,10 @@ static void behaviour(void)
     save(L"light-100-timer-undo");
     CHECK(click_hit(H_UNDO, NULL, 0) && L.nvis == 1, "undo");
     CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && g_tab == TAB_ALARM && L.nvis == 3, "back to the alarms: the three alarms");
-    {   // 오늘 끄기 sits in the header of the alarm tab only, above the list, inside the window
+    {   // 모든 알람 끄기 sits under the list of the alarm tab only, inside the window
         int i, n = 0, ok = 1;
-        for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_OFFDAY) { ++n; ok = ok && g_h[i].r.bottom <= L.list_t && g_h[i].r.right <= L.W && g_h[i].r.left > 0; }
-        CHECK(n == 1 && ok, "the 오늘 끄기 button is in the alarm tab's header");
+        for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_OFFDAY) { ++n; ok = ok && g_h[i].r.top >= L.list_b && g_h[i].r.bottom <= L.H && g_h[i].r.left > 0; }
+        CHECK(n == 1 && ok, "the 모든 알람 끄기 button is under the alarm list");
         click_hit(H_TAB, NULL, TAB_TIMER);
         for (i = 0, n = 0; i < g_nh; ++i) if (g_h[i].k == H_OFFDAY) ++n;
         CHECK(n == 0, "and not on the timer tab");
@@ -576,6 +583,49 @@ static void behaviour(void)
     CHECK(click_hit(H_ROW, "a0000001", 0) && g_open_id[0], "open for Esc");
     SendMessageW(g_win, WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(g_win && !g_open_id[0], "Esc closes the opened row and keeps the window");
+
+    // one ring left out from the row, taken back from the bar; a pause to a picked day; 다시 켜기; menus closed; the keyboard
+    feed();
+    rows_rebuild();
+    relayout();
+    {
+        int i, head = 0;
+        char day[12];
+        for (i = 0; i < g_nh; ++i) head += g_h[i].k == H_HEAD;
+        CHECK(head == 1, "the headline has one button");
+        CHECK(click_hit(H_QUIET, "a0000001", 0), "the row offers to leave the next ring out");
+        j = last_job();
+        CHECK(njobs() == 1 && j.op == CJ_SET && j.mask == PM_SKIP && j.skip_at == 1780003000000LL && j.w >= 1780000000000LL, "one skip of the ring it named, with the press time");
+        json_check(&j, "{\"skipNext\":1,\"skipAt\":1780003000000}");
+        save(L"light-100-skipped");
+        CHECK(click_hit(H_UNDO, NULL, 0), "the bar takes it back");
+        j = last_job();
+        CHECK(j.op == CJ_SET && j.mask == PM_UNSKIP && j.skip_at == 1780003000000LL, "...that ring only");
+        clear_jobs();
+
+        g_pick_cmd = 0;
+        CHECK(click_hit(H_SW, "a0000001", 0) && njobs() == 0 && row_of("a0000001")->on == 1, "a menu closed without a choice changes nothing");
+        g_pick_cmd = MI_D_PICK;
+        CHECK(click_hit(H_SW, "a0000001", 0) && g_pick.on && njobs() == 0, "날짜 고르기 opens the days and changes nothing yet");
+        save(L"light-100-pick");
+        SendMessageW(g_win, WM_KEYDOWN, VK_ESCAPE, 0);
+        CHECK(g_win && !g_pick.on && njobs() == 0, "Esc leaves the days and changes nothing");
+        CHECK(click_hit(H_SW, "a0000001", 0) && g_pick.on, "the days again");
+        date_text(today_day() + 1, day);
+        CHECK(click_hit(H_PICKDAY, NULL, 1), "tomorrow is on the layout");
+        j = last_job();
+        CHECK(!g_pick.on && njobs() == 1 && j.op == CJ_SET && j.mask == PM_PAUSE && strcmp(j.pause_to, day) == 0, "paused to that day");
+        CHECK(row_of("a0000001")->pause > server_now(), "the row shows it off");
+        save(L"light-100-paused");
+        CHECK(click_hit(H_QUIET, "a0000001", 0), "다시 켜기 on the row");
+        j = last_job();
+        CHECK(j.mask == PM_PAUSE && !j.pause_to[0], "...rings again");
+        clear_jobs();
+
+        SendMessageW(g_win, WM_KEYDOWN, VK_TAB, 0);
+        CHECK(g_kbd && njobs() == 0, "Tab puts a focus ring on a control and presses nothing");
+        save(L"light-100-focus");
+    }
 
     // closed: x closes; the window state is gone
     feed();

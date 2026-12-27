@@ -31,6 +31,7 @@
 #define alarm_pre_click            t_alarm_pre_click
 #define alarm_off_today           t_alarm_off_today
 #define alarm_off_until           t_alarm_off_until
+#define alarm_off_to               t_alarm_off_to
 #define clock_shown                t_clock_shown
 #define clock_open                 t_clock_open
 #define alarm_guard_asked          t_alarm_guard_asked
@@ -711,7 +712,7 @@ int main(void)
                 t_last_set[0] = 0;
                 sj = g_jobs[g_njobs - 1];
                 free(send_done(&sj, why, sizeof(why)));
-                CHECK(strstr(t_last_set, "\"skipNext\":0") && !strstr(t_last_set, "skipAt"));
+                CHECK(strstr(t_last_set, "\"patch\":{\"skipNext\":0,\"skipAt\":") && strstr(t_last_set, "},\"w\":"));   // that ring only, with the press time
                 CHECK(job_effect(&sj, "{}") == 2);
                 conf_post(&sj, 2);
                 go(0);
@@ -778,7 +779,7 @@ int main(void)
                 t_last_set[0] = 0;
                 sj = g_jobs[g_njobs - 1];
                 free(send_done(&sj, why, sizeof(why)));
-                CHECK(strstr(t_last_set, "\"patch\":{\"on\":1}") != NULL);
+                CHECK(strstr(t_last_set, "\"patch\":{\"skipNext\":0,\"skipAt\":") && !strstr(t_last_set, "\"on\":1"));   // never on:1, which would set another day
             }
             t_pre_days = 127;
             // the ring was turned off on another device: the notice that was open closes at the next list
@@ -942,6 +943,23 @@ int main(void)
         g_today_off = mid;
         t_now = mid;
         CHECK(t_alarm_off_until() == 0);
+        // 날짜까지 (offto): `to` is the first day they ring again, with the press time; a stale refusal is said
+        {
+            Job tj;
+            char wy[160];
+            g_today_off = 0;
+            g_njobs = 0;
+            t_alarm_off_to(mid + 2 * 86400000LL);
+            CHECK(g_njobs == 1 && strcmp(last_act(), "offto") == 0 && g_today_off == mid + 2 * 86400000LL);
+            tj = g_jobs[0];
+            t_last_off[0] = 0;
+            free(send_done(&tj, wy, sizeof(wy)));
+            CHECK(strstr(t_last_off, "\"on\":1") && strstr(t_last_off, "\"to\":\"") && strstr(t_last_off, "\"w\":"));
+            CHECK(job_effect(&tj, "{\"stored\":false,\"reason\":\"stale\"}") == 0 && g_skip_stale == 2);
+            g_skip_stale = 0;
+            g_njobs = 0;
+            g_today_off = 0;
+        }
         // the answer card, then 되돌리기 through the same queue
         t_now = mid - 6 * 3600000LL;
         fresh();

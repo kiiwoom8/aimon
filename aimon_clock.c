@@ -33,6 +33,8 @@
 #define CL_GIVEUP_MS  60000                   // a change the connection did not take in this long is taken back
 #define CL_UNDO_MS    5000
 #define CL_LABEL      60
+#define CL_SKIPS      16                      // as the server keeps at most
+#define CL_PAUSE_DAYS 92                      // the furthest day a pause or all-off may end (server/Alarms.js)
 #define CL_CLASS      L"AimonClockWindow"
 #define WM_CL_VIEW    (WM_APP + 1)            // the worker to the window: a new list (or a failed first read)
 #define WM_CL_FAIL    (WM_APP + 2)            // the worker to the window: a change was refused or given up
@@ -53,23 +55,33 @@ typedef struct {
     AlarmTone tone;
     double mins;                           // a timer's length (may be a fraction: 1.5 is 90 s)
     long long at, live;
-    long long skip;                        // a repeating alarm: the one ring left out (the server sends it only while it is ahead), 0 = none
-    long long fires[3];                    // the server's next rings, earliest first (0 = no more)
+    long long skip;                        // a repeating alarm: the first ring left out (the server sends it only while it is ahead), 0 = none
+    long long skips[CL_SKIPS];             // every ring left out ahead, earliest first
+    int nskips;
+    long long pause;                       // off until then (0 = not paused)
+    long long fires[3];                    // the server's next rings after all-off, pause and skips, earliest first (0 = no more)
+    long long base[3];                     // while paused or all off: the rings it would have without them
+    long long snooze;                      // a waiting 다시 알림 (0 = none)
 } ClItem;
 enum { PEND_SET = 1, PEND_NEW = 2 };
-enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES };   // CJ_SW: a press of the stopwatch (`mask` = SWA_*, `p.at` = the server's clock when it was pressed)
+enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES, CJ_STOP };   // CJ_SW: a press of the stopwatch (`mask` = SWA_*, `p.at` = the server's clock when it was pressed); CJ_STOP: no more 다시 알림 (`skip_at` = its time)
 // The account's stopwatch (`clock` / `clockSet`, the same on the PC, the phone and the web page): a state, not a count. elapsed = acc + (on ? now - start : 0).
 #define CL_LAPS 99
 typedef struct { int on; long long start, acc; long long laps[CL_LAPS]; int nlaps; } ClSw;   // a lap is the elapsed time at its press
 enum { SWA_START = 1, SWA_STOP, SWA_LAP, SWA_RESET };
-enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64, PM_TONE = 128, PM_UNSKIP = 256 };   // PM_TONE: `p.has_tone` / `p.tone` is the whole new value (not has_tone = the default sound); PM_UNSKIP: skipNext 0 (the web page's 건너뛰기 취소)
+enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64, PM_TONE = 128, PM_UNSKIP = 256,
+       PM_SKIP = 512, PM_PAUSE = 1024, PM_HOL = 2048 };
+// PM_TONE: `p.has_tone` / `p.tone` is the whole new value (not has_tone = the default sound). PM_SKIP: leave out the ring at `skip_at`;
+// PM_UNSKIP: take back the one at `skip_at` (0 = every one ahead). PM_PAUSE: `pause_to` = the first day it rings again, "" = ring again now.
+#define PM_QUIET (PM_ON | PM_SKIP | PM_UNSKIP | PM_PAUSE)   // these carry the press time `w`: a press older than what it would undo is refused as stale
 enum { ED_TS = 1000, ED_TE };               // g_ed_what: the tone's start / end typed over its chip
 // ADD: `text` = words for the server to read; the id of a row not yet answered is its request id's. SET: the fields of `p` named in `mask`.
 #define CL_CITIES 20   // as the server: up to 20 distinct IANA zones, in the user's order
 typedef char ClZone[40];
 // CITIES: the whole list as it will be (`zones`, `nzones`): the last one queued is what shows
-typedef struct { int op, mask; char req[48], id[16]; WCHAR text[200], file[MAX_PATH]; ClItem p; long long made; ClZone zones[CL_CITIES]; int nzones; } ClJob;
-typedef struct { char req[48]; WCHAR words[200], text[200]; int op; } ClFail;
+typedef struct { int op, mask; char req[48], id[16]; WCHAR text[200], file[MAX_PATH]; ClItem p; long long made; ClZone zones[CL_CITIES]; int nzones;
+                 long long w, skip_at; char pause_to[12]; BOOL copy; } ClJob;   // `w`: the server's clock at the press; `copy`: add every setting of `p`
+typedef struct { char req[48]; WCHAR words[200], text[200]; int op, mask; BOOL stale; } ClFail;
 
 static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
@@ -109,7 +121,8 @@ static HBRUSH g_br_field;
 static int g_lh;
 static GpFontFamily *gf_family;
 static GpFont *f_big, *f_time, *f_row_b, *f_row, *f_small, *f_small_b, *f_chip, *f_title_s;
-static GpStringFormat *sf_line, *sf_center, *sf_right, *sf_wrapc;   // sf_wrapc: centred and wrapping, for a sentence in a box
+static GpStringFormat *sf_line, *sf_center, *sf_right, *sf_wrapc, *sf_wrap;   // sf_wrapc: centred and wrapping, for a sentence in a box; sf_wrap: left and wrapping
+static GpFont *f_strike;                      // the ring left out
 static HDC g_bdc;
 static HBITMAP g_bbmp, g_bold;
 static int g_bw, g_bh;
@@ -125,6 +138,15 @@ static WCHAR g_note[96];                      // "7시간 12분 뒤에 울려요
 static char g_ans_id[16];                     // under g_cs: the row the server has just answered a save of ...
 static BOOL g_ans_say;                        // ... and whether to say when it rings
 static char g_gone_id[16];                    // the row hidden by 삭제 and not yet deleted (되돌리기)
+// The bar with 되돌리기 after a change that leaves a ring out. `at`: the ring left out; `prev`: what the pause / all-off end was before.
+enum { TK_NONE, TK_DEL, TK_SKIP, TK_PAUSE, TK_OFF, TK_ALLOFF };
+static struct { int kind; char id[16]; long long at, prev; } g_toast;
+static struct { BOOL on; char id[16]; long long day; int month; } g_pick;   // 날짜 고르기: whose ("" every alarm), the day marked, months on from this one
+static UINT (*g_menu_pick)(HMENU);            // tools/clock_preview.c picks a menu item here instead of the screen
+static BOOL g_kbd;                            // the keyboard moves a focus ring over the controls
+static int g_focus_k = 0, g_focus_i, g_focus_d;
+static char g_focus_id[16];                   // the row of the focused control: rows move when the list sorts
+static long long g_minute;                    // the minute last drawn (time left, what is left out)
 static char g_ed_id[16];                      // the row an inline edit belongs to
 static int g_ed_what;                         // 0 none, PM_T or PM_LABEL
 static WCHAR g_problem[200];
@@ -139,9 +161,14 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 #define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_SKIP, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
-       H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY, H_OFFDAY };   // 알람 추가 (저장 while the draft is open) and the draft's controls: i 0 hour, 1 minute, d +1 / -1
-typedef struct { int k, i, d; RECT r; } Hit;
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_QUIET, H_PRESET, H_HOL, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
+       H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY, H_NEWPRESET, H_OFFDAY, H_HEAD, H_PICKPREV, H_PICKNEXT, H_PICKDAY, H_PICKCANCEL };
+// H_ADD: 알람 추가 (저장 while the draft is open); H_NEW*: the draft (H_NEWSTEP i 0 hour, 1 minute, d +1 / -1); H_QUIET: the chip on a row's quiet line (d = RL_*);
+// H_PRESET / H_NEWPRESET: d = the days; H_OFFDAY: 모든 알람 끄기; H_HEAD: the headline's button (d = HA_*); H_PICKDAY: d = days from today
+enum { RL_NONE, RL_SNOOZE, RL_PAUSED, RL_ALLOFF, RL_SKIPPED, RL_NEXT };   // a row's quiet line
+enum { HA_NONE, HA_STOP, HA_SNZ, HA_ALLON };
+typedef struct { int k, i, d; RECT r; long long at; } Hit;   // at: the ring this control names (what a press leaves out)
+enum { MI_JUST = 1, MI_D_TOMORROW, MI_D_3, MI_D_7, MI_D_PICK, MI_ALWAYS, MI_RESUME, MI_UNSKIP, MI_STOP_SNOOZE, MI_ON, MI_COPY, MI_DEL, MI_ALL_ON, MI_ALL_TODAY };
 #define CL_HITS 600
 static Hit g_h[CL_HITS];
 static int g_nh;
@@ -287,6 +314,21 @@ void clock_iana_zone(char *out, size_t cch) { iana_zone(out, cch); }
 // ---------------------------------------------------------------------------
 // The server's view
 
+// The times of an item's array `key` into out[max]; how many
+static int read_times(const char *p, const char *key, long long *out, int max)
+{
+    const char *f = tailmon_jfind(p, key);
+    int k = 0;
+    if (!f || *f != '[') return 0;
+    for (f = skip_ws(f + 1); f && *f && *f != ']' && k < max; ) {
+        out[k++] = tailmon_jnum(f);
+        f = tailmon_jskip(f);
+        if (f) f = skip_ws(f);
+        if (f && *f == ',') f = skip_ws(f + 1);
+    }
+    return k;
+}
+
 static BOOL read_item(const char *p, ClItem *a)
 {
     char utf8[400], kind[8];
@@ -315,16 +357,14 @@ static BOOL read_item(const char *p, ClItem *a)
     a->live = f ? tailmon_jnum(f) : 0;
     f = tailmon_jfind(p, "skip");
     a->skip = f ? tailmon_jnum(f) : 0;
-    f = tailmon_jfind(p, "fires");
-    if (f && *f == '[') {
-        int k = 0;
-        for (f = skip_ws(f + 1); f && *f && *f != ']' && k < 3; ) {
-            a->fires[k++] = tailmon_jnum(f);
-            f = tailmon_jskip(f);
-            if (f) f = skip_ws(f);
-            if (f && *f == ',') f = skip_ws(f + 1);
-        }
-    }
+    f = tailmon_jfind(p, "pause");
+    a->pause = f ? tailmon_jnum(f) : 0;
+    f = tailmon_jfind(p, "snooze");
+    a->snooze = f ? tailmon_jnum(f) : 0;
+    read_times(p, "fires", a->fires, 3);
+    read_times(p, "base", a->base, 3);
+    a->nskips = read_times(p, "skips", a->skips, CL_SKIPS);
+    if (!a->nskips && a->skip) a->skips[a->nskips++] = a->skip;
     return a->id[0] != 0;
 }
 
@@ -470,9 +510,65 @@ static BOOL take_view(char *v)
 // ---------------------------------------------------------------------------
 // The queue
 
+// A time into (or out of) a small earliest-first list padded with 0s
+static void time_drop(long long *list, int max, long long at)
+{
+    int i, n = 0;
+    for (i = 0; i < max; ++i) if (list[i] && list[i] != at) list[n++] = list[i];
+    while (n < max) list[n++] = 0;
+}
+static void time_put(long long *list, int max, long long at)
+{
+    int i, k;
+    time_drop(list, max, at);
+    for (i = 0; i < max && list[i] && list[i] < at; ++i) { }
+    if (i == max) return;
+    for (k = max - 1; k > i; --k) list[k] = list[k - 1];
+    list[i] = at;
+}
+static int time_count(const long long *list, int max) { int n = 0; while (n < max && list[n]) ++n; return n; }
+
+static long long day_start(const char *date);   // 0:00 of "YYYY-MM-DD" on this PC, in the server's milliseconds
+
+// What a change will look like once the server has taken it (server/Alarms.js alarmPatch_), for the moments until it answers
 static void apply_patch(ClItem *a, const ClJob *j)
 {
-    if (j->mask & (PM_ON | PM_T | PM_DAYS | PM_UNSKIP)) a->skip = 0;   // the server drops a skip when the alarm is moved, switched or taken back
+    if (j->mask & (PM_ON | PM_T | PM_DAYS)) {   // moving or switching it starts over: the server drops what was left out
+        memset(a->skips, 0, sizeof(a->skips));
+        a->nskips = 0;
+        a->skip = 0;
+        a->pause = 0;
+        a->snooze = 0;
+    }
+    if (j->mask & PM_SKIP) {
+        time_put(a->skips, CL_SKIPS, j->skip_at);
+        time_drop(a->fires, 3, j->skip_at);
+        if (!a->days) a->on = 0;   // a one-time alarm has no other ring
+    }
+    if (j->mask & PM_UNSKIP) {
+        int i;
+        for (i = 0; i < CL_SKIPS; ++i)
+            if (a->skips[i] && (!j->skip_at || a->skips[i] == j->skip_at) && a->skips[i] >= a->pause) time_put(a->fires, 3, a->skips[i]);
+        if (j->skip_at) time_drop(a->skips, CL_SKIPS, j->skip_at);
+        else memset(a->skips, 0, sizeof(a->skips));
+        if (!a->days) a->on = 1;
+    }
+    if (j->mask & (PM_SKIP | PM_UNSKIP)) {
+        a->nskips = time_count(a->skips, CL_SKIPS);
+        a->skip = a->skips[0];
+    }
+    if (j->mask & PM_PAUSE) {
+        if (j->pause_to[0]) {
+            int i;
+            if (!a->base[0]) memcpy(a->base, a->fires, sizeof(a->base));
+            a->pause = day_start(j->pause_to);
+            for (i = 2; i >= 0; --i) if (a->fires[i] && a->fires[i] < a->pause) time_drop(a->fires, 3, a->fires[i]);
+        } else {
+            a->pause = 0;
+            if (a->base[0]) memcpy(a->fires, a->base, sizeof(a->fires));
+        }
+    }
+    if (j->mask & PM_HOL) a->hol = j->p.hol;
     if (j->mask & PM_ON) a->on = j->p.on;
     if (j->mask & PM_T) snprintf(a->t, sizeof(a->t), "%s", j->p.t);
     if (j->mask & PM_DAYS) a->days = j->p.days;
@@ -510,19 +606,23 @@ static void rows_rebuild(void)
             ncz = j->nzones;
         } else if (j->op == CJ_ADD) {
             ClItem *a = &g_rows[g_nrows++];
-            ZeroMemory(a, sizeof(*a));
+            if (j->copy) *a = j->p;   // 복사: everything the alarm had
+            else {
+                ZeroMemory(a, sizeof(*a));
+                lstrcpynW(a->label, j->text, CL_LABEL + 1);
+                a->days = j->p.days;
+                a->timer = j->p.timer;
+                a->mins = j->p.mins;
+            }
             snprintf(a->id, sizeof(a->id), "%s", j->id);
-            lstrcpynW(a->label, j->text, CL_LABEL + 1);
             snprintf(a->t, sizeof(a->t), "%s", j->p.t[0] ? j->p.t : "--:--");
-            a->days = j->p.days;
-            a->timer = j->p.timer;
-            a->mins = j->p.mins;
             a->on = 1;
             a->pending = PEND_NEW;
         } else {
             for (k = 0; k < g_nrows; ++k) if (strcmp(g_rows[k].id, j->id) == 0) break;
             if (k == g_nrows) continue;
             if (j->op == CJ_DEL) { memmove(&g_rows[k], &g_rows[k + 1], sizeof(ClItem) * (size_t)(g_nrows - k - 1)); --g_nrows; }
+            else if (j->op == CJ_STOP) { time_drop(g_rows[k].fires, 3, j->skip_at); g_rows[k].snooze = 0; g_rows[k].pending = PEND_SET; }
             else { apply_patch(&g_rows[k], j); g_rows[k].pending = PEND_SET; }
         }
     }
@@ -539,6 +639,7 @@ static void queue_job(ClJob *j)
     make_req(j->req, sizeof(j->req));
     j->made = (long long)GetTickCount();
     EnterCriticalSection(&g_cs);
+    j->w = local_ms() + g_off;
     if (g_njobs < CL_JOBS) g_jobs[g_njobs++] = *j;
     LeaveCriticalSection(&g_cs);
     InterlockedExchange(&g_wake, 1);
@@ -554,8 +655,26 @@ static void flush_gone(void)
     j.op = CJ_DEL;
     snprintf(j.id, sizeof(j.id), "%s", g_gone_id);
     g_gone_id[0] = 0;
+    g_toast.kind = TK_NONE;
     if (g_win) KillTimer(g_win, CL_TM_UNDO);
     queue_job(&j);   // rebuilds the rows: the queue hides it now
+}
+
+// The bar goes (its time ran out, or another one takes its place): a delete it held is sent
+static void toast_end(void)
+{
+    flush_gone();
+    g_toast.kind = TK_NONE;
+    if (g_win) KillTimer(g_win, CL_TM_UNDO);
+}
+
+static void toast_show(int kind, const char *id, long long at, long long prev)
+{
+    g_toast.kind = kind;
+    snprintf(g_toast.id, sizeof(g_toast.id), "%s", id);
+    g_toast.at = at;
+    g_toast.prev = prev;
+    if (g_win) SetTimer(g_win, CL_TM_UNDO, CL_UNDO_MS, NULL);
 }
 
 static void set_patch_file(const char *id, int mask, const ClItem *p, const WCHAR *file)
@@ -571,12 +690,38 @@ static void set_patch_file(const char *id, int mask, const ClItem *p, const WCHA
 }
 static void set_patch(const char *id, int mask, const ClItem *p) { set_patch_file(id, mask, p, NULL); }
 
+// The quiet calls: leave out / take back one ring (`at`), pause until a date ("" = ring again), no more 다시 알림
+static void set_quiet(const char *id, int op, int mask, long long at, const char *to)
+{
+    ClJob j;
+    ZeroMemory(&j, sizeof(j));
+    j.op = op;
+    j.mask = mask;
+    snprintf(j.id, sizeof(j.id), "%s", id);
+    j.skip_at = at;
+    if (to) snprintf(j.pause_to, sizeof(j.pause_to), "%s", to);
+    queue_job(&j);
+}
+
 // ---------------------------------------------------------------------------
 // The worker
 
 static BOOL ready(void) { return aimon_signed_in() && g_cfg.module_alarm; }
 
 static void put_ll(AimonBuf *b, long long v);
+
+static void put_tone(AimonBuf *a, const AlarmTone *t)
+{
+    aimon_buf_str(a, "{\"k\":");
+    aimon_buf_json(a, t->k);
+    aimon_buf_str(a, ",\"n\":");
+    aimon_buf_json(a, t->n);
+    aimon_buf_str(a, ",\"s\":");   // by hand: %I64d fails mingw-w64's format check, %lld the msvcrt of MinGW.org
+    put_ll(a, t->s);
+    aimon_buf_str(a, ",\"e\":");
+    put_ll(a, t->e);
+    aimon_buf_str(a, "}");
+}
 
 static void put_json_item_patch(AimonBuf *a, const ClJob *j)
 {
@@ -593,19 +738,17 @@ static void put_json_item_patch(AimonBuf *a, const ClJob *j)
     if (j->mask & PM_HARD) NUM("hard", j->p.hard);
     if (j->mask & PM_PRE) NUM("pre", j->p.pre);
     if (j->mask & PM_SNZ) NUM("snz", j->p.snz);
-    if (j->mask & PM_UNSKIP) NUM("skipNext", 0);
+    if (j->mask & (PM_SKIP | PM_UNSKIP)) {
+        NUM("skipNext", (j->mask & PM_SKIP) != 0);
+        if (j->skip_at) { aimon_buf_str(a, ",\"skipAt\":"); put_ll(a, j->skip_at); }
+    }
+    if (j->mask & PM_PAUSE) { SEP(); aimon_buf_str(a, "\"pauseTo\":"); aimon_buf_json(a, j->pause_to); }
+    if (j->mask & PM_HOL) NUM("hol", j->p.hol);
     if (j->mask & PM_TONE) {
         SEP();
         if (j->p.has_tone) {
-            aimon_buf_str(a, "\"tone\":{\"k\":");
-            aimon_buf_json(a, j->p.tone.k);
-            aimon_buf_str(a, ",\"n\":");
-            aimon_buf_json(a, j->p.tone.n);
-            aimon_buf_str(a, ",\"s\":");   // by hand: %I64d fails mingw-w64's format check, %lld the msvcrt of MinGW.org
-            put_ll(a, j->p.tone.s);
-            aimon_buf_str(a, ",\"e\":");
-            put_ll(a, j->p.tone.e);
-            aimon_buf_str(a, "}");
+            aimon_buf_str(a, "\"tone\":");
+            put_tone(a, &j->p.tone);
         } else aimon_buf_str(a, "\"tone\":null");
     }
     aimon_buf_str(a, "}");
@@ -621,12 +764,26 @@ static void put_job_args(AimonBuf *args, const ClJob *j, const char *tz)
     char u8[800];
     aimon_buf_str(args, "{\"req\":");
     aimon_buf_json(args, j->req);
-    if (j->op == CJ_ADD && !j->text[0] && !j->p.timer) {   // 알람 추가
-        char num[16];
+    if (j->op == CJ_ADD && !j->text[0] && !j->p.timer) {   // 알람 추가, or 복사
+        char num[96];
         aimon_buf_str(args, ",\"alarm\":{\"kind\":\"alarm\",\"t\":");
         aimon_buf_json(args, j->p.t);
-        snprintf(num, sizeof(num), ",\"days\":%d}", j->p.days);
+        snprintf(num, sizeof(num), ",\"days\":%d", j->p.days);
         aimon_buf_str(args, num);
+        if (j->copy) {
+            w_to_u8(j->p.label, u8, sizeof(u8));
+            aimon_buf_str(args, ",\"label\":");
+            aimon_buf_json(args, u8);
+            aimon_buf_str(args, ",\"dev\":");
+            aimon_buf_json(args, j->p.dev);
+            snprintf(num, sizeof(num), ",\"rise\":%d,\"hol\":%d,\"snz\":%d,\"hard\":%d,\"pre\":%d", j->p.rise, j->p.hol, j->p.snz, j->p.hard, j->p.pre);
+            aimon_buf_str(args, num);
+            if (j->p.has_tone) {
+                aimon_buf_str(args, ",\"tone\":");
+                put_tone(args, &j->p.tone);
+            }
+        }
+        aimon_buf_str(args, "}");
     } else if (j->op == CJ_ADD && !j->text[0]) {   // a quick timer: its length, no words to read
         char num[48];
         snprintf(num, sizeof(num), ",\"alarm\":{\"kind\":\"timer\",\"mins\":%.4f}", j->p.mins);
@@ -642,8 +799,16 @@ static void put_job_args(AimonBuf *args, const ClJob *j, const char *tz)
             aimon_buf_str(args, ",\"patch\":");
             put_json_item_patch(args, j);
         }
+        if (j->op == CJ_STOP) {
+            aimon_buf_str(args, ",\"act\":\"stop\",\"at\":");
+            put_ll(args, j->skip_at);
+        }
+        if (j->op == CJ_STOP || (j->op == CJ_SET && (j->mask & PM_QUIET))) {
+            aimon_buf_str(args, ",\"w\":");
+            put_ll(args, j->w);
+        }
     }
-    if (tz[0] && j->op != CJ_DEL) {
+    if (tz[0] && j->op != CJ_DEL && j->op != CJ_STOP) {
         aimon_buf_str(args, ",\"tz\":");
         aimon_buf_json(args, tz);
     }
@@ -759,7 +924,7 @@ static int do_job(const ClJob *j, char *why, int cch, char *added)   // `added` 
     AimonBuf args = {0};
     char *v;
     char tz[64];
-    const char *fn = j->op == CJ_ADD ? "alarmAdd" : j->op == CJ_DEL ? "alarmDel" : "alarmSet";
+    const char *fn = j->op == CJ_ADD ? "alarmAdd" : j->op == CJ_DEL ? "alarmDel" : j->op == CJ_STOP ? "alarmDone" : "alarmSet";
 
     if (j->op == CJ_SW) return do_sw(j, why, cch);
     if (j->op == CJ_CITIES) return do_cities(j, why, cch);
@@ -783,7 +948,11 @@ static int do_job(const ClJob *j, char *why, int cch, char *added)   // `added` 
     free(args.p);
     if (v) {
         int stored = tailmon_jfind(v, "stored") ? (strncmp(tailmon_jfind(v, "stored"), "false", 5) != 0) : 1;
-        if (!stored) snprintf(why, cch, "invalid_argument");
+        if (!stored) {
+            char reason[16];
+            get_str(v, "reason", reason, sizeof(reason));
+            snprintf(why, cch, strcmp(reason, "stale") == 0 ? "stale" : "invalid_argument");
+        }
         if (added && stored && j->op == CJ_ADD) get_str(v, "id", added, 16);
         take_view(v);
         return stored ? JR_OK : JR_REFUSED;
@@ -815,6 +984,8 @@ static void post_fail(const ClJob *j, const char *why)
     ZeroMemory(&f, sizeof(f));
     snprintf(f.req, sizeof(f.req), "%s", j->req);
     f.op = j->op;
+    f.mask = j->mask;
+    f.stale = strcmp(why, "stale") == 0;   // someone changed it meanwhile: the newer list is shown, nothing is sent again
     if (j->op == CJ_ADD) lstrcpynW(f.text, j->text, 200);
     refusal_words(why, f.words, 200);
     EnterCriticalSection(&g_cs);
@@ -960,15 +1131,16 @@ BOOL clock_shown(void) { return g_win != NULL; }
 
 static void fonts_free(void)
 {
-    GpFont **all[] = {&f_big, &f_time, &f_row_b, &f_row, &f_small, &f_small_b, &f_chip, &f_title_s};
+    GpFont **all[] = {&f_big, &f_time, &f_row_b, &f_row, &f_small, &f_small_b, &f_chip, &f_title_s, &f_strike};
     size_t i;
     for (i = 0; i < sizeof(all) / sizeof(all[0]); ++i) if (*all[i]) { GdipDeleteFont(*all[i]); *all[i] = NULL; }
     if (sf_line) GdipDeleteStringFormat(sf_line);
     if (sf_center) GdipDeleteStringFormat(sf_center);
     if (sf_right) GdipDeleteStringFormat(sf_right);
     if (sf_wrapc) GdipDeleteStringFormat(sf_wrapc);
+    if (sf_wrap) GdipDeleteStringFormat(sf_wrap);
     if (gf_family) GdipDeleteFontFamily(gf_family);
-    sf_line = sf_center = sf_right = sf_wrapc = NULL;
+    sf_line = sf_center = sf_right = sf_wrapc = sf_wrap = NULL;
     gf_family = NULL;
     g_font_dpi = 0;
     g_font_ts = -1;
@@ -1004,10 +1176,13 @@ static BOOL fonts_ensure(void)
         fonts_free();
         return FALSE;
     }
-    if (GdipCreateStringFormat(0, 0, &sf_wrapc) != Ok) {
+    if (GdipCreateStringFormat(0, 0, &sf_wrapc) != Ok || GdipCreateStringFormat(0, 0, &sf_wrap) != Ok) {
         fonts_free();
         return FALSE;
     }
+    GdipSetStringFormatLineAlign(sf_wrap, StringAlignmentCenter);
+    GdipSetStringFormatTrimming(sf_wrap, StringTrimmingEllipsisWord);
+    f_strike = mkfont(AT_FS_SM, FontStyleStrikeout);
     GdipSetStringFormatAlign(sf_wrapc, StringAlignmentCenter);
     GdipSetStringFormatLineAlign(sf_wrapc, StringAlignmentNear);
     GdipSetStringFormatTrimming(sf_wrapc, StringTrimmingEllipsisWord);
@@ -1150,6 +1325,294 @@ static long long server_now(void)
 }
 
 // A timer's length in words: 5분, 1시간, 1분 30초, 30초
+// ---------------------------------------------------------------------------
+// Days and times as this PC names them
+
+// A server time on this PC's clock
+static BOOL local_of(long long at, SYSTEMTIME *loc)
+{
+    SYSTEMTIME utc;
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    long long off;
+    EnterCriticalSection(&g_cs);
+    off = g_off;
+    LeaveCriticalSection(&g_cs);
+    u.QuadPart = (unsigned long long)(at - off) * 10000ULL + 116444736000000000ULL;
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    return FileTimeToSystemTime(&ft, &utc) && SystemTimeToTzSpecificLocalTime(NULL, &utc, loc);
+}
+
+// A date as a day number (days since 1601), and back to 0:00 of it
+static long long day_of(const SYSTEMTIME *loc)
+{
+    SYSTEMTIME d = *loc;
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    d.wHour = d.wMinute = d.wSecond = d.wMilliseconds = 0;
+    if (!SystemTimeToFileTime(&d, &ft)) return 0;
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (long long)(u.QuadPart / 864000000000ULL);
+}
+
+static void day_date(long long day, SYSTEMTIME *out)
+{
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    u.QuadPart = (unsigned long long)day * 864000000000ULL;
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    if (!FileTimeToSystemTime(&ft, out)) ZeroMemory(out, sizeof(*out));
+}
+
+static long long today_day(void)
+{
+    SYSTEMTIME st;
+    return local_of(server_now(), &st) ? day_of(&st) : 0;
+}
+
+static void date_text(long long day, char *out /*[12]*/)
+{
+    SYSTEMTIME st;
+    day_date(day, &st);
+    snprintf(out, 12, "%04u-%02u-%02u", (unsigned)st.wYear % 10000u, (unsigned)st.wMonth % 100u, (unsigned)st.wDay % 100u);
+}
+
+static long long day_start(const char *date)
+{
+    SYSTEMTIME loc, utc;
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    long long off;
+    int y = 0, m = 0, d = 0;
+    if (sscanf(date, "%d-%d-%d", &y, &m, &d) != 3) return 0;
+    ZeroMemory(&loc, sizeof(loc));
+    loc.wYear = (WORD)y;
+    loc.wMonth = (WORD)m;
+    loc.wDay = (WORD)d;
+    if (!TzSpecificLocalTimeToSystemTime(NULL, &loc, &utc) || !SystemTimeToFileTime(&utc, &ft)) return 0;
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    EnterCriticalSection(&g_cs);
+    off = g_off;
+    LeaveCriticalSection(&g_cs);
+    return (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL) + off;
+}
+
+// The k-th name of a comma-separated list
+static void list_name(const WCHAR *list, int k, WCHAR *out, int cch)
+{
+    const WCHAR *p = list;
+    int n;
+    for (; k > 0 && p; --k) { p = wcschr(p, L','); if (p) ++p; }
+    for (n = 0; p && p[n] && p[n] != L',' && n < cch - 1; ++n) out[n] = p[n];
+    out[n] = 0;
+}
+
+// 오늘 / 내일 / 수요일 / 12/30: the day of `at`; how many days from today
+static long long when_day(long long at, WCHAR *out, int cch)
+{
+    SYSTEMTIME st;
+    long long diff;
+    out[0] = 0;
+    if (!local_of(at, &st)) return 0;
+    diff = day_of(&st) - today_day();
+    if (diff == 0) lstrcpynW(out, TX(T_CL_TODAY), cch);
+    else if (diff == 1) lstrcpynW(out, TX(T_CL_TOMORROW), cch);
+    else if (diff > 1 && diff < 7) list_name(TX(T_AL_WEEKDAYS), st.wDayOfWeek, out, cch);
+    else _snwprintf(out, (size_t)cch, L"%d/%d", (int)st.wMonth, (int)st.wDay);
+    out[cch - 1] = 0;
+    return diff;
+}
+
+static void when_time(long long at, WCHAR *out, int cch)
+{
+    SYSTEMTIME st;
+    if (local_of(at, &st)) _snwprintf(out, (size_t)cch, L"%02d:%02d", (int)st.wHour, (int)st.wMinute);
+    else lstrcpynW(out, L"--:--", cch);
+    out[cch - 1] = 0;
+}
+
+// `fmt` with the day and time of `at`
+static void when_fmt(int text, long long at, WCHAR *out, int cch)
+{
+    WCHAR day[32], hm[16];
+    when_day(at, day, 32);
+    when_time(at, hm, 16);
+    _snwprintf(out, (size_t)cch, TX(text), day, hm);
+    out[cch - 1] = 0;
+}
+
+// The ring 오늘만 끄기 leaves out: the next regular one (0 = none)
+static long long next_regular_ring(const ClItem *a, long long now)
+{
+    int k;
+    for (k = 0; k < 3; ++k) if (a->fires[k] > now && a->fires[k] != a->snooze) return a->fires[k];
+    return 0;
+}
+
+// The first ring once a pause or all-off ends at `end` (0 = none known)
+static long long ring_after(const ClItem *a, long long end)
+{
+    const long long *l = a->base[0] ? a->base : a->fires;
+    int k;
+    for (k = 0; k < 3; ++k) if (l[k] >= end && l[k]) return l[k];
+    return 0;
+}
+
+static int row_line(const ClItem *a, long long now, long long off)
+{
+    if (a->timer || a->pending == PEND_NEW) return RL_NONE;
+    if (a->snooze > now) return RL_SNOOZE;
+    if (!a->on) return RL_NONE;
+    if (a->pause > now) return RL_PAUSED;
+    if (off && (a->days || a->at < off)) return RL_ALLOFF;
+    if (a->days && a->nskips && a->skips[a->nskips - 1] > now) return RL_SKIPPED;
+    if (a->days && next_regular_ring(a, now)) return RL_NEXT;
+    return RL_NONE;
+}
+
+static BOOL row_paused(const ClItem *a) { return a->on && a->pause > server_now(); }
+
+// 오늘만 끄기, 내일만 끄기, 수요일만 끄기: the button names the day of the ring at `at`
+static void just_text(long long at, WCHAR *out, int cch)
+{
+    WCHAR day[32];
+    long long diff = when_day(at, day, 32);
+    if (diff == 0) lstrcpynW(out, TX(T_AQ_JUST_TODAY), cch);
+    else if (diff == 1) lstrcpynW(out, TX(T_AQ_JUST_TOMORROW), cch);
+    else _snwprintf(out, (size_t)cch, TX(T_AQ_JUST_DAY), day);
+    out[cch - 1] = 0;
+}
+
+// The chip on a row's quiet line ("" = none)
+static void line_chip(const ClItem *a, int line, WCHAR *out, int cch)
+{
+    out[0] = 0;
+    if (line == RL_SNOOZE) { if (!a->hard) lstrcpynW(out, TX(T_AL_SKIP), cch); }
+    else if (line == RL_PAUSED) lstrcpynW(out, TX(T_CL_OFFDAY_ON), cch);   // all off: no button on a row, it would turn every alarm on; the bar above the list has it
+    else if (line == RL_SKIPPED) lstrcpynW(out, TX(T_CL_UNDO), cch);
+    else if (line == RL_NEXT) just_text(next_regular_ring(a, server_now()), out, cch);
+}
+
+// The words on a row's quiet line. RL_SKIPPED: `top` = the ring left out (drawn struck through), `out` = the next one.
+static void line_text(const ClItem *a, int line, WCHAR *top, WCHAR *out, int cch)
+{
+    long long now = server_now(), off = alarm_off_until(), at;
+    WCHAR day[32], hm[16], when[64];
+    top[0] = out[0] = 0;
+    if (line == RL_SNOOZE) {
+        when_time(a->snooze, hm, 16);
+        _snwprintf(out, (size_t)cch, TX(T_AQ_SNZ_PENDING), hm);
+    } else if (line == RL_PAUSED || line == RL_ALLOFF) {
+        long long end = line == RL_PAUSED && a->pause > off ? a->pause : off;
+        at = ring_after(a, end);
+        if (at) {
+            when_day(at, day, 32);
+            when_time(at, hm, 16);
+            _snwprintf(when, 64, L"%ls %ls", day, hm);
+            when[63] = 0;
+            _snwprintf(out, (size_t)cch, TX(T_AQ_PAUSED), when);
+        } else {   // a one-time alarm whose day falls inside: it stays off
+            when_day(end, day, 32);
+            _snwprintf(out, (size_t)cch, TX(line == RL_ALLOFF ? T_AQ_OFF_BAR_DAY : T_AQ_PAUSED), day);
+        }
+    } else if (line == RL_SKIPPED) {
+        int k;
+        for (k = 0; k < a->nskips && a->skips[k] <= now; ++k) { }
+        if (k < a->nskips) {
+            when_day(a->skips[k], day, 32);
+            when_time(a->skips[k], hm, 16);
+            if (a->nskips - k > 1) _snwprintf(top, (size_t)cch, L"%ls %ls +%d", day, hm, a->nskips - k - 1);
+            else _snwprintf(top, (size_t)cch, L"%ls %ls", day, hm);
+            top[cch - 1] = 0;
+        }
+        at = next_regular_ring(a, now);
+        if (at) when_fmt(T_AQ_NEXT_IS, at, out, cch);
+    } else if (line == RL_NEXT) when_fmt(T_AQ_NEXT_IS, next_regular_ring(a, now), out, cch);
+    out[cch - 1] = 0;
+}
+
+// What the headline says: the next ring of all, and what its button does
+typedef struct { int act, row; long long at, off; } Head;
+static void head_info(Head *h)
+{
+    long long now = server_now(), off = alarm_off_until();
+    int i, k;
+    h->at = 0;
+    h->row = -1;
+    h->off = off;
+    for (i = 0; i < g_nrows; ++i) {
+        const ClItem *a = &g_rows[i];
+        if (a->timer || (!a->on && a->snooze <= now) || a->pending == PEND_NEW) continue;
+        for (k = 0; k < 3; ++k)
+            if (a->fires[k] > now && a->fires[k] >= off) {
+                if (!h->at || a->fires[k] < h->at) { h->at = a->fires[k]; h->row = i; }
+                break;
+            }
+    }
+    h->act = off ? HA_ALLON : h->row < 0 ? HA_NONE : g_rows[h->row].snooze != h->at ? HA_STOP : g_rows[h->row].hard ? HA_NONE : HA_SNZ;
+}
+
+// The bar with 되돌리기: what was done, and what rings next
+static void toast_text(WCHAR *out, int cch)
+{
+    const ClItem *a = NULL;
+    WCHAR day[32], hm[16], t[16];
+    long long at = 0, now = server_now(), off = alarm_off_until();
+    int i, k;
+    out[0] = 0;
+    for (i = 0; i < g_nrows; ++i) if (strcmp(g_rows[i].id, g_toast.id) == 0) a = &g_rows[i];
+    if (a && !MultiByteToWideChar(CP_UTF8, 0, a->t, -1, t, 16)) t[0] = 0;
+    switch (g_toast.kind) {
+    case TK_DEL:
+        lstrcpynW(out, TX(T_CL_DELETED), cch);
+        break;
+    case TK_SKIP:
+        if (!a) break;
+        if (!a->days) { lstrcpynW(out, TX(T_AL_ONCE_OFF), cch); break; }
+        at = next_regular_ring(a, now);
+        if (at) {
+            when_day(at, day, 32);
+            when_time(at, hm, 16);
+            _snwprintf(out, (size_t)cch, TX(T_AQ_SKIP_BAR), t, day, hm);
+        } else _snwprintf(out, (size_t)cch, TX(T_AL_OFF_DONE), t);
+        break;
+    case TK_PAUSE:
+        if (!a) break;
+        at = ring_after(a, a->pause);
+        if (at) when_fmt(T_AQ_PAUSE_BAR, at, out, cch);
+        else {
+            when_day(a->pause, day, 32);
+            _snwprintf(out, (size_t)cch, TX(T_AQ_PAUSED), day);
+        }
+        break;
+    case TK_OFF:
+        if (a) _snwprintf(out, (size_t)cch, TX(T_AL_OFF_DONE), t);
+        break;
+    case TK_ALLOFF:
+        for (i = 0; i < g_nrows; ++i) {
+            const ClItem *b = &g_rows[i];
+            if (b->timer || !b->on) continue;
+            for (k = 0; k < 3; ++k) {
+                long long f = b->base[k] ? b->base[k] : b->fires[k];
+                if (f >= off && f && (!at || f < at)) { at = f; break; }
+            }
+        }
+        if (at) when_fmt(T_AQ_OFF_BAR, at, out, cch);
+        else {
+            when_day(off, day, 32);
+            _snwprintf(out, (size_t)cch, TX(T_AQ_OFF_BAR_DAY), day);
+        }
+        break;
+    default:
+        break;
+    }
+    out[cch - 1] = 0;
+}
+
 static void length_text(double mins, WCHAR *out, int cch)
 {
     long long secs = (long long)(mins * 60 + 0.5);
@@ -1202,7 +1665,7 @@ static BOOL rings_text(const ClItem *a, long long now, WCHAR *out, int cch)
     return TRUE;
 }
 
-static int next_pre(int v) { return v == 0 ? 15 : v == 15 ? 30 : v == 30 ? 60 : 0; }
+static int next_pre(int v) { return v == 0 ? 15 : v == 15 ? 30 : v == 30 ? 60 : v == 60 ? 120 : 0; }
 static int next_snz(int v) { return v < 10 ? 10 : v < 15 ? 15 : v < 20 ? 20 : v < 30 ? 30 : 5; }
 
 // ---------------------------------------------------------------------------
@@ -1210,13 +1673,14 @@ static int next_snz(int v) { return v < 10 ? 10 : v < 15 ? 15 : v < 20 ? 20 : v 
 
 static void hit_add(int k, int i, int d, RECT r)
 {
-    if (g_nh < CL_HITS) { Hit *h = &g_h[g_nh++]; h->k = k; h->i = i; h->d = d; h->r = r; }
+    if (g_nh < CL_HITS) { Hit *h = &g_h[g_nh++]; h->k = k; h->i = i; h->d = d; h->r = r; h->at = 0; }
 }
 
 // A text box's height grows with the text size setting (g_tsc scales the fonts, not the window): the label and its days line need it.
 #define ST(v) ((int)(S(v) * g_tsc + 0.5))
 static int row_closed_h(void) { return S(2 * AT_ROW_PAD) + ST(48); }   // an alarm row: 16 padding round a 48 px body (label and meta)
-static int row_open_extra(const ClItem *a) { return S(160) + S(42) + (a->has_tone ? S(42) + S(86) : 0); }
+static int row_line_h(const ClItem *a) { return row_line(a, server_now(), alarm_off_until()) ? ST(40) : 0; }
+static int row_open_extra(const ClItem *a) { return S(226) + S(42) - (a->days ? 0 : S(42)) + (a->has_tone ? S(42) + S(86) : 0); }
 
 static BOOL has_field(void) { return g_tab == TAB_TIMER || g_tab == TAB_WORLD; }   // an alarm is added by its button, the stopwatch has nothing to type
 
@@ -1517,8 +1981,8 @@ static void layout(void)
     L.tabs_y = S(10);   // the tabs stand in the header row, where a title would be
     L.quick_y = L.head_h;
     if (g_tab == TAB_TIMER) L.head_h += S(48);
-    if (g_tab == TAB_ALARM) L.head_h += S(48);   // the 오늘 끄기 bar
-    L.undo_on = g_gone_id[0] != 0;
+    if (g_tab == TAB_ALARM) L.head_h += ST(56);   // the headline: the next alarm
+    L.undo_on = g_toast.kind != TK_NONE;
     L.sw_y = L.head_h;
     if (g_tab == TAB_SW) L.head_h += S(148);
     if (has_field()) {
@@ -1532,7 +1996,7 @@ static void layout(void)
         L.send = R(0, 0, 0, 0);
         top = L.H - (g_tab == TAB_ALARM ? S(68) : S(8));
     }
-    if (L.undo_on) { L.undo = R(S(12), top - S(40), L.W - S(12), top); top = L.undo.top - S(4); }
+    if (L.undo_on) { L.undo = R(S(12), top - ST(48), L.W - S(12), top); top = L.undo.top - S(4); }
     else L.undo = R(0, 0, 0, 0);
     if (g_problem[0] || g_note[0]) top -= S(26);
     L.list_t = L.head_h;
@@ -1549,7 +2013,42 @@ static void layout(void)
         int q, qw = (L.W - 2 * S(12) - (CL_QUICKS - 1) * S(6)) / CL_QUICKS;
         for (q = 0; q < CL_QUICKS; ++q) hit_add(H_QUICK, 0, q, R(S(12) + q * (qw + S(6)), L.quick_y + S(4), S(12) + q * (qw + S(6)) + qw, L.quick_y + S(40)));
     }
-    if (g_tab == TAB_ALARM) hit_add(H_OFFDAY, 0, 0, R(L.W - S(12) - S(124), L.quick_y + S(4), L.W - S(12), L.quick_y + S(40)));
+    if (g_tab == TAB_ALARM && g_pick.on) {   // 날짜 고르기 covers the list until a day is chosen
+        SYSTEMTIME now_st, first;
+        long long today = today_day(), d0, d;
+        int m, col, cw = (L.W - 2 * S(12)) / 7, gy = S(56) + ST(96);
+        day_date(today, &now_st);
+        m = (int)now_st.wMonth - 1 + g_pick.month;
+        first = now_st;
+        first.wYear = (WORD)(now_st.wYear + m / 12);
+        first.wMonth = (WORD)(m % 12 + 1);
+        first.wDay = 1;
+        d0 = day_of(&first);
+        day_date(d0, &first);
+        col = (first.wDayOfWeek + 6) % 7;   // Monday first
+        hit_add(H_PICKPREV, 0, 0, R(S(12), S(56) + ST(28), S(12) + ST(44), S(56) + ST(64)));
+        hit_add(H_PICKNEXT, 0, 0, R(L.W - S(12) - ST(44), S(56) + ST(28), L.W - S(12), S(56) + ST(64)));
+        for (d = 0; d < 31; ++d) {
+            SYSTEMTIME s;
+            int cell = col + (int)d, x = S(12) + (cell % 7) * cw, y0 = gy + (cell / 7) * ST(40);
+            day_date(d0 + d, &s);
+            if (s.wMonth != first.wMonth) break;
+            if (d0 + d > today && d0 + d <= today + CL_PAUSE_DAYS) hit_add(H_PICKDAY, 0, (int)(d0 + d - today), R(x + S(2), y0, x + cw - S(2), y0 + ST(36)));
+        }
+        hit_add(H_PICKCANCEL, 0, 0, R(S(12), L.H - S(12) - S(AT_BTN_H), L.W - S(12), L.H - S(12)));
+        L.list_b = L.list_t;
+        L.nvis = 0;
+        L.content_h = L.scroll_max = g_scroll = 0;
+        return;
+    }
+    if (g_tab == TAB_ALARM) {
+        Head hd;
+        head_info(&hd);
+        if (hd.act != HA_NONE) {
+            hit_add(H_HEAD, hd.row < 0 ? 0 : hd.row, hd.act, R(L.W - S(12) - ST(112), L.quick_y + ST(10), L.W - S(12), L.quick_y + ST(46)));
+            g_h[g_nh - 1].at = hd.at;
+        }
+    }
     if (g_tab == TAB_SW) {
         int bw = S(132), bh = S(44), by = L.sw_y + S(88), cx = L.W / 2;
         hit_add(H_SWSIDE, 0, 0, R(cx - S(10) - bw, by, cx - S(10), by + bh));
@@ -1560,6 +2059,11 @@ static void layout(void)
     int rtop = -1, rbot = 0;   // the just-opened row, in content pixels
     if (g_tab == TAB_ALARM) {
         RECT bar = R(side, L.H - S(12) - S(AT_BTN_H), L.W - side, L.H - S(12));
+        if (!g_new_on) {   // 모든 알람 끄기 beside 알람 추가
+            int mid = L.W / 2;
+            hit_add(H_OFFDAY, 0, 0, R(bar.left, bar.top, mid - S(4), bar.bottom));
+            bar.left = mid + S(4);
+        }
         if (g_new_on) {
             int mid = L.W / 2, u, d, x = side + S(14), cw = (L.W - 2 * x - 6 * S(6)) / 7;
             hit_add(H_NEWCANCEL, 0, 0, R(bar.left, bar.top, mid - S(4), bar.bottom));
@@ -1571,7 +2075,12 @@ static void layout(void)
                 hit_add(H_NEWSTEP, u, -1, R(l, y + S(88), l + S(84), y + S(118)));
             }
             for (d = 0; d < 7; ++d) hit_add(H_NEWDAY, 0, d, R(x + d * (cw + S(6)), y + S(126), x + d * (cw + S(6)) + cw, y + S(162)));
-            y += S(174) + gap;
+            {
+                static const int PRESET[] = {127, 31, 96};
+                int third = (L.W - 2 * x - 2 * S(8)) / 3;
+                for (d = 0; d < 3; ++d) hit_add(H_NEWPRESET, 0, PRESET[d], R(x + d * (third + S(8)), y + S(170), x + d * (third + S(8)) + third, y + S(204)));
+            }
+            y += S(216) + gap;
         }
         hit_add(H_ADD, 0, 0, bar);
     }
@@ -1580,7 +2089,8 @@ static void layout(void)
         BOOL open = !a->timer && strcmp(a->id, g_open_id) == 0;
         if (g_tab >= TAB_SW || a->timer != (g_tab == TAB_TIMER)) continue;
         ++L.nvis;
-        int h = row_closed_h() + (open ? row_open_extra(a) : 0);
+        int line = row_line(a, server_now(), alarm_off_until()), lh = row_line_h(a);
+        int h = row_closed_h() + lh + (open ? row_open_extra(a) : 0);
         RECT card = R(side, y, L.W - side, y + h);
         int ty = y + S(AT_ROW_PAD);
         hit_add(H_ROW, i, 0, card);
@@ -1589,14 +2099,26 @@ static void layout(void)
         hit_add(H_LABEL, i, 0, R(card.left + S(136), ty, card.right - (a->timer ? ST(76) + S(AT_ROW_PAD) + S(8) : S(78)), ty + ST(26)));
         if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(AT_ROW_PAD) - ST(76), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));   // 취소: 캔슬 in Japanese is the longest
         else hit_add(H_SW, i, 0, R(card.right - S(AT_ROW_PAD) - S(54), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));
-        if (!a->timer && a->days && a->skip && a->pending != PEND_NEW)   // 다음 한 번 꺼짐 and its 되돌리기, on the line under the name
-            hit_add(H_SKIP, i, 0, R(card.right - S(78) - ST(76), ty + ST(26), card.right - S(78), ty + ST(48)));
+        {
+            WCHAR chip[64];
+            line_chip(a, line, chip, 64);
+            if (chip[0]) {
+                hit_add(H_QUIET, i, line, R(card.right - S(AT_ROW_PAD) - ST(132), ty + ST(52), card.right - S(AT_ROW_PAD), ty + ST(88)));
+                g_h[g_nh - 1].at = line == RL_NEXT ? next_regular_ring(a, server_now()) : line == RL_SNOOZE ? a->snooze : 0;
+            }
+        }
         if (open) {
-            int x = card.left + S(14), yy = y + row_closed_h() + S(4);
+            int x = card.left + S(14), yy = y + row_closed_h() + lh + S(4);
             if (!a->timer) {
                 int d, cw = (card.right - card.left - S(28) - 6 * S(6)) / 7;
                 for (d = 0; d < 7; ++d) hit_add(H_DAY, i, d, R(x + d * (cw + S(6)), yy, x + d * (cw + S(6)) + cw, yy + S(36)));
                 yy += S(46);
+                {
+                    static const int PRESET[] = {127, 31, 96};
+                    int third = (card.right - card.left - S(28) - 2 * S(8)) / 3;
+                    for (d = 0; d < 3; ++d) hit_add(H_PRESET, i, PRESET[d], R(x + d * (third + S(8)), yy, x + d * (third + S(8)) + third, yy + S(34)));
+                    yy += S(42);
+                }
                 {
                     int half = (card.right - card.left - S(28) - S(8)) / 2;
                     hit_add(H_HARD, i, 0, R(x, yy, x + half, yy + S(34)));
@@ -1605,6 +2127,10 @@ static void layout(void)
                     hit_add(H_SNZ, i, 0, R(x, yy, x + half, yy + S(34)));
                     hit_add(H_DEL, i, 0, R(x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
                     yy += S(42);
+                    if (a->days) {
+                        hit_add(H_HOL, i, 0, R(x, yy, x + 2 * half + S(8), yy + S(34)));
+                        yy += S(42);
+                    }
                     if (a->has_tone) {
                         int third = (2 * half + S(8) - 2 * S(8)) / 3, full = 2 * half + S(8);
                         hit_add(H_TONE, i, 0, R(x, yy, x + full - S(112) - S(8), yy + S(34)));
@@ -1656,7 +2182,7 @@ static const Hit *hit_at(int x, int y)
         if (!in_rect(&g_h[i].r, x, y)) continue;
         if ((g_h[i].k == H_ROW || g_h[i].k == H_TIME || g_h[i].k == H_LABEL || g_h[i].k == H_SW) && (y < L.list_t || y >= L.list_b)) continue;
         if ((g_h[i].k >= H_DAY && g_h[i].k <= H_DEL) && (y < L.list_t || y >= L.list_b)) continue;
-        if (g_h[i].k >= H_NEWSTEP && g_h[i].k <= H_NEWDAY && (y < L.list_t || y >= L.list_b)) continue;
+        if (g_h[i].k >= H_NEWSTEP && g_h[i].k <= H_NEWPRESET && (y < L.list_t || y >= L.list_b)) continue;
         if ((g_h[i].k == H_CITYDEL || g_h[i].k == H_CITYADD) && (y < L.list_t || y >= L.list_b)) continue;
         return &g_h[i];
     }
@@ -1946,6 +2472,25 @@ static BOOL tone_ms_parse(const WCHAR *s, long long *ms)
     return TRUE;
 }
 
+// The words of an open row's option chips
+static void chip_text(const Hit *h, const ClItem *a, WCHAR *out, int cch)
+{
+    WCHAR v[64];
+    out[0] = 0;
+    if (h->k == H_HARD)
+        _snwprintf(out, (size_t)cch, L"%ls  %ls", TX(T_CL_HARD), TX(a->hard == 2 ? T_CL_HARD2 : a->hard == 1 ? T_CL_HARD1 : T_CL_HARD0));
+    else if (h->k == H_PRE) {
+        if (a->pre == 120) lstrcpynW(v, TX(T_AQ_PRE_2H), 64);
+        else if (a->pre) _snwprintf(v, 64, TX(T_CL_PRE_N), a->pre);
+        else lstrcpynW(v, TX(T_CL_PRE_OFF), 64);
+        v[63] = 0;
+        _snwprintf(out, (size_t)cch, L"%ls  %ls", TX(T_CL_PRE), v);
+    } else if (h->k == H_SNZ) _snwprintf(out, (size_t)cch, TX(T_CL_SNZ_N), a->snz);
+    else if (h->k == H_PRESET || h->k == H_NEWPRESET) lstrcpynW(out, TX(h->d == 127 ? T_CL_DAILY : h->d == 31 ? T_CL_WEEKDAYS : T_CL_WEEKEND), cch);
+    else if (h->k == H_HOL) lstrcpynW(out, TX(T_AQ_HOL), cch);
+    out[cch - 1] = 0;
+}
+
 static void draw_rows(GpGraphics *g, GpSolidFill *br)
 {
     int i;
@@ -1961,10 +2506,36 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
         switch (h->k) {
         case H_ROW: {
             unsigned int fill = open || strcmp(a->id, g_flash) == 0 ? over(P.surface, P.acc_soft) : P.surface2;
+            int line = row_line(a, server_now(), alarm_off_until());
             aimon_draw_fillrr(g, br, &h->r, S(AT_R_MD), is_hot(h) && !open ? over(fill, P.press) : fill);
             if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_MD), 1, P.ink);
+            if (line) {   // what is left out, and when it rings next
+                WCHAR top[96], text[96], chip[64];
+                int ty = h->r.top + S(AT_ROW_PAD) + ST(52);
+                RECT t = R(h->r.left + S(AT_ROW_PAD), ty, h->r.right - S(AT_ROW_PAD), ty + ST(36));
+                line_chip(a, line, chip, 64);
+                if (chip[0]) t.right -= ST(132) + S(8);
+                line_text(a, line, top, text, 96);
+                if (top[0]) {
+                    RECT u = t;
+                    u.bottom = t.top + ST(18);
+                    ptext(g, br, f_strike, sf_line, top, u, P.ink3);
+                    t.top = u.bottom;
+                }
+                ptext(g, br, f_small, sf_wrap, text, t, line == RL_NEXT ? P.ink2 : P.acc);
+            }
             break;
         }
+        case H_QUIET: {
+            WCHAR chip[64];
+            line_chip(a, h->d, chip, 64);
+            draw_chip(g, br, h->r, chip, is_hot(h), h->d != RL_NEXT, FALSE);
+            break;
+        }
+        case H_PRESET: case H_HOL:
+            chip_text(h, a, buf, 96);
+            draw_chip(g, br, h->r, buf, is_hot(h), h->k == H_HOL ? a->hol != 0 : a->days == h->d, FALSE);
+            break;
         case H_TIME:
             if (g_ed_what == PM_T && strcmp(g_ed_id, a->id) == 0) break;   // the edit field is over it
             if (a->timer) left_text(a, buf, 96);
@@ -1982,42 +2553,20 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             dn.bottom = dn.top + ST(22);
             if (a->pending == PEND_NEW) lstrcpynW(buf, TX(T_CL_SAVING), 96);
             else days_text(a, buf, 96);
-            if (a->skip && a->days && !a->timer && a->pending != PEND_NEW) {   // 매일 · 다음 한 번 꺼짐, with room left for the 되돌리기 chip
-                int n = lstrlenW(buf);
-                _snwprintf(buf + n, (size_t)(96 - n), L" \u00b7 %ls", TX(T_CL_SKIPPED));
-                buf[95] = 0;
-                dn.right -= ST(76) + S(6);
-            }
             ptext(g, br, f_small, sf_line, buf, dn, a->on ? P.ink2 : P.ink3);
             break;
         }
         case H_SW:
-            draw_switch(g, br, h->r, a->on != 0, is_hot(h));
+            draw_switch(g, br, h->r, a->on != 0 && !row_paused(a), is_hot(h));
             break;
         case H_DAY:
             circle(g, br, (h->r.left + h->r.right) / 2.0, (h->r.top + h->r.bottom) / 2.0, (h->r.bottom - h->r.top) / 2.0,
                    (a->days >> h->d & 1) ? P.acc : is_hot(h) ? over(P.surface, P.press) : P.surface);
             ptext(g, br, f_small_b, sf_center, day_letter(h->d), h->r, (a->days >> h->d & 1) ? P.acc_ink : h->d >= 5 ? P.bad : P.ink2);
             break;
-        case H_HARD:
-            _snwprintf(buf, 96, L"%ls  %ls", TX(T_CL_HARD), TX(a->hard == 2 ? T_CL_HARD2 : a->hard == 1 ? T_CL_HARD1 : T_CL_HARD0));
-            buf[95] = 0;
-            draw_chip(g, br, h->r, buf, is_hot(h), a->hard != 0, FALSE);
-            break;
-        case H_PRE:
-            if (a->pre) _snwprintf(buf, 96, TX(T_CL_PRE_N), a->pre);
-            else lstrcpynW(buf, TX(T_CL_PRE_OFF), 96);
-            {
-                WCHAR full[128];
-                _snwprintf(full, 128, L"%ls  %ls", TX(T_CL_PRE), buf);
-                full[127] = 0;
-                draw_chip(g, br, h->r, full, is_hot(h), a->pre != 0, FALSE);
-            }
-            break;
-        case H_SNZ:
-            _snwprintf(buf, 96, TX(T_CL_SNZ_N), a->snz);
-            buf[95] = 0;
-            draw_chip(g, br, h->r, buf, is_hot(h), FALSE, FALSE);
+        case H_HARD: case H_PRE: case H_SNZ:
+            chip_text(h, a, buf, 96);
+            draw_chip(g, br, h->r, buf, is_hot(h), (h->k == H_HARD && a->hard) || (h->k == H_PRE && a->pre), FALSE);
             break;
         case H_TONE: {
             WCHAR name[96], full[160];
@@ -2074,9 +2623,6 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             }
             break;
         }
-        case H_SKIP:
-            draw_chip(g, br, h->r, TX(T_CL_UNDO), is_hot(h), FALSE, FALSE);
-            break;
         case H_DEL:
             draw_chip(g, br, h->r, TX(a->timer ? T_CL_CANCEL : T_CL_DEL), is_hot(h), FALSE, TRUE);
             break;
@@ -2094,7 +2640,7 @@ static void draw_new(GpGraphics *g, GpSolidFill *br)
     if (!g_new_on || g_tab != TAB_ALARM) return;
     {
         int y = L.list_t + S(4) - g_scroll;
-        RECT card = R(S(12), y, L.W - S(12), y + S(174)), colon = R(L.W / 2 - S(10), y + S(36), L.W / 2 + S(10), y + S(86));
+        RECT card = R(S(12), y, L.W - S(12), y + S(216)), colon = R(L.W / 2 - S(10), y + S(36), L.W / 2 + S(10), y + S(86));
         aimon_draw_fillrr(g, br, &card, S(AT_R_CARD), over(P.surface, P.acc_soft));
         if (P.hc) aimon_draw_strokerr(g, &card, S(AT_R_CARD), 1, P.ink);
         ptext(g, br, f_big, sf_center, L":", colon, P.ink);
@@ -2120,6 +2666,10 @@ static void draw_new(GpGraphics *g, GpSolidFill *br)
                 GdipDrawLine(g, pen, (REAL)cx, (REAL)(cy - v), (REAL)(cx + u), (REAL)(cy + v));
                 GdipDeletePen(pen);
             }
+        } else if (h->k == H_NEWPRESET) {
+            WCHAR name[32];
+            chip_text(h, NULL, name, 32);
+            draw_chip(g, br, h->r, name, is_hot(h), g_new_days == h->d, FALSE);
         } else if (h->k == H_NEWDAY) {
             BOOL on = g_new_days >> h->d & 1;
             circle(g, br, (h->r.left + h->r.right) / 2.0, (h->r.top + h->r.bottom) / 2.0, (h->r.bottom - h->r.top) / 2.0,
@@ -2158,16 +2708,36 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
             draw_chip(g, br, h->r, q, is_hot(h), TRUE, FALSE);   // lit: unlit chips are the card colour and the header is not a card
         }
     }
-    if (g_tab == TAB_ALARM) {   // 오늘 끄기: every alarm silent until 0:00; while it is on, the bar says so and the button turns them on again
-        BOOL off = alarm_off_until() != 0;
+    if (g_tab == TAB_ALARM && !g_pick.on) {   // the headline: the next alarm and the time left, or that all are off; its button
+        Head hd;
+        RECT t = R(S(16), L.quick_y + S(2), L.W - S(12), L.quick_y + ST(54));
+        WCHAR line[160], left[96];
+        head_info(&hd);
         for (i = 0; i < g_nh; ++i) {
             const Hit *h = &g_h[i];
-            if (h->k != H_OFFDAY) continue;
-            if (off) {
-                RECT t = R(S(16), h->r.top, h->r.left - S(8), h->r.bottom);
-                ptext(g, br, f_row, sf_line, TX(T_CL_OFFDAY_BAR), t, P.ink2);
+            if (h->k != H_HEAD) continue;
+            t.right = h->r.left - S(8);
+            draw_chip(g, br, h->r, TX(h->d == HA_ALLON ? T_CL_OFFDAY_ON : h->d == HA_SNZ ? T_AL_SKIP : T_AL_STOP), is_hot(h), TRUE, FALSE);
+        }
+        if (hd.act == HA_ALLON) {
+            if (hd.at) when_fmt(T_AQ_OFF_BAR, hd.at, line, 160);
+            else {
+                WCHAR day[32];
+                when_day(hd.off, day, 32);
+                _snwprintf(line, 160, TX(T_AQ_OFF_BAR_DAY), day);
+                line[159] = 0;
             }
-            draw_chip(g, br, h->r, TX(off ? T_CL_OFFDAY_ON : T_AL_OFFDAY), is_hot(h), off, FALSE);
+            ptext(g, br, f_small_b, sf_wrap, line, t, P.acc);
+        } else if (hd.row < 0) {
+            ptext(g, br, f_row, sf_line, TX(T_AQ_HEAD_NONE), t, P.ink2);
+        } else {
+            RECT u = t;
+            when_fmt(T_AQ_HEAD, hd.at, line, 160);
+            u.bottom = u.top + ST(28);
+            ptext(g, br, f_row_b, sf_line, line, u, P.ink);
+            u.top = u.bottom;
+            u.bottom = t.bottom;
+            if (rings_text(&g_rows[hd.row], server_now(), left, 96)) ptext(g, br, f_small, sf_line, left, u, P.ink2);
         }
     }
     if (g_tab == TAB_SW) {
@@ -2201,10 +2771,12 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
     }
     if (L.undo_on) {
         RECT b = R(L.undo.right - S(100), L.undo.top + S(4), L.undo.right - S(6), L.undo.bottom - S(4)), t = L.undo;
+        WCHAR said[160];
         aimon_draw_fillrr(g, br, &L.undo, S(AT_R_TOAST), P.ink);   // a toast is inverse: ink ground, surface text (DESIGN.md)
         t.left += S(14);
         t.right = b.left;
-        ptext(g, br, f_small, sf_line, TX(T_CL_DELETED), t, P.surface);
+        toast_text(said, 160);
+        ptext(g, br, f_small, sf_wrap, said, t, P.surface);
         if (g_hover.k == H_UNDO) aimon_draw_fillrr(g, br, &b, S(AT_R_CTRL), fadec(P.surface, 0.16));
         ptext(g, br, f_small_b, sf_center, TX(T_CL_UNDO), b, P.surface);
     }
@@ -2212,10 +2784,10 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
         int i;
         for (i = 0; i < g_nh; ++i) {
             const Hit *h = &g_h[i];
-            if (h->k != H_ADD && h->k != H_NEWCANCEL) continue;
+            if (h->k != H_ADD && h->k != H_NEWCANCEL && h->k != H_OFFDAY) continue;
             aimon_draw_fillrr(g, br, &h->r, S(AT_R_FIELD), h->k == H_ADD ? (is_hot(h) ? P.acc_hover : P.acc) : is_hot(h) ? over(P.surface2, P.press) : P.surface2);
             if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_FIELD), 1, P.ink);
-            ptext(g, br, f_row_b, sf_center, TX(h->k == H_NEWCANCEL ? T_CL_CANCEL : g_new_on ? T_CAL_SAVE : T_CL_ADD), h->r, h->k == H_ADD ? P.acc_ink : P.ink);
+            ptext(g, br, f_row_b, sf_center, TX(h->k == H_OFFDAY ? T_AQ_OFF_ALL : h->k == H_NEWCANCEL ? T_CL_CANCEL : g_new_on ? T_CAL_SAVE : T_CL_ADD), h->r, h->k == H_ADD ? P.acc_ink : P.ink);
         }
     }
     if (!has_field()) return;
@@ -2278,6 +2850,69 @@ static void draw_empty(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+// 날짜 고르기: a month, Monday first; the days from tomorrow up to the furthest the server takes
+static void draw_pick(GpGraphics *g, GpSolidFill *br)
+{
+    SYSTEMTIME s;
+    long long today;
+    WCHAR buf[64], name[16];
+    int i, m, cw = (L.W - 2 * S(12)) / 7;
+    RECT bg = R(0, S(56), L.W, L.H), r;
+    if (!g_pick.on || g_tab != TAB_ALARM) return;
+    today = today_day();
+    day_date(today, &s);
+    m = (int)s.wMonth - 1 + g_pick.month;
+    aimon_draw_fillrr(g, br, &bg, 0, P.surface);
+    r = R(S(12), S(56), L.W - S(12), S(56) + ST(28));
+    ptext(g, br, f_row, sf_center, TX(T_AQ_D_PICK_HINT), r, P.ink2);
+    _snwprintf(buf, 64, L"%04d.%02d", (int)s.wYear + m / 12, m % 12 + 1);
+    buf[63] = 0;
+    r = R(S(12), S(56) + ST(28), L.W - S(12), S(56) + ST(64));
+    ptext(g, br, f_row_b, sf_center, buf, r, P.ink);
+    for (i = 0; i < 7; ++i) {
+        r = R(S(12) + i * cw, S(56) + ST(68), S(12) + (i + 1) * cw, S(56) + ST(94));
+        ptext(g, br, f_small_b, sf_center, day_letter(i), r, i >= 5 ? P.bad : P.ink2);
+    }
+    for (i = 0; i < g_nh; ++i) {
+        const Hit *h = &g_h[i];
+        if (h->k == H_PICKPREV || h->k == H_PICKNEXT) draw_chip(g, br, h->r, h->k == H_PICKPREV ? L"\u2039" : L"\u203A", is_hot(h), FALSE, FALSE);
+        else if (h->k == H_PICKDAY) {
+            BOOL mark = today + h->d == g_pick.day;
+            day_date(today + h->d, &s);
+            _snwprintf(name, 16, L"%d", (int)s.wDay);
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_CTRL), mark ? P.acc : is_hot(h) ? P.press : P.surface2);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_CTRL), 1, P.ink);
+            ptext(g, br, f_small, sf_center, name, h->r, mark ? P.acc_ink : P.ink);
+        } else if (h->k == H_PICKCANCEL) {
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_FIELD), is_hot(h) ? over(P.surface2, P.press) : P.surface2);
+            ptext(g, br, f_row_b, sf_center, TX(T_CL_CANCEL), h->r, P.ink);
+        }
+    }
+}
+
+// The control the keyboard is on
+static const Hit *focus_hit(void)
+{
+    int i;
+    if (!g_kbd) return NULL;
+    for (i = 0; i < g_nh; ++i) {
+        const Hit *h = &g_h[i];
+        if (h->k != g_focus_k || h->d != g_focus_d) continue;
+        if (g_focus_id[0] ? h->i < g_nrows && strcmp(g_rows[h->i].id, g_focus_id) == 0 : h->i == g_focus_i) return h;
+    }
+    return NULL;
+}
+
+static void draw_focus(GpGraphics *g)
+{
+    const Hit *h = focus_hit();
+    RECT r;
+    if (!h) return;
+    r = h->r;
+    InflateRect(&r, S(2), S(2));
+    aimon_draw_strokerr(g, &r, S(AT_R_CTRL), S(2) < 2 ? 2 : S(2), P.hc ? P.ink : P.acc);
+}
+
 static void paint(HDC dc)
 {
     GpGraphics *g = NULL;
@@ -2310,6 +2945,8 @@ static void paint(HDC dc)
     GdipResetClip(g);
     draw_head(g, br);
     draw_bottom(g, br);
+    draw_pick(g, br);
+    draw_focus(g);
     if (!g_round) aimon_draw_strokerr(g, &all, 0, 1, P.hc ? P.ink : over(P.surface, P.line));
     GdipDeleteBrush((GpBrush *)br);
     GdipDeleteGraphics(g);
@@ -2527,7 +3164,9 @@ static void on_fails(void)
     g_nfails = 0;
     LeaveCriticalSection(&g_cs);
     for (i = 0; i < n; ++i) {
-        lstrcpynW(g_problem, f[i].words[0] ? f[i].words : TX(T_CL_FAIL), 200);
+        lstrcpynW(g_problem, f[i].words[0] ? f[i].words
+                             : f[i].stale ? TX(f[i].op == CJ_STOP || (f[i].mask & PM_SKIP) ? T_AL_SKIP_STALE : T_AL_CHANGE_STALE)
+                             : TX(T_CL_FAIL), 200);
         if (f[i].op == CJ_ADD && g_ed_new && GetWindowTextLengthW(g_ed_new) == 0) {   // the typed words come back
             SetWindowTextW(g_ed_new, f[i].text);
             SendMessageW(g_ed_new, EM_SETSEL, 0x7fffffff, 0x7fffffff);
@@ -2573,6 +3212,7 @@ static void tab_set(int tab)
     if (g_ed_new && (tab == TAB_WORLD || g_tab == TAB_WORLD)) SetWindowTextW(g_ed_new, L"");   // a search is not words for an alarm
     g_tab = tab;
     g_new_on = FALSE;
+    g_pick.on = FALSE;
     g_open_id[0] = 0;
     g_problem[0] = 0;
     g_scroll = 0;
@@ -2635,7 +3275,14 @@ static void on_view(void)
         snprintf(g_reveal, sizeof(g_reveal), "%s", id);
         snprintf(g_flash, sizeof(g_flash), "%s", id);
         SetTimer(g_win, CL_TM_FLASH, 1200, NULL);
-        if (say && rings_text(a, server_now(), g_note, 96) && (g_problem[0] = 0, TRUE)) SetTimer(g_win, CL_TM_NOTE, 4000, NULL);
+        if (say && alarm_off_until()) {   // added or switched on while all alarms are off: it stays silent, and says so
+            WCHAR day[32];
+            when_day(alarm_off_until(), day, 32);
+            _snwprintf(g_note, 96, TX(T_AQ_OFF_BAR_DAY), day);
+            g_note[95] = 0;
+            g_problem[0] = 0;
+            SetTimer(g_win, CL_TM_NOTE, 4000, NULL);
+        } else if (say && rings_text(a, server_now(), g_note, 96) && (g_problem[0] = 0, TRUE)) SetTimer(g_win, CL_TM_NOTE, 4000, NULL);
     }
     relayout();
 }
@@ -2670,6 +3317,414 @@ static void new_cancel(void)
     g_new_on = FALSE;
     g_problem[0] = 0;
     relayout();
+}
+
+// ---------------------------------------------------------------------------
+// Leaving rings out, from any control. Each ends with the bar that takes it back.
+
+static void say_note(const WCHAR *fmt, const char *arg)
+{
+    WCHAR t[16];
+    if (!MultiByteToWideChar(CP_UTF8, 0, arg, -1, t, 16)) t[0] = 0;
+    _snwprintf(g_note, 96, fmt, t);
+    g_note[95] = 0;
+    g_problem[0] = 0;
+    if (g_win) SetTimer(g_win, CL_TM_NOTE, 4000, NULL);
+}
+
+// The ring at `at` alone: a waiting 다시 알림 ends, a regular ring is left out
+static void turn_off_ring(const char *id, long long at)
+{
+    const ClItem *a = row_by_id(id);
+    char t[8];
+    if (!a || !at || a->pending == PEND_NEW) return;
+    if (a->snooze == at) {
+        if (a->hard) return;
+        snprintf(t, sizeof(t), "%s", a->t);
+        toast_end();
+        set_quiet(id, CJ_STOP, 0, at, NULL);
+        say_note(TX(T_AL_OFF_DONE), t);
+        return;
+    }
+    toast_end();
+    set_quiet(id, CJ_SET, PM_SKIP, at, NULL);
+    toast_show(TK_SKIP, id, at, 0);
+}
+
+static void set_on(const char *id, BOOL on)
+{
+    ClItem p;
+    ZeroMemory(&p, sizeof(p));
+    p.on = on;
+    toast_end();
+    set_patch(id, PM_ON, &p);
+    if (!on) toast_show(TK_OFF, id, 0, 0);
+}
+
+// 다시 켜기 of a pause
+static void resume_alarm(const char *id)
+{
+    toast_end();
+    set_quiet(id, CJ_SET, PM_PAUSE, 0, "");
+}
+
+// Off until `date`, the first day it rings again
+static void pause_to(const char *id, const char *date)
+{
+    const ClItem *a = row_by_id(id);
+    long long prev;
+    if (!a || a->pending == PEND_NEW) return;
+    prev = a->pause > server_now() ? a->pause : 0;
+    toast_end();
+    set_quiet(id, CJ_SET, PM_PAUSE, 0, date);
+    toast_show(TK_PAUSE, id, 0, prev);
+}
+
+// 모든 알람 끄기: 0 back on, -1 today (오늘 끄기), else the first moment they ring again
+static void all_off(long long until)
+{
+    long long prev = alarm_off_until();
+    toast_end();
+    if (until == -1) alarm_off_today(TRUE);
+    else if (until) alarm_off_to(until);
+    else alarm_off_today(FALSE);
+    g_off_seen = alarm_off_until() != 0;
+    if (until) toast_show(TK_ALLOFF, "", 0, prev);
+    relayout();
+}
+
+// 되돌리기 on the bar
+static void undo_toast(void)
+{
+    int kind = g_toast.kind;
+    long long at = g_toast.at, prev = g_toast.prev;
+    char id[16], date[12] = "";
+    SYSTEMTIME st;
+    snprintf(id, sizeof(id), "%s", g_toast.id);
+    g_toast.kind = TK_NONE;
+    if (g_win) KillTimer(g_win, CL_TM_UNDO);
+    switch (kind) {
+    case TK_DEL:
+        g_gone_id[0] = 0;
+        rows_rebuild();
+        break;
+    case TK_SKIP:
+        set_quiet(id, CJ_SET, PM_UNSKIP, at, NULL);
+        break;
+    case TK_PAUSE:
+        if (prev && local_of(prev, &st)) date_text(day_of(&st), date);
+        set_quiet(id, CJ_SET, PM_PAUSE, 0, date);
+        break;
+    case TK_OFF: {
+        ClItem p;
+        ZeroMemory(&p, sizeof(p));
+        p.on = 1;
+        set_patch(id, PM_ON, &p);
+        break;
+    }
+    case TK_ALLOFF:
+        if (prev) alarm_off_to(prev);
+        else alarm_off_today(FALSE);
+        g_off_seen = alarm_off_until() != 0;
+        break;
+    default:
+        break;
+    }
+}
+
+// 삭제: the row goes at once, the call waits until the bar does
+static void delete_row(const char *id)
+{
+    toast_end();
+    snprintf(g_gone_id, sizeof(g_gone_id), "%s", id);
+    if (strcmp(g_open_id, id) == 0) g_open_id[0] = 0;
+    toast_show(TK_DEL, id, 0, 0);
+    rows_rebuild();
+}
+
+// 복사: a new alarm with everything this one has
+static void copy_alarm(const char *id)
+{
+    const ClItem *a = row_by_id(id);
+    ClJob j;
+    if (!a) return;
+    if (g_nrows >= CL_MAX) { problem_set(TX(T_CL_FULL)); return; }
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_ADD;
+    j.copy = TRUE;
+    j.p = *a;
+    j.p.pending = 0;
+    j.p.skip = j.p.pause = j.p.snooze = 0;
+    j.p.nskips = 0;
+    ZeroMemory(j.p.skips, sizeof(j.p.skips));
+    ZeroMemory(j.p.fires, sizeof(j.p.fires));
+    ZeroMemory(j.p.base, sizeof(j.p.base));
+    snprintf(j.id, sizeof(j.id), "n%02x%02x%02x", (unsigned)(GetTickCount() & 255), (unsigned)(g_req_n & 255), (unsigned)(GetCurrentProcessId() & 255));
+    toast_end();
+    queue_job(&j);
+}
+
+// ---------------------------------------------------------------------------
+// 날짜 고르기
+
+// Months from this one to the month of `day`
+static int month_shift(long long day)
+{
+    SYSTEMTIME a, b;
+    day_date(today_day(), &a);
+    day_date(day, &b);
+    return (b.wYear - a.wYear) * 12 + (b.wMonth - a.wMonth);
+}
+
+static void pick_open(const char *id)
+{
+    if (g_ed_what) edit_end(TRUE);
+    g_pick.on = TRUE;
+    snprintf(g_pick.id, sizeof(g_pick.id), "%s", id);
+    g_pick.day = today_day() + 1;
+    g_pick.month = month_shift(g_pick.day);
+    g_focus_k = H_PICKDAY;
+    g_focus_i = 0;
+    g_focus_d = 1;
+    g_focus_id[0] = 0;
+    relayout();
+}
+
+static void pick_close(void)
+{
+    g_pick.on = FALSE;
+    relayout();
+}
+
+static void pick_apply(long long day)
+{
+    char id[16], date[12];
+    snprintf(id, sizeof(id), "%s", g_pick.id);
+    date_text(day, date);
+    g_pick.on = FALSE;
+    if (id[0]) pause_to(id, date);
+    else all_off(day_start(date));
+    relayout();
+}
+
+static void pick_month(int by)
+{
+    int m = g_pick.month + by, lo = month_shift(today_day() + 1), hi = month_shift(today_day() + CL_PAUSE_DAYS);
+    g_pick.month = m < lo ? lo : m > hi ? hi : m;
+    relayout();
+}
+
+// ---------------------------------------------------------------------------
+// Menus
+
+static UINT menu_run(HMENU m, const RECT *at)
+{
+    POINT pt;
+    BOOL point = at->left == at->right;   // a right click opens at the pointer, a button under its right edge
+    if (g_menu_pick) return g_menu_pick(m);
+    pt.x = at->right;
+    pt.y = at->bottom;
+    ClientToScreen(g_win, &pt);
+    return (UINT)TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | (point ? TPM_LEFTALIGN : TPM_RIGHTALIGN) | TPM_TOPALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_win, NULL);
+}
+
+static void days_items(HMENU m)
+{
+    AppendMenuW(m, MF_STRING, MI_D_TOMORROW, TX(T_AQ_D_TOMORROW));
+    AppendMenuW(m, MF_STRING, MI_D_3, TX(T_AQ_D_3));
+    AppendMenuW(m, MF_STRING, MI_D_7, TX(T_AQ_D_7));
+    AppendMenuW(m, MF_STRING, MI_D_PICK, TX(T_AQ_D_PICK));
+}
+
+// A days_items choice for alarm `id` ("" = every alarm)
+static void quiet_days(const char *id, UINT cmd)
+{
+    char date[12];
+    if (cmd == MI_D_PICK) { pick_open(id); return; }
+    date_text(today_day() + (cmd == MI_D_TOMORROW ? 2 : cmd == MI_D_3 ? 3 : 7), date);
+    if (id[0]) pause_to(id, date);
+    else all_off(day_start(date));
+}
+
+// by_switch: the questions a repeating alarm's switch asks; else every choice the row has, 복사 and 삭제 (as the phone's two menus)
+static void alarm_menu(const char *row_id, RECT anchor, BOOL by_switch)
+{
+    const ClItem *row = row_by_id(row_id);
+    long long now = server_now(), off = alarm_off_until(), at = 0;
+    HWND win = g_win;
+    HMENU m, sub;
+    ClItem a;
+    char id[16];
+    BOOL paused, skipped;
+    UINT cmd;
+    if (!row || row->timer || row->pending == PEND_NEW) return;
+    a = *row;
+    snprintf(id, sizeof(id), "%s", a.id);
+    m = CreatePopupMenu();
+    if (!m) return;
+    paused = a.on && a.pause > now;
+    skipped = a.on && a.days && a.nskips && a.skips[a.nskips - 1] > now;
+    if (by_switch) {
+        AppendMenuW(m, MF_STRING | MF_GRAYED, 0, TX(T_AQ_ASK));
+        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    }
+    if (a.on && a.days && !paused && !skipped && !off && (at = next_regular_ring(&a, now)) != 0) {
+        WCHAR words[64];
+        just_text(at, words, 64);
+        AppendMenuW(m, MF_STRING, MI_JUST, words);
+    }
+    if (!by_switch && a.snooze > now && !a.hard) AppendMenuW(m, MF_STRING, MI_STOP_SNOOZE, TX(T_AL_SKIP));
+    if (!by_switch && skipped) AppendMenuW(m, MF_STRING, MI_UNSKIP, TX(T_CL_UNDO));
+    if (a.on && a.days && (sub = CreatePopupMenu()) != NULL) {
+        days_items(sub);
+        AppendMenuW(m, MF_POPUP | MF_STRING, (UINT_PTR)sub, TX(T_AQ_ASK_DAYS));
+    }
+    if (!by_switch && paused) AppendMenuW(m, MF_STRING, MI_RESUME, TX(T_CL_OFFDAY_ON));
+    if (a.on) AppendMenuW(m, MF_STRING, MI_ALWAYS, TX(a.days ? T_AQ_ASK_ALWAYS : T_AL_STOP));
+    else AppendMenuW(m, MF_STRING, MI_ON, TX(T_CL_OFFDAY_ON));
+    if (!by_switch) {
+        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(m, MF_STRING, MI_COPY, TX(T_AQ_COPY));
+        AppendMenuW(m, MF_STRING, MI_DEL, TX(T_CL_DEL));
+    }
+    cmd = menu_run(m, &anchor);
+    DestroyMenu(m);
+    if (g_win != win || !row_by_id(id)) return;   // closed or deleted while the menu was up
+    switch (cmd) {
+    case MI_JUST: turn_off_ring(id, at); break;
+    case MI_STOP_SNOOZE: turn_off_ring(id, a.snooze); break;
+    case MI_UNSKIP: toast_end(); set_quiet(id, CJ_SET, PM_UNSKIP, 0, NULL); break;
+    case MI_D_TOMORROW: case MI_D_3: case MI_D_7: case MI_D_PICK: quiet_days(id, cmd); break;
+    case MI_RESUME: resume_alarm(id); break;
+    case MI_ALWAYS: set_on(id, FALSE); break;
+    case MI_ON: set_on(id, TRUE); break;
+    case MI_COPY: copy_alarm(id); break;
+    case MI_DEL: delete_row(id); break;
+    default: break;
+    }
+}
+
+static void alloff_menu(RECT anchor)
+{
+    HWND win = g_win;
+    HMENU m = CreatePopupMenu();
+    UINT cmd;
+    if (!m) return;
+    if (alarm_off_until()) {
+        AppendMenuW(m, MF_STRING, MI_ALL_ON, TX(T_CL_OFFDAY_ON));
+        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    }
+    AppendMenuW(m, MF_STRING, MI_ALL_TODAY, TX(T_AL_OFFDAY));
+    days_items(m);
+    cmd = menu_run(m, &anchor);
+    DestroyMenu(m);
+    if (g_win != win) return;
+    if (cmd == MI_ALL_ON) all_off(0);
+    else if (cmd == MI_ALL_TODAY) all_off(-1);
+    else if (cmd >= MI_D_TOMORROW && cmd <= MI_D_PICK) quiet_days("", cmd);
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard: Tab and the arrows move a ring over the controls, Enter or Space presses; the window's title says what it is on
+
+static BOOL row_hit(int k) { return k >= H_ROW && k <= H_DEL; }
+
+static void focus_words(const Hit *h, WCHAR *out, int cch)
+{
+    const ClItem *a = row_hit(h->k) && h->i < g_nrows ? &g_rows[h->i] : NULL;
+    WCHAR w[200] = L"", t[16] = L"";
+    switch (h->k) {
+    case H_CLOSE: lstrcpynW(w, TX(T_CLOSE), 200); break;
+    case H_TAB: lstrcpynW(w, TX(h->d == TAB_TIMER ? T_CL_TAB_TIMER : h->d == TAB_SW ? T_CL_TAB_SW : h->d == TAB_WORLD ? T_CL_TAB_WORLD : T_CL_TAB_ALARM), 200); break;
+    case H_ROW: days_text(a, w, 200); break;
+    case H_TIME: case H_LABEL: break;
+    case H_SW: lstrcpynW(w, TX(a->on && !row_paused(a) ? T_AL_STOP : T_CL_OFFDAY_ON), 200); break;
+    case H_QUIET: line_chip(a, h->d, w, 200); break;
+    case H_DAY: case H_NEWDAY: lstrcpynW(w, day_letter(h->d), 200); break;
+    case H_HARD: case H_PRE: case H_SNZ: case H_PRESET: case H_HOL: case H_NEWPRESET: chip_text(h, a, w, 200); break;
+    case H_DEL: lstrcpynW(w, TX(T_CL_DEL), 200); break;
+    case H_TONE: case H_TOFF: case H_TS: case H_TE: lstrcpynW(w, TX(T_CL_TONE), 200); break;
+    case H_TPLAY: lstrcpynW(w, TX(T_CL_TONE_PLAY), 200); break;
+    case H_UNDO: {
+        WCHAR said[160];
+        toast_text(said, 160);
+        _snwprintf(w, 200, L"%ls %ls", said, TX(T_CL_UNDO));
+        break;
+    }
+    case H_ADD: lstrcpynW(w, TX(g_new_on ? T_CAL_SAVE : T_CL_ADD), 200); break;
+    case H_NEWCANCEL: case H_PICKCANCEL: lstrcpynW(w, TX(T_CL_CANCEL), 200); break;
+    case H_NEWSTEP: _snwprintf(w, 200, L"%02d:%02d %ls%d", g_new_min / 60, g_new_min % 60, h->d > 0 ? L"+" : L"-", h->i ? 5 : 1); break;
+    case H_OFFDAY: lstrcpynW(w, TX(T_AQ_OFF_ALL), 200); break;
+    case H_HEAD: lstrcpynW(w, TX(h->d == HA_ALLON ? T_CL_OFFDAY_ON : h->d == HA_SNZ ? T_AL_SKIP : T_AL_STOP), 200); break;
+    case H_PICKPREV: lstrcpynW(w, L"\u2039", 200); break;
+    case H_PICKNEXT: lstrcpynW(w, L"\u203A", 200); break;
+    case H_PICKDAY: {
+        SYSTEMTIME st;
+        day_date(today_day() + h->d, &st);
+        _snwprintf(w, 200, L"%d/%d", (int)st.wMonth, (int)st.wDay);
+        break;
+    }
+    case H_QUICK: if (h->d >= 0 && h->d < CL_QUICKS) _snwprintf(w, 200, TX(T_CL_MIN_N), QUICK[h->d]); break;
+    case H_SWMAIN: lstrcpynW(w, TX(g_swv.on ? T_CL_SW_STOP : T_CL_SW_START), 200); break;
+    case H_SWSIDE: lstrcpynW(w, TX(g_swv.on ? T_CL_SW_LAP : T_CL_SW_RESET), 200); break;
+    default: break;
+    }
+    w[199] = 0;
+    if (a) {   // a row's control: the time and name first
+        if (!MultiByteToWideChar(CP_UTF8, 0, a->t, -1, t, 16)) t[0] = 0;
+        _snwprintf(out, (size_t)cch, L"%ls %ls, %ls", a->timer ? L"" : t, a->label, w);
+    } else lstrcpynW(out, w, cch);
+    out[cch - 1] = 0;
+}
+
+static void focus_say(const Hit *h)
+{
+    WCHAR s[256];
+    if (!g_win) return;
+    if (h) focus_words(h, s, 256);
+    else lstrcpynW(s, TX(T_MOD_ALARM), 256);
+    SetWindowTextW(g_win, s);
+    NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, g_win, OBJID_CLIENT, CHILDID_SELF);
+    NotifyWinEvent(EVENT_OBJECT_FOCUS, g_win, OBJID_CLIENT, CHILDID_SELF);
+}
+
+// The ring goes to `h`, scrolled into view
+static void focus_set(const Hit *h)
+{
+    g_kbd = TRUE;
+    g_focus_k = h->k;
+    g_focus_i = h->i;
+    g_focus_d = h->d;
+    snprintf(g_focus_id, sizeof(g_focus_id), "%s", row_hit(h->k) && h->i < g_nrows ? g_rows[h->i].id : "");
+    focus_say(h);
+    if (row_hit(h->k) || (h->k >= H_NEWSTEP && h->k <= H_NEWPRESET) || h->k == H_CITYDEL || h->k == H_CITYADD) {
+        if (h->r.top < L.list_t) g_scroll -= L.list_t - h->r.top + S(4);
+        else if (h->r.bottom > L.list_b) g_scroll += h->r.bottom - L.list_b + S(4);
+        if (g_scroll < 0) g_scroll = 0;
+    }
+    relayout();
+}
+
+static void focus_move(int by)
+{
+    const Hit *f = focus_hit();
+    int i = f ? (int)(f - g_h) : by > 0 ? -1 : g_nh, k;
+    for (k = 0; k < g_nh; ++k) {
+        i = (i + by + g_nh) % g_nh;
+        if (g_h[i].k != H_WF && g_h[i].k != H_PROBLEM && g_h[i].k != H_NEWNUM && g_h[i].k != H_NONE) {
+            Hit h = g_h[i];
+            focus_set(&h);
+            return;
+        }
+    }
+}
+
+static void focus_clear(void)
+{
+    if (!g_kbd) return;
+    g_kbd = FALSE;
+    focus_say(NULL);
+    InvalidateRect(g_win, NULL, FALSE);
 }
 
 static void activate(const Hit *h)
@@ -2720,12 +3775,25 @@ static void activate(const Hit *h)
         return;
     case H_SW:
         if (a->pending == PEND_NEW) return;
-        p.on = !a->on;
-        set_patch(id, PM_ON, &p);
+        if (row_paused(a)) resume_alarm(id);
+        else if (a->on && a->days) { alarm_menu(id, h->r, TRUE); if (!g_win) return; }
+        else set_on(id, !a->on);
         break;
-    case H_SKIP:
+    case H_QUIET:
         if (a->pending == PEND_NEW) return;
-        set_patch(id, PM_UNSKIP, &p);
+        if (h->d == RL_PAUSED) resume_alarm(id);
+        else if (h->d == RL_SKIPPED) { toast_end(); set_quiet(id, CJ_SET, PM_UNSKIP, 0, NULL); }
+        else turn_off_ring(id, h->at);
+        break;
+    case H_PRESET:
+        if (a->pending == PEND_NEW || a->days == h->d) return;
+        p.days = h->d;
+        set_patch(id, PM_DAYS, &p);
+        break;
+    case H_HOL:
+        if (a->pending == PEND_NEW) return;
+        p.hol = !a->hol;
+        set_patch(id, PM_HOL, &p);
         break;
     case H_DAY:
         if (a->pending == PEND_NEW) return;
@@ -2805,22 +3873,34 @@ static void activate(const Hit *h)
         break;
     case H_DEL:
         if (a->pending == PEND_NEW) return;
-        flush_gone();
-        snprintf(g_gone_id, sizeof(g_gone_id), "%s", id);
-        if (strcmp(g_open_id, id) == 0) g_open_id[0] = 0;
-        SetTimer(g_win, CL_TM_UNDO, CL_UNDO_MS, NULL);
-        rows_rebuild();
+        delete_row(id);
         break;
     case H_OFFDAY:
-        alarm_off_today(alarm_off_until() == 0);
-        g_off_seen = alarm_off_until() != 0;
-        relayout();
-        return;
-    case H_UNDO:
-        g_gone_id[0] = 0;
-        KillTimer(g_win, CL_TM_UNDO);
-        rows_rebuild();
+        alloff_menu(h->r);
+        if (!g_win) return;
         break;
+    case H_HEAD:
+        if (h->d == HA_ALLON) all_off(0);
+        else if (h->i < g_nrows) {
+            snprintf(id, sizeof(id), "%s", g_rows[h->i].id);
+            turn_off_ring(id, h->at);
+        }
+        break;
+    case H_UNDO:
+        undo_toast();
+        break;
+    case H_NEWPRESET:
+        g_new_days = h->d;
+        break;
+    case H_PICKPREV: case H_PICKNEXT:
+        pick_month(h->k == H_PICKNEXT ? 1 : -1);
+        return;
+    case H_PICKDAY:
+        pick_apply(today_day() + h->d);
+        return;
+    case H_PICKCANCEL:
+        pick_close();
+        return;
     case H_SEND:
         add_words();
         return;
@@ -2868,7 +3948,8 @@ static void edit_placeholder(HWND wnd, const WCHAR *text)
 // Esc goes back one step: the new-alarm card, the opened row, then the window
 static void escape_key(void)
 {
-    if (g_new_on) new_cancel();
+    if (g_pick.on && g_tab == TAB_ALARM) pick_close();
+    else if (g_new_on) new_cancel();
     else if (g_tab == TAB_ALARM && g_open_id[0]) { g_open_id[0] = 0; g_problem[0] = 0; relayout(); }
     else window_destroy();
 }
@@ -2889,7 +3970,14 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         else escape_key();
         return 0;
     }
-    if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
+    if (msg == WM_KEYDOWN && wp == VK_TAB) {   // out of the field, on to the controls
+        int by = (GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1;
+        if (wnd == g_ed_row) edit_end(TRUE);
+        SetFocus(g_win);
+        focus_move(by);
+        return 0;
+    }
+    if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB)) return 0;
     if (msg == WM_KILLFOCUS && wnd == g_ed_row && g_ed_what && !g_closing && (HWND)wp != g_win) edit_end(TRUE);
     if (msg == WM_PAINT && wnd == g_ed_new) {
         LRESULT r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
@@ -2990,8 +4078,33 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         }
         break;
+    case WM_CONTEXTMENU: {   // a right click on a row, the menu key or Shift+F10: everything the row can do
+        const Hit *h = NULL;
+        RECT at;
+        if (wnd != g_win || g_tab != TAB_ALARM || g_pick.on) break;
+        if ((DWORD)lp == 0xFFFFFFFFu) {
+            h = focus_hit();
+            if (h) at = h->r;
+        } else {
+            POINT pt;
+            pt.x = (short)LOWORD(lp);
+            pt.y = (short)HIWORD(lp);
+            ScreenToClient(wnd, &pt);
+            h = hit_at(pt.x, pt.y);
+            at = R(pt.x, pt.y, pt.x, pt.y);
+        }
+        if (h && row_hit(h->k) && h->i < g_nrows) {
+            char id[16];
+            snprintf(id, sizeof(id), "%s", g_rows[h->i].id);
+            if (g_ed_what) edit_end(TRUE);
+            alarm_menu(id, at, FALSE);
+            if (g_win) relayout();
+        } else if (h && h->k == H_OFFDAY) alloff_menu(at);
+        return 0;
+    }
     case WM_LBUTTONDOWN: {
         const Hit *h = hit_at((short)LOWORD(lp), (short)HIWORD(lp));
+        focus_clear();
         if (g_ed_what && !(h && (h->k == H_TIME || h->k == H_LABEL))) edit_end(TRUE);
         if (h) g_press = *h; else g_press.k = H_NONE;
         if (h && h->k == H_WF && h->i >= 0 && h->i < g_nrows) {   // the strip: the nearer handle follows the pointer
@@ -3058,8 +4171,36 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) { escape_key(); return 0; }
-        if (wp == VK_RETURN && g_tab == TAB_ALARM && !(lp & (1L << 30))) { if (g_new_on) new_save(); else new_open(); return 0; }   // not while the key repeats
         if (wp == VK_TAB && (GetKeyState(VK_CONTROL) & 0x8000)) { tab_set((g_tab + ((GetKeyState(VK_SHIFT) & 0x8000) ? CL_TABS - 1 : 1)) % CL_TABS); return 0; }
+        if (wp == VK_TAB) { focus_move((GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1); return 0; }
+        if (g_tab == TAB_ALARM && g_pick.on) {   // the arrows walk the days, Page Up / Down the months
+            if (wp == VK_PRIOR || wp == VK_NEXT) { pick_month(wp == VK_NEXT ? 1 : -1); return 0; }
+            if (wp == VK_LEFT || wp == VK_RIGHT || wp == VK_UP || wp == VK_DOWN) {
+                long long today = today_day(), day = g_pick.day + (wp == VK_LEFT ? -1 : wp == VK_RIGHT ? 1 : wp == VK_UP ? -7 : 7);
+                g_pick.day = day <= today ? today + 1 : day > today + CL_PAUSE_DAYS ? today + CL_PAUSE_DAYS : day;
+                g_pick.month = month_shift(g_pick.day);
+                g_kbd = TRUE;
+                g_focus_k = H_PICKDAY;
+                g_focus_i = 0;
+                g_focus_d = (int)(g_pick.day - today);
+                g_focus_id[0] = 0;
+                relayout();
+                focus_say(focus_hit());
+                return 0;
+            }
+            if (wp == VK_RETURN && !focus_hit()) { if (!(lp & (1L << 30))) pick_apply(g_pick.day); return 0; }
+        }
+        if (g_kbd && (wp == VK_UP || wp == VK_DOWN || wp == VK_LEFT || wp == VK_RIGHT)) { focus_move(wp == VK_UP || wp == VK_LEFT ? -1 : 1); return 0; }
+        if (!g_kbd && g_tab == TAB_ALARM && (wp == VK_UP || wp == VK_DOWN)) { focus_move(wp == VK_UP ? -1 : 1); return 0; }
+        if ((wp == VK_RETURN || wp == VK_SPACE) && focus_hit()) {
+            if (!(lp & (1L << 30))) {   // not while the key repeats
+                Hit c = *focus_hit();
+                activate(&c);
+                if (g_win) focus_say(focus_hit());
+            }
+            return 0;
+        }
+        if (wp == VK_RETURN && g_tab == TAB_ALARM && !(lp & (1L << 30))) { if (g_new_on) new_save(); else new_open(); return 0; }   // not while the key repeats
         if (g_tab == TAB_SW) {   // Space starts / stops, L laps, R resets
             if (wp == VK_SPACE) { sw_press(g_swv.on ? SWA_STOP : SWA_START); return 0; }
             if (wp == 'L' && g_swv.on) { sw_press(SWA_LAP); return 0; }
@@ -3073,7 +4214,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return (LRESULT)g_br_field;
     }
     case WM_TIMER:
-        if (wp == CL_TM_UNDO) { flush_gone(); relayout(); }
+        if (wp == CL_TM_UNDO) { toast_end(); relayout(); }
         else if (wp == CL_TM_NOTE) { KillTimer(wnd, CL_TM_NOTE); g_note[0] = 0; relayout(); }
         else if (wp == CL_TM_FLASH) { KillTimer(wnd, CL_TM_FLASH); g_flash[0] = 0; InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == CL_TM_HEAD) { if (!g_prev_on) KillTimer(wnd, CL_TM_HEAD); InvalidateRect(wnd, NULL, FALSE); }
@@ -3082,9 +4223,10 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT d = R(0, L.sw_y, L.W, L.sw_y + S(88));
             InvalidateRect(wnd, &d, FALSE);
         }
-        else if (wp == CL_TM_TICK && g_tab == TAB_ALARM && wnd == g_win) {   // 오늘 끄기 was switched on another device, or 0:00 came
+        else if (wp == CL_TM_TICK && g_tab == TAB_ALARM && wnd == g_win) {   // another device turned them off or on, or a minute passed (time left, what is left out)
             BOOL off = alarm_off_until() != 0;
-            if (off != g_off_seen) { g_off_seen = off; InvalidateRect(wnd, NULL, FALSE); }
+            long long minute = server_now() / 60000;
+            if ((off != g_off_seen || minute != g_minute) && !g_ed_what) { g_off_seen = off; g_minute = minute; relayout(); }
         }
         else if (wp == CL_TM_TICK && ((g_tab == TAB_TIMER && L.nvis) || (g_tab == TAB_WORLD && !g_wq_on)) && wnd == g_win) {
             RECT list = R(0, L.list_t, L.W, L.list_b);
@@ -3134,6 +4276,9 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             KillTimer(wnd, CL_TM_FRAME);
             g_frame_on = FALSE;
             flush_gone();   // a delete asked for is kept past the closing
+            g_toast.kind = TK_NONE;
+            g_pick.on = FALSE;
+            g_kbd = FALSE;
             secretary_dialog_state(SECRETARY_DIALOG_CLOCK, NULL, FALSE);
             g_post_wnd = NULL;
             InterlockedExchange(&g_open, 0);
