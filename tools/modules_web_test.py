@@ -285,7 +285,7 @@ def alarms(browser):
     d = calls(pg, 'alarmOff')[-1]['args'][0]
     check(d['on'] == 1 and 'to' not in d and d['tz'] and d['req'] and d['w'] > 0, 'today only: one call without a date: %s' % d)
     check('모든 알람이 꺼져 있어요' in pg.inner_text('#alarmOff') and '부터 울려요' in pg.inner_text('#alarmOff'), 'the bar names the first ring after: ' + pg.inner_text('#alarmOff'))
-    check(pg.locator(row + '[data-al-all="0"]').count() == 1, 'each row says it, with 다시 켜기')
+    check('모든 알람이 꺼져 있어요' in pg.inner_text(row + '.al-q') and pg.locator('#alarmList [data-al-all]').count() == 0, 'each row says it, with no 다시 켜기 on a row')
     pg.click('#undoBtn')
     check(calls(pg, 'alarmOff')[-1]['args'][0]['on'] == 0 and vis(pg, '#alarmOff [data-al-all="1"]'), 'undo of all off')
     pg.click('#alarmOff [data-al-all="1"]')
