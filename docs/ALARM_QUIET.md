@@ -41,7 +41,7 @@ and the open list is redrawn at once, offline too; the call waits in the outbox.
 
 Who: S server, P phone, C PC, W web page. Texts are the rows `AQ_*` (phone), `T_AQ_*` (PC) and the same Korean in `i18n.html`.
 
-| # | Improvement | Where | Checked by (on alarm30 at 76cb019) |
+| # | Improvement | Where | Checked by (alarm30 at 76cb019; branch name where not merged) |
 |---|---|---|---|
 | 1 | One touch on a repeating alarm's row turns off just its next ring | P C W | server `alarms_test` skip; phone `skipOneRing`; PC `alarm_test` skip |
 | 2 | The button names the real day: 오늘만 / 내일만 / 수요일만 끄기 | P C W | open: button text not tested |
@@ -62,8 +62,8 @@ Who: S server, P phone, C PC, W web page. Texts are the rows `AQ_*` (phone), `T_
 | 17 | While 다시 알림 waits: a notice "7:10에 다시 울려요" with 지금 끄기 | P C | open |
 | 18 | The 놓친 알람 notice names the next ring | P | open |
 | 19 | 다시 알림 for 5, 10, 15 or 30 minutes, picked at the ring | S P C W | server `mins` checks |
-| 20 | After 끄기, one touch turns off today's other alarms too | P C | open |
-| 21 | After 끄기 it says when the next alarm rings | P C | open |
+| 20 | After 끄기, one touch turns off today's other alarms too | P C | PC `alarm_test` (f9113ce, branch alarm30-minsi, not merged); phone half open |
+| 21 | After 끄기 it says when the next alarm rings | P C | PC `alarm_test` (f9113ce, branch alarm30-minsi, not merged) |
 | 22 | The volume key is 다시 알림 on the ringing screen (not a hard alarm) | P | open |
 | 23 | A quick-settings tile: today's alarms off / back on | P | open |
 | 24 | Long press on the app icon: 알람, 오늘 알람 끄기 | P | open |
