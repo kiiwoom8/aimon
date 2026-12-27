@@ -8075,6 +8075,12 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   covers a monitor, the click hints' layer included, so 전체 화면에서 숨기 sent her away from her own hints (2026-12-07).
   A full-screen signal ignores windows of this process (`own_overlay` in `aimon_aware.c`).
 
+### Quiet alarms
+
+- A server time is dated without the clock offset: a 0:00 ring read on a phone 80 ms behind fell on the day before. Date every server time with the server's clock offset, never the device clock alone, and test 0:00 on a clock behind.
+- A card that waits for a 다시 알림 must not hold other notices: other notices show at once.
+- Two buttons whose labels read alike (오늘 끄기 for the whole account, 오늘만 끄기 for one ring) need different words. Check each label next to the other in the same view before adding a button.
+
 ### Build and toolchain
 
 - **Pure-header tick timestamps use `unsigned`, never `unsigned long`.** On 64-bit Linux CI (`release.yml` native GCC tests),
@@ -9073,7 +9079,7 @@ The states and their calls are the table in `docs/ALARM_QUIET.md`; change that f
 1. `server/Alarms.js`: `alarmApply_` (the patch), `alarmDo_` (answers and `skipAt`), `alarmUntil_` / `alarmOffSet_` (windows and
    dates). Test: `node tools/alarms_test.mjs`.
 2. `Alarms.java`: `quiet`, `quietLocal`, `quietView`, `requiet`. Test: `AlarmQuietTest.java` and `bash tools/android_javac.sh --run-quiet`.
-3. PC: `aimon_alarm.c` (the calls and the card), `aimon_clock.c` (the window). Test: `mingw32-make alarm-test alarm-owner-test alarm-sched-test`.
+3. PC: `aimon_alarm.c` (the calls and the card), `aimon_clock.c` (the window). Test: `mingw32-make alarm-test alarm-owner-test alarm-sched-test`, and `mingw32-make clock-test` for the window's rows and the pause's wire format.
 4. Texts: `Tx.java` `AQ_*`, `aimon_text.h` `T_AQ_*` and `server/i18n.html`. Test: `node tools/i18n_test.mjs`.
 5. Web: `server/alarms.html`. Test: `tools/modules_web_test.py`.
 

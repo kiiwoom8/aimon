@@ -926,8 +926,8 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
   lasts 3 minutes (a timer 1), then `auto`. The card beside her (the screen's corner while she is elsewhere, a tray balloon with no pet) has 끄기 and 다시 알림 and stays until one of them, the
   ring's end, or a stop elsewhere. `alarm_wake` sets a Windows wake timer for the next ring this PC makes with nobody at it. The bubble item `alarm` opens the PC's own 알람 window (`aimon_clock.c`), which uses the same `alarms` / `alarmAdd` / `alarmSet` / `alarmDel` calls as the web page (알람 추가 sends `alarmAdd {alarm}`, only its timer tab still sends words; a worker of its own, slot 7, each call with a request id).
 - **On the web page** (`server/alarms.html`): 알람 추가 (the editor with a new alarm, `alarmAdd {alarm}` at its 저장), the alarm list, and under it a stopwatch and a world clock card that read `clock` and send `clockSet` (the stopwatch with
-  `baseSwRev`; laps are cumulative elapsed time). The 모듈 list has the row 밀어서 끄기 (`alarm_slide`, a missing value shows as on). Check: `tools/modules_web_test.py`.
-- Tests: `tools/alarms_test.mjs`; `mingw32-make alarm-test`.
+  `baseSwRev`; laps are cumulative elapsed time). The 모듈 list has the row 밀어서 끄기 (`alarm_slide`, a missing value shows as on). Check: `tools/modules_web_test.py`. The quiet rows match the phone's: 오늘만/내일만 끄기 and 다시 켜기 are bordered buttons in line with the time; 기간 정해 끄기 (`alarmSet` `patch.pauseTo`) and 모든 알람 끄기 (`alarmOff` `to`) each have 되돌리기; both send `w` and `tz`; a refused change says why (`AL_SKIP_STALE`; a ringing 문제 풀고 끌기 alarm says the sums stop it, and has no 끄기 button).
+- Tests: `tools/alarms_test.mjs`; `mingw32-make alarm-test`; the PC window's quiet rows and pause wire format `mingw32-make clock-test` (`tools/clock_preview.c`).
   Phone: `android/app/src/androidTest/java/com/kiiwoom8/aimon/AlarmQuietTest.java` (JUnit 4, `Alarms.quietView` on a fixed view; run locally with `bash tools/android_javac.sh --run-quiet`; CI runs it on an emulator).
 
 ### 달력 (the calendar tab of 메모, since 2026-12-11)
