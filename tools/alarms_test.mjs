@@ -691,4 +691,181 @@ nyDev('alarmSet', { id: nyDaily, patch: { pauseTo: '' } });
 nv = dev(nyAcc.pc, 'alarmOff', { req: req(), on: 1, tz: 'Asia/Tokyo' });   // 2027-03-13 21:00 in Tokyo
 eq([nv.tz, nv.off], ['America/New_York', RealDate.UTC(2027, 2, 13, 15, 0)], 'Tokyo\'s 0:00 of the 14th; the alarms\' zone is kept');
 
+/* ======================================================================== 잠결 끄기 방지 (guard) */
+{
+  const g = account('guard', 'guard@example.com', ['pc', 'android']);
+  const gdo = (fn, a) => dev(g.phone, fn, { req: req(), ...a });
+  const gitem = (view, id) => view.items.find(i => i.id === id);
+  const gget = id => gitem(dev(g.pc, 'alarms'), id);
+  const gadd = alarm => gdo('alarmAdd', { alarm }).id;
+  const gset = (id, patch, more) => gdo('alarmSet', { id, patch, ...more });
+  const gdone = (id, at, act, more) => gdo('alarmDone', { id, at, act, ...more });
+  const goff = a => gdo('alarmOff', a);
+  setNow(kst(2026, 12, 20, 20, 0));   // Sunday evening
+  const w = gadd({ t: '07:00', days: 127, guard: 1 });
+  eq([gget(w).guard, gget(w).hard, gget(w).chk], [1, 2, 0], 'guard forces hard 2');
+  const plain = gadd({ t: '09:00', days: 127, hard: 1 });
+  eq([gget(plain).guard, gget(plain).chk, gget(plain).actw, gget(plain).actby], [0, 0, 0, ''], 'an alarm without guard reads 0');
+  refuses(() => gadd({ kind: 'timer', mins: 5, guard: 1 }), /invalid_argument/, 'no guard for a timer');
+
+  // the lock starts 8 h before a ring
+  ok(gset(w, { label: 'work', tone: null }).stored === undefined, 'free before the lock');
+  ok(gset(w, { t: '07:00' }).stored === undefined);
+  setNow(kst(2026, 12, 20, 23, 30));
+  for (const patch of [{ on: 0 }, { skipNext: 1 }, { pauseTo: '2026-12-25' }, { t: '07:30' }, { days: 1 }, { dev: 'pc' }, { hard: 1 }, { hard: 0 }, { hol: 1 }, { guard: 0 }])
+    eq(gset(w, patch).reason, 'guard', 'locked: ' + JSON.stringify(patch));
+  eq(gdo('alarmDel', { id: w }).reason, 'guard', 'locked: delete');
+  eq([gget(w).on, gget(w).t, gget(w).hard, gget(w).guard], [1, '07:00', 2, 1], 'nothing changed');
+  let gv = gset(w, { label: 'work 2', snz: 10, pre: 15, rise: 0, t: '07:00', days: 127, hard: 2, dev: 'auto', hol: 0, guard: 1, on: 1 });
+  eq([gv.stored ?? null, gitem(gv, w).label, gitem(gv, w).snz], [null, 'work 2', 10], 'an editor that sends everything unchanged may still rename');
+  ok(gset(w, { skipNext: 0 }).stored === undefined, 'taking a skip back is free');
+  for (const patch of [{ skipNext: 1 }, { pauseTo: '2026-12-25' }]) {   // silenced with the sums: turning it on again never needs them
+    gset(w, patch, { mission: 1 });
+    eq(gget(w).fires[0] === kst(2026, 12, 21, 7), false);
+    ok(gset(w, patch.skipNext ? { skipNext: 0 } : { pauseTo: '' }).stored === undefined);
+    eq(gget(w).fires[0], kst(2026, 12, 21, 7), 'back on without the sums: ' + JSON.stringify(patch));
+  }
+  gset(w, { on: 0 }, { mission: 1 });
+  ok(gset(w, { on: 1 }).stored === undefined);
+  eq([gget(w).on, gget(w).fires[0]], [1, kst(2026, 12, 21, 7)], 'switched on without the sums');
+  ok(gset(plain, { on: 0 }).stored === undefined, 'other alarms stay free');
+  gset(plain, { on: 1 });
+
+  // another zone does not move a locked ring
+  const before = gget(w).fires[0];
+  gset(w, { label: 'trip' }, { tz: 'America/New_York' });
+  gset(plain, { label: 'trip' }, { tz: 'America/New_York' });
+  const trip = gdo('alarmAdd', { alarm: { t: '12:00' }, tz: 'America/New_York' }).id;
+  eq([gget(w).fires[0], dev(g.pc, 'alarms').tz], [before, 'Asia/Seoul'], 'the zone stays while a guard alarm is locked');
+  gdo('alarmDel', { id: trip });
+
+  // no 다시 알림, the stop needs the sums or 비상 해제, and starts an awake check
+  const at1 = kst(2026, 12, 21, 7);
+  setNow(at1 + MIN);
+  eq(gdone(w, at1, 'snooze').reason, 'mission', 'no snooze (an old phone rings on)');
+  eq(gdone(w, at1, 'stop').reason, 'mission', 'a stop without the sums');
+  eq([gget(w).live, gget(w).chk], [at1, 0]);
+  gv = gdone(w, at1, 'stop', { mission: 1 });
+  const s1 = clock + 7 * MIN;
+  eq([gitem(gv, w).chk, gitem(gv, w).snooze, gitem(gv, w).on, gitem(gv, w).live], [1, s1, 1, 0], 'the check is pending');
+  eq([gitem(gv, w).act, gitem(gv, w).actw, gitem(gv, w).actby], ['stop', clock, g.phone.device], 'who answered and when');
+  eq(gitem(gv, w).fires[0], s1, 'it rings again unless answered');
+  eq(gset(w, { on: 0 }).reason, 'guard', 'still locked during the check');
+  later(MIN);
+  gv = dev(g.pc, 'alarmDone', { req: req(), id: w, at: at1, act: 'stop', mission: 1 });
+  eq([gitem(gv, w).chk, gitem(gv, w).snooze], [1, s1], 'a second device stopping the same ring keeps the check');
+  gv = gdone(w, s1, 'awake');
+  eq([gv.stored, gv.reason, gget(w).chk], [false, 'stale', 1], 'awake too early is refused');
+  setNow(s1 - 2 * MIN);
+  gv = gdone(w, s1 + 3000, 'awake');   // the phone's time of the check, seconds off
+  eq([gitem(gv, w).chk, gitem(gv, w).snooze, gitem(gv, w).act, gitem(gv, w).fires[0]], [0, 0, 'awake', at1 + DAY], 'awake ends it');
+
+  // unanswered: it rings again, three checks at most
+  const at2 = at1 + DAY;
+  setNow(at2);
+  gdone(w, at2, 'stop', { mission: 2 });
+  eq(gget(w).chk, 1, '비상 해제 stops too, and is still checked');
+  let ring = gget(w).snooze;
+  for (const round of [2, 3, 0]) {
+    setNow(ring);
+    eq(gget(w).live, ring, 'the check ring goes: ' + round);
+    gdone(w, ring, 'awake');
+    eq(gget(w).chk > 0, true, 'awake after the ring began is too late');
+    gdone(w, ring, 'stop', { mission: 1 });
+    eq(gget(w).chk, round, 'round ' + round);
+    ring = gget(w).snooze;
+  }
+  eq([ring, gget(w).fires[0]], [0, at2 + DAY], 'after the third check it is finished');
+  gdone(w, at2, 'stop', { mission: 1 });
+  eq([gget(w).chk, gget(w).snooze], [0, 0], 'a replayed stop brings no check back');
+
+  // a ring answered offline keeps the press time
+  const at3 = at2 + DAY;
+  setNow(at3 + 5 * MIN);
+  gdone(w, at3, 'stop', { mission: 1, w: at3 + MIN });
+  eq(gget(w).snooze, at3 + 8 * MIN, '7 minutes from the press');
+  setNow(at3 + 12 * MIN);   // the phone has a network again
+  gdone(w, at3 + 8 * MIN, 'awake', { w: at3 + 7 * MIN });
+  eq(gget(w).chk, 0, 'an awake kept offline counts by its press');
+  // a check left unanswered for a day: the next day's ring starts again at 1
+  const at4 = at3 + DAY;
+  setNow(at4); gdone(w, at4, 'stop', { mission: 1 });
+  setNow(at4 + DAY); gdone(w, at4 + DAY, 'stop', { mission: 1 });
+  eq(gget(w).chk, 1, 'a new ring is round 1');
+  setNow(gget(w).snooze - MIN); gdone(w, gget(w).snooze, 'awake');
+
+  // the sums unlock an edit, and turning guard off drops a pending check
+  setNow(at4 + 2 * DAY);
+  gdone(w, at4 + 2 * DAY, 'stop', { mission: 1 });
+  gv = gset(w, { hard: 1 }, { mission: 1 });
+  eq([gitem(gv, w).guard, gitem(gv, w).hard, gitem(gv, w).chk, gitem(gv, w).snooze], [0, 1, 0, 0], 'hard below 2 turns guard off');
+  ok(gdone(w, at4 + 2 * DAY, 'snooze').reason === undefined);
+
+  // a pause or a skip taken with the sums during a check ends the check
+  for (const [i, patch] of [{ pauseTo: '2027-01-02' }, { skipNext: 1 }].entries()) {
+    const day = kst(2026, 12, 28 + 7 * i, 7);
+    const id = gadd({ t: '07:00', days: 127, guard: 1 });
+    setNow(day);
+    gdone(id, day, 'stop', { mission: 1 });
+    gset(id, patch, { mission: 1 });
+    eq([gget(id).chk, gget(id).snooze], [0, 0], 'no check left: ' + JSON.stringify(patch));
+    later(2 * HOUR);
+    ok(gdo('alarmDel', { id }).stored === undefined, 'and not locked');
+  }
+
+  // a one-time alarm stays on until the check is over
+  setNow(kst(2027, 1, 3, 6, 0));
+  const once = gadd({ t: '07:00', guard: 1 });
+  setNow(kst(2027, 1, 3, 7, 0));
+  gdone(once, clock, 'stop', { mission: 1 });
+  eq([gget(once).on, gget(once).chk], [1, 1]);
+  setNow(gget(once).snooze - MIN);
+  gdone(once, gget(once).snooze, 'awake');
+  eq([gget(once).on, gget(once).chk, gget(once).fires], [0, 0, []], 'then off');
+  ok(gdo('alarmDel', { id: once }).stored === undefined, 'and free again');
+
+  // 오늘 끄기 pressed within 8 h of a ring leaves a guard alarm ringing
+  gdo('alarmDel', { id: w }, {});
+  const h = gadd({ t: '07:00', days: 127, guard: 1 });
+  setNow(kst(2027, 1, 9, 23, 30));
+  const morning = kst(2027, 1, 10, 7);
+  gv = goff({ on: 1, to: '2027-01-12' });
+  eq(gitem(gv, h).fires[0], morning, 'pressed 7.5 h before: it rings');
+  eq(gitem(gv, h).fires[1], kst(2027, 1, 12, 7), 'the one after is left out');
+  eq(gitem(gv, plain).fires[0], kst(2027, 1, 12, 9), 'the other alarms are all off');
+  // pressed again, longer: the first press still counts for what it covered
+  later(5 * HOUR);
+  gv = goff({ on: 1, to: '2027-01-14' });
+  eq(gv.ps, [{ p: kst(2027, 1, 9, 23, 30), u: kst(2027, 1, 12, 0) }, { p: clock, u: kst(2027, 1, 14, 0) }], 'the presses are in the view');
+  eq(gitem(gv, h).fires.slice(0, 2), [morning, kst(2027, 1, 14, 7)], 'extended at 4:30: today still rings');
+  // the unanswered ring outlives the window's tidying
+  setNow(morning + MIN);
+  gv = goff({ on: 0 });
+  eq(gitem(gv, h).fires[0], morning, '다시 켜기 keeps it');
+  setNow(morning + 3 * HOUR);
+  gset(plain, { label: 'x' });
+  eq(gget(h).live, morning, 'a write hours later keeps the guard ring live');
+  gdone(h, morning, 'stop', { mission: 1 });
+  setNow(gget(h).snooze - MIN);
+  goff({ on: 1 });
+  eq(gget(h).chk, 1, '오늘 끄기 does not end a pending check');
+  eq(gget(h).fires[0], gget(h).snooze);
+  gdone(h, gget(h).snooze, 'awake');
+  goff({ on: 0 });
+
+  // 알람 module off is refused while a guard alarm is locked
+  setNow(kst(2027, 1, 20, 23, 0));
+  refuses(() => web(g, 'setModules', { alarm: 0 }), /busy: .*(잠결|sleep-proof)/i, 'web');
+  let pv = dev(g.pc, 'put', 'modules', { alarm: 0, vim: 0 });
+  eq([pv.stored, pv.reason, pv.value.alarm, pv.value.vim], [true, 'guard', 1, 0], 'a device put keeps it on');
+  web(g, 'setModules', { vim: 1 });
+  setNow(kst(2027, 1, 21, 7, 0));
+  gdone(h, clock, 'stop', { mission: 1 });
+  setNow(gget(h).snooze - MIN);
+  gdone(h, gget(h).snooze, 'awake');
+  setNow(kst(2027, 1, 21, 12, 0));   // 19 h before the next ring
+  web(g, 'setModules', { alarm: 0 });
+  eq(dev(g.pc, 'get', 'modules').value.alarm, 0, 'unlocked: it goes off');
+}
+
 console.log('alarms test: ' + checks + ' checks passed');

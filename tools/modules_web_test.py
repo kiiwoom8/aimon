@@ -32,7 +32,7 @@ window.__armed = 4;
 var base = Date.now();
 window.__view = function () { return {now: Date.now(), seq: 5, tz: 'Asia/Seoul', phone: 1, armed: __armed,
   off: window.__offUntil || 0,
-  items: __alarms.map(function (i) { var o = Object.assign({}, i), skips = i.skips || [], until = Math.max(i.pause || 0, window.__offUntil || 0);
+  items: __alarms.map(function (i) { var o = Object.assign({}, i), skips = i.skips || [], until = i.guard ? i.pause || 0 : Math.max(i.pause || 0, window.__offUntil || 0);
     var all = i.on && i.in !== undefined ? (i.days ? [0, 1, 2, 3, 4, 5, 6, 7] : [0]).map(function (n) { return base + i.in + n * 86400000; }) : [];
     o.fires = all.filter(function (f) { return skips.indexOf(f) < 0 && (f >= until || i.kind === 'timer'); }); o.skips = skips.slice(); o.skip = skips[0] || 0; return o; })}; };
 window.__midnight = function (key) { return new Date(key + 'T00:00:00').getTime(); };
@@ -204,6 +204,35 @@ def muted_today(browser):
     pg.click(shelf + '[data-al-unskip]')
     d = calls(pg, 'alarmSet')[-1]['args'][0]
     check(d['patch'] == {'skipNext': 0, 'skipAt': at} and not vis(pg, '#alarmShelf'), 'a one-time alarm off before its time today is listed and comes back: %s' % d)
+    ctx.close()
+
+
+def guard(browser):
+    """잠결 끄기 방지: a switch in the editor; from 8 h before a ring the page offers no 끄기 and says where to do it."""
+    ctx, pg = open_page(browser)
+    pg.evaluate("__alarms = __alarms.slice(0, 1); __alarms[0].days = 127; __alarms[0].guard = 1; __alarms[0].hard = 2; __alarms[0].in = 10 * 3600000; showSection('alarm')")
+    row = '[data-al=a00000001] '
+    check(pg.locator(row + '[data-al-skip]').count() == 1 and pg.is_enabled(row + '[data-al-on]'), 'more than 8 h ahead: free')
+    pg.click(row + '[data-al-edit]')
+    check(pg.is_checked('#alGuard'), 'the editor shows the switch on')
+    pg.select_option('#alHard', '1')
+    check(not pg.is_checked('#alGuard'), 'no sums, no guard')
+    pg.click('#alEdit .al-opt:has(#alGuard) .sw')
+    check(pg.input_value('#alHard') == '2', 'guard asks the sums')
+    pg.click('#alEdit [data-al-cancel]')
+    pg.evaluate("__alarms[0].in = 3600000; alLoad()")
+    check(pg.locator(row + '[data-al-skip]').count() == 0 and pg.locator('#alarmHead [data-al-skip]').count() == 0, 'locked: no 끄기')
+    check(pg.is_disabled(row + '[data-al-on]') and '휴대폰에서' in pg.inner_text(row) and '휴대폰에서' in pg.inner_text('#alarmHead'), 'locked: says where')
+    pg.click(row + '[data-al-menu]')
+    check(pg.locator('#alDlg [data-al-pick=del], #alDlg [data-al-pick=off], #alDlg [data-al-pick=skip]').count() == 0 and pg.locator('#alDlg [data-al-pick=edit]').count() == 1, 'the menu: edit and copy only')
+    pg.click('#alDlg [data-al-pick=close]')
+    pg.click(row + '[data-al-edit]')
+    check(pg.locator('#alEdit [data-al-del]').count() == 0, 'no delete in the editor')
+    pg.click('#alEdit [data-al-cancel]')
+    pg.click('[data-al-all="1"]')
+    pg.click('#alDlg [data-al-pick=today]')
+    pg.evaluate("window.__offUntil = Date.now() + 2 * 86400000; alLoad()")
+    check('잠결 끄기 방지 알람' in pg.inner_text('#alarmOff'), 'all off names the ring that stays: ' + pg.inner_text('#alarmOff'))
     ctx.close()
 
 
@@ -796,7 +825,7 @@ def main():
     URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for f in (modules, links, muted_today, alarms, alarm_reveal, alarm_keep, clocks, real, icons, looks, snip):
+        for f in (modules, links, muted_today, guard, alarms, alarm_reveal, alarm_keep, clocks, real, icons, looks, snip):
             f(browser)
         browser.close()
     srv.shutdown()

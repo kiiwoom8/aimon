@@ -658,10 +658,16 @@ var API_ = {
       }
       if (path === 'pet') val = petKeep_(cur, val, me.account);   // a PC from before a key was added writes the document without it: the stored value stays
       if (path === 'modules') val = modulesKeep_(cur, val);   // a build from before 일정 알림 / 날씨 기분 must not wipe their keys
+      /* 알람 off would silence a locked 잠결 끄기 방지 alarm: the switch stays on, the rest is stored (not `stored: false`, which a device
+         answers by sending the same again at once) */
+      var guarded = path === 'modules' && val && val.alarm === 0 && !(cur && cur.value && cur.value.alarm === 0) && alarmAnyLocked_(me.account);
+      if (guarded) val.alarm = 1;
       var n = bump_(me.account);
       var doc = { seq: n, value: val, at: Date.now(), by: me.device };
       write_(docKey_(me.account, path), doc);
-      return { stored: true, seq: n, value: doc.value, at: doc.at, by: doc.by };
+      var out = { stored: true, seq: n, value: doc.value, at: doc.at, by: doc.by };
+      if (guarded) out.reason = 'guard';
+      return out;
     });
   },
 
@@ -2095,6 +2101,7 @@ var WEB_ = {
     if (!Object.keys(clean).length) return status_(s.a);
     locked_(function () {
       var cur = read_(docKey_(s.a, 'modules')), val = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
+      if (clean.alarm === 0 && val.alarm !== 0 && alarmAnyLocked_(s.a)) throw alarmErr_('busy', 'guard');
       /* only the keys changed here: a key no device wrote yet stays each PC's own until it syncs */
       Object.keys(clean).forEach(function (k) { val[k] = clean[k]; });
       val.by = 'web';

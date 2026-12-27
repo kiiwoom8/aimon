@@ -913,6 +913,14 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
   alarm's `since` takes its end, so a hard alarm's `live` (no time limit) never finds a silenced ring. A ring between 다시 켜기 and a new 오늘 끄기 is not
   in either window (a hard alarm that rang meanwhile rings on). At most 8 windows. A one-time alarm inside the window stays on and silent, and the
   settling turns it off an hour after its time as for any unanswered one-time alarm.
+- **잠결 끄기 방지** (`guard` 0/1, default 0, `alarm` items only; 2026-12-27):
+  - `guard:1` forces `hard` 2; a patch of `hard` below 2 turns it off (and drops a pending check). The view row has `guard`, `chk`, `act`, `actw` (when it was pressed), `actby` (device).
+  - **Answering:** `alarmDone` `snooze` is refused (`stored:false, reason:'mission'`). `stop` needs `mission:1` (the sums) or `mission:2` (비상 해제, a 30 s hold on the phone).
+  - **Awake check:** a stop sets `snooze` = press + 7 min and `chk` 1..3; the alarm rings at `snooze` unless `act:'awake'` (`at` = `snooze`, within 10 s) is pressed in the 125 s before it. A refused `awake` answers `reason:'stale'`, and the phone rings the check. After the stop of the third check ring nothing more waits. A replayed stop of an earlier ring changes nothing. 오늘 끄기 never leaves out a pending check.
+  - **Lock:** from 8 h before a ring until it and its check are over, `alarmDel`, and a set of `on:0`, `skipNext:1`, `pauseTo`, `t`, `days`, `at`, `dev`, `hard`, `hol` or `guard:0`, need `mission:1` (top level of the request), else `reason:'guard'`. It is judged at the press time `w`. Unchanged values in a full patch are dropped, not refused. Turning a ring back on (`on:1`, `skipNext:0`, `pauseTo:''`, 다시 켜기) never needs it. While any guard alarm is locked the account's `tz` stays (an add or edit from another zone moves no ring; a set of that alarm with `mission:1` may move it). A pause or skip taken with the sums during a check ends the check.
+  - **오늘 끄기 / 모든 알람 끄기:** a guard alarm's ring `x` is left out only by a press `p` with `p + 8 h < x < u`; the view's `ps` `[{p,u}]` carries the presses so a phone offline can tell (at most 8 per window).
+  - **알람 모듈 off** is refused while a guard alarm is locked: `setModules` fails with `busy`; a device's `put` of `modules` is stored with `alarm` kept 1 and `reason:'guard'` (`stored:true`, so the PC does not retry in a loop).
+  - **What no server can stop, never promise it:** power off, force stop, uninstall, sign-out, total-silence DND.
 - **A change of when it rings** starts it afresh: nothing at or before that moment rings and a pending 다시 알림 goes. `on` = 1 of a past one-time alarm = the next time of `t`; of a timer = again
   with `mins`. A change of `t`, `days` or `hol` clears `skip`.
 - **Two devices answering one ring:** stop > snooze > auto = missed; a higher one replaces a lower (a stop ends the other device's 다시 알림), a lower or equal one changes nothing. `stop` may name

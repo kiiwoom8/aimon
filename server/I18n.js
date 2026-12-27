@@ -271,6 +271,7 @@ var MSG_ROWS_ = [
   ['alarms.none', '그 알람을 찾지 못했어요', 'That alarm was not found', 'そのアラームが見つかりません'],
   ['alarms.req', '알람에는 요청 번호가 필요해요 (영문·숫자 8~64자)', 'An alarm change needs a request id (8-64 of A-Z a-z 0-9 _ -)', 'アラームの変更にはリクエスト番号が必要です（英数字8〜64文字）'],
   ['alarms.label', '알람 이름은 {c}자까지예요', 'An alarm name is up to {c} characters', 'アラームの名前は{c}文字までです'],
+  ['alarms.guard', '잠결 끄기 방지 알람이 곧 울려요. 그 알람을 폰에서 먼저 끄면 알람 모듈을 끌 수 있어요', 'A sleep-proof alarm rings soon. Turn that alarm off on the phone first, then the alarm module', '寝ぼけ防止アラームがもうすぐ鳴ります。先にスマホでそのアラームをオフにしてから、アラームモジュールをオフにしてください'],
   ['alarms.patch', '알람 설정이 올바르지 않아요', 'The alarm setting is not valid', 'アラームの設定が正しくありません'],
   ['plus.days', '기간은 0~{n}일이에요', 'The period is 0 to {n} days', '期間は0〜{n}日です'],
 ];

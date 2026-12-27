@@ -7,10 +7,14 @@
  * Item: {id, kind 'alarm'|'timer', label, on, t 'HH:MM', days (bit 0 Monday .. bit 6 Sunday, 0 = once), at (once / timer: ms),
  *   mins (timer), dev, rise, hol, snz, skips (the fires left out one by one, 오늘만 끄기; a document from before 2026-12-27 has one, `skip`), since (nothing at or before it rings), ack + act (the last
  *   fire answered and how), org (the fire a chain of 다시 알림 began with), snooze, autos, rev (document seq of the last edit),
- *   pf + pu (the repeating alarm's own pause, 기간 정해 끄기: nothing rings from pf until pu, then it rings again by itself)}
- * off [{from, until, w}]: 오늘 끄기 (alarmOff), the account's one switch: no alarm (timers ring) rings from `from` until `until`, the
+ *   pf + pu (the repeating alarm's own pause, 기간 정해 끄기: nothing rings from pf until pu, then it rings again by itself),
+ *   guard (잠결 끄기 방지, alarms only: always hard 2, no 다시 알림, a stop is followed by an awake check, edits that silence it ask the
+ *   sums within 8 h of a ring), chk (1..3 while a check is pending; `snooze` is then when it rings again), actw + actby (when and
+ *   on which device the last answer was pressed)}
+ * off [{from, until, w, ps [{p, u}]}]: 오늘 끄기 (alarmOff), the account's one switch: no alarm (timers ring) rings from `from` until `until`, the
  *   next local 0:00 when it was set (or 0:00 of the day `to`), so it ends by itself with no write; 다시 켜기 sets `until` to that moment.
  *   A window stays an hour past its end (ALARMS_.LATE_MS, as long as a fire is listed late), so a ring it left out never comes back late.
+ *   `ps` are its presses (at most ALARMS_.PRESSES): a guard alarm's fire x is left out only by a press with p + 8 h < x < u.
  * Every quiet change (skipNext, pauseTo, alarmOff) counts from when it was pressed (`w`, an offline phone sends it later): a ring between the
  *   press and its arrival is left out, or rings, as the phone that was pressed has it; what was pressed last wins.
  * `fires` always lists the rings after a quiet window too: a phone that is offline when a pause ends still rings. */
@@ -19,7 +23,8 @@ var ALARMS_ = {
   MAX: 30, LABEL: 60, TEXT: 200, FIRES: 16, REQ_KEEP: 30, LATE_MS: 3600000, AUTOS: 3,
   MIN_MINS: 1 / 12, MAX_MINS: 7 * 1440, FUTURE_MS: 2 * 366 * 86400000, TZ: 'Asia/Seoul',
   QUIET_DAYS: 92,
-  RANK: { auto: 1, missed: 1, snooze: 2, stop: 3 }
+  LOCK_MS: 8 * 3600000, CHECKS: 3, CHECK_MS: 7 * 60000, ASK_MS: 125000, PRESSES: 8, SAME_MS: 10000,
+  RANK: { auto: 1, missed: 1, snooze: 2, stop: 3, awake: 3 }
 };
 
 /* Public holidays of Korea, 우주항공청 공고 제2026-0078호 "2027년 월력요항" (2026-06-29). A day outside the table rings. */
@@ -93,7 +98,12 @@ function alarmUntil_(to, now, tz) {
 /* whether a quiet window leaves the fire at ms out: 오늘 끄기 (`off`) or the alarm's own pause; timers always ring */
 function alarmOffAt_(it, ms, off) {
   if (it.kind !== 'alarm') return false;
-  return (ms >= it.pf && ms < it.pu) || (!!off && off.some(function (w) { return ms >= w.from && ms < w.until; }));
+  if (ms >= it.pf && ms < it.pu) return true;
+  if (!off || (it.chk && ms === it.snooze)) return false;   // a pending awake check is never left out
+  return off.some(function (w) {
+    // 오늘 끄기 pressed within 8 h of a guard alarm's ring does not silence it
+    return it.guard ? w.ps.some(function (q) { return ms > q.p + ALARMS_.LOCK_MS && ms < q.u; }) : ms >= w.from && ms < w.until;
+  });
 }
 
 /* the times an item rings, ascending: the next ALARMS_.FIRES and the unanswered ones of the last hour */
@@ -139,7 +149,7 @@ function alarmLive_(it, now, tz, off) {
 /* the next regular times of an alarm, whatever is skipped or quiet (`it`'s own pause and `off` count only when `off` is given) */
 function alarmBase_(it, now, tz, off) {
   return alarmFires_({ on: 1, kind: 'alarm', days: it.days, at: it.at, t: it.t, hol: it.hol, ack: now, since: now, snooze: 0, skips: [],
-    pf: off ? it.pf : 0, pu: off ? it.pu : 0 }, now, tz, off);
+    guard: it.guard, pf: off ? it.pf : 0, pu: off ? it.pu : 0 }, now, tz, off);
 }
 function alarmRegular_(it, now, tz, off) { return alarmBase_(it, now, tz, off)[0] || 0; }
 
@@ -176,14 +186,18 @@ function alarmsDoc_(aid) {
   var v = docValue_(aid, 'alarms') || {}, items = [];
   (Array.isArray(v.items) ? v.items : []).forEach(function (it) {
     if (!it || !/^a[0-9a-f]{8}$/.test(String(it.id)) || !alarmTime_(it.t)) return;
-    ['on', 'days', 'at', 'mins', 'rise', 'hol', 'snz', 'since', 'ack', 'org', 'snooze', 'autos', 'rev', 'pf', 'pu'].forEach(function (k) { it[k] = Number(it[k]) || 0; });
+    ['on', 'days', 'at', 'mins', 'rise', 'hol', 'snz', 'since', 'ack', 'org', 'snooze', 'autos', 'rev', 'pf', 'pu', 'guard', 'chk', 'actw'].forEach(function (k) { it[k] = Number(it[k]) || 0; });
     it.hard = Number(it.hard) || 0; it.pre = it.pre === undefined ? 30 : Number(it.pre);
     it.skips = (Array.isArray(it.skips) ? it.skips : [it.skip]).map(Number).filter(function (x) { return x > 0; });
     delete it.skip;
-    it.label = String(it.label || ''); it.act = String(it.act || '');
+    it.label = String(it.label || ''); it.act = String(it.act || ''); it.actby = String(it.actby || '');
     items.push(it);
   });
-  var off = (Array.isArray(v.off) ? v.off : []).map(function (w) { return { from: Number(w && w.from) || 0, until: Number(w && w.until) || 0, w: Number(w && (w.w || w.from)) || 0 }; })
+  var off = (Array.isArray(v.off) ? v.off : []).map(function (w) {
+    var o = { from: Number(w && w.from) || 0, until: Number(w && w.until) || 0, w: Number(w && (w.w || w.from)) || 0 };
+    o.ps = (w && Array.isArray(w.ps) ? w.ps : [{ p: o.from, u: o.until }]).map(function (q) { return { p: Number(q && q.p) || 0, u: Number(q && q.u) || 0 }; });
+    return o;
+  })
     .filter(function (w) { return w.until > w.from; });
   return { tz: alarmTz_(v.tz) || ALARMS_.TZ, items: items, reqs: Array.isArray(v.reqs) ? v.reqs.map(String) : [], off: off };
 }
@@ -210,12 +224,13 @@ function alarmsView_(aid) {
   var items = alarmSettle_(doc.items, now).map(function (it) {
     var paused = alarmPaused_(it, now), skips = it.skips.filter(function (x) { return x > now; }), row = { id: it.id, kind: it.kind, label: it.label, on: it.on, t: it.t, days: it.days, at: it.at, mins: it.mins, dev: it.dev, rise: it.rise,
       hol: it.hol, snz: it.snz, hard: it.hard, pre: it.pre, skip: skips[0] || 0, skips: skips, since: it.since, ack: it.ack, snooze: it.snooze, autos: it.autos, rev: it.rev,
+      guard: it.guard, chk: it.chk, act: it.act, actw: it.actw, actby: it.actby,
       tone: it.tone || null, fires: alarmFires_(it, now, doc.tz, doc.off), live: alarmLive_(it, now, doc.tz, doc.off), pause: paused };
     if (it.on && it.kind === 'alarm' && (paused || offUntil)) row.base = alarmBase_(it, now, doc.tz);   // its rings without the quiet windows: 다시 켜기 works offline
     return row;
   });
   return { now: now, seq: d ? Number(d.seq) || 0 : 0, tz: doc.tz, max: ALARMS_.MAX, phone: phone, armed: armed,
-    off: offUntil, items: items };
+    off: offUntil, ps: doc.off.reduce(function (l, w) { return l.concat(w.ps.filter(function (q) { return q.u > now; })); }, []), items: items };   // ps: the presses, for a phone offline (guard)
 }
 
 function alarmsSeq_(aid) { var d = read_(docKey_(aid, 'alarms')); return d ? Number(d.seq) || 0 : 0; }
@@ -343,6 +358,16 @@ function alarmApply_(it, p, now, tz, aid, pressed) {
     it.dev = p.dev; any = true;
   }
   if (p.hard !== undefined) { it.hard = alarmInt_(p.hard, 0, 2); any = true; }
+  if (p.guard !== undefined) {
+    k = alarmInt_(p.guard, 0, 1);
+    if (k && it.kind === 'timer') throw alarmErr_('invalid_argument', 'patch');
+    it.guard = k; any = true;
+    if (k) it.hard = 2;   // so a build that does not know `guard` still asks its sums
+  } else if (it.guard && it.hard < 2) it.guard = 0;
+  if (!it.guard && it.chk) {   // the awake check goes with the option; the ring it followed was stopped already
+    it.chk = it.snooze = 0;
+    if (it.kind === 'alarm' && !it.days) it.on = 0;
+  }
   if (p.pre !== undefined) {
     k = Number(p.pre);
     if ([0, 15, 30, 60, 120].indexOf(k) < 0) throw alarmErr_('invalid_argument', 'patch');
@@ -387,13 +412,13 @@ function alarmApply_(it, p, now, tz, aid, pressed) {
     if (it.days) it.at = 0;
     when = moved || it.on !== wasOn;
   }
-  if (when) { it.since = moved ? now : pressed; it.ack = it.snooze = it.org = it.autos = it.pf = it.pu = 0; it.skips = []; it.act = ''; }
+  if (when) { it.since = moved ? now : pressed; it.ack = it.snooze = it.org = it.autos = it.pf = it.pu = it.chk = it.actw = 0; it.skips = []; it.act = it.actby = ''; }
   if (p.skipNext !== undefined && it.kind === 'alarm') {
     k = alarmInt_(p.skipNext, 0, 1);
     if (it.days) {   // alarmDo_ checked skipAt; 되돌리기 (0) takes back that one, or all still ahead when it was pressed
       c = p.skipAt !== undefined ? Number(p.skipAt) : k ? alarmRegular_(it, pressed, tz) : 0;
       alarmSkips_(it, k ? it.skips.concat(c || []) : it.skips.filter(function (x) { return x <= pressed || (c && x !== c); }));
-    } else if (k) { it.on = 0; it.snooze = 0; }
+    } else if (k) { it.on = 0; it.snooze = it.chk = 0; }
     else if (it.at > pressed) it.on = 1;
     any = true;
   }
@@ -406,18 +431,32 @@ function alarmApply_(it, p, now, tz, aid, pressed) {
 
 /* how a fire ended on a device. The higher act wins for one fire (a stop after another device's 다시 알림 stops that too); an
    older or weaker answer changes nothing. `w` = when it was pressed (an answer kept offline), so both sides work out one
-   다시 알림 time; `mins` = the length picked at the ring (1-60, else the alarm's snz). Returns whether anything changed. */
-function alarmDone_(doc, it, at, act, w, now, mins) {
+   다시 알림 time; `mins` = the length picked at the ring (1-60, else the alarm's snz). Returns whether anything changed.
+   A guard alarm takes no 다시 알림; its stop sets `snooze` 7 minutes on and `chk`, and `awake` (pressed from 2 minutes before that)
+   ends it, up to ALARMS_.CHECKS rounds. */
+function alarmDone_(doc, it, at, act, w, now, mins, by) {
+  if (it.chk && Math.abs(at - it.snooze) <= ALARMS_.SAME_MS) at = it.snooze;   // the pending check, as a phone's clock has it
   if (!ALARMS_.RANK[act] || !(at > 0) || (at > now + 60000 && at !== it.snooze)) throw alarmErr_('invalid_argument', 'patch');
   if (it.hard && (act === 'auto' || act === 'missed')) return false;
+  var pressed = alarmPressed_(w, now);
+  if (it.guard && act === 'snooze') return false;
+  if (act === 'awake' && !(it.chk > 0 && at === it.snooze && pressed >= at - ALARMS_.ASK_MS && pressed < at)) return false;
+  if (it.chk && act === 'stop' && it.snooze > at) return false;   // a replayed stop of an earlier ring leaves the check pending
   var live = alarmLive_(it, now, doc.tz, doc.off);
   if (live && at < live) return false;
-  var chain = act === 'stop' && at === it.org && it.snooze > 0;   // the stop of the fire the pending 다시 알림 comes from
+  var chain = !it.chk && act === 'stop' && at === it.org && it.snooze > 0;   // the stop of the fire the pending 다시 알림 comes from
   if (!chain && (at <= it.since || at < it.ack || (at === it.ack && ALARMS_.RANK[act] <= (ALARMS_.RANK[it.act] || 0)))) return false;
+  // a ring that is not the check's own starts the rounds afresh
+  var rounds = act === 'stop' && at === it.snooze ? it.chk : 0;
   if (at !== it.ack && at !== it.snooze && !chain) { it.org = at; it.autos = 0; }
   it.ack = Math.max(it.ack, at);
-  it.act = act;
-  it.snooze = 0;
+  it.act = act; it.actw = pressed; it.actby = String(by || '');
+  it.snooze = it.chk = 0;
+  if (it.guard && act === 'stop' && rounds < ALARMS_.CHECKS) {
+    it.autos = 0; it.chk = rounds + 1; it.on = 1;
+    it.snooze = Math.max(pressed, at) + ALARMS_.CHECK_MS;
+    return true;
+  }
   if (act === 'auto') it.autos++;
   if (act === 'snooze' || (act === 'auto' && it.autos <= ALARMS_.AUTOS)) {
     if (act === 'snooze') it.autos = 0;
@@ -449,26 +488,59 @@ function alarmOffSet_(doc, on, pressed, until, least) {
   if (!on) {
     if (!live) return false;
     live.until = Math.max(pressed, live.from); live.w = pressed;
+    alarmOffCap_(live, live.until);
     return true;
   }
   if (live) {
     if (live.until === until || (least && live.until > until)) return false;
+    if (until > live.until) {   // longer is a press of its own; the oldest but one goes (a ring it alone left out then rings)
+      live.ps.push({ p: pressed, u: until });
+      if (live.ps.length > ALARMS_.PRESSES) live.ps.splice(1, 1);
+    } else alarmOffCap_(live, until);
     live.until = until; live.w = pressed;   // set again, for longer or shorter
     return true;
   }
-  doc.off.push({ from: pressed, until: until, w: pressed });
+  doc.off.push({ from: pressed, until: until, w: pressed, ps: [{ p: pressed, u: until }] });
   return true;
 }
+function alarmOffCap_(w, until) { w.ps.forEach(function (q) { q.u = Math.min(q.u, until); }); }
 
 /* A window an hour over is dropped (no fire that old is listed late); `since` then holds what it left out, so a hard alarm's
    unanswered-fire search (alarmLive_, no time limit) never finds a ring the window kept silent. At most 8 windows. */
 function alarmOffTidy_(doc, now) {
-  var keep = [];
+  var keep = [], held = doc.items.some(function (x) { return x.guard && alarmLive_(x, now, doc.tz, doc.off) > 0; });   // `since` would end that ring
   doc.off.forEach(function (w, k) {
-    if (w.until > now - ALARMS_.LATE_MS && k >= doc.off.length - 8) { keep.push(w); return; }
+    if (held || (w.until > now - ALARMS_.LATE_MS && k >= doc.off.length - 8)) { keep.push(w); return; }
     doc.items.forEach(function (x) { if (x.kind === 'alarm' && x.since < w.until) x.since = w.until; });
   });
   doc.off = keep;
+}
+
+/* 잠결 끄기 방지: whether a guard alarm is within 8 h of a ring (or ringing, or a check is pending) at `when` */
+function alarmLocked_(it, when, tz, off) {
+  if (!it.guard || !it.on) return false;
+  if (it.snooze > it.ack || alarmLive_(it, when, tz, off)) return true;
+  return alarmFires_(it, when, tz, off).some(function (x) { return x <= when + ALARMS_.LOCK_MS; });
+}
+function alarmAnyLocked_(aid) {
+  var doc = alarmsDoc_(aid), now = Date.now();
+  return doc.items.some(function (x) { return alarmLocked_(x, now, doc.tz, doc.off); });
+}
+
+/* a patch of a locked alarm without the fields that only repeat what is stored (an editor sends them all; `t` alone would start
+   the alarm afresh), and whether what is left can silence or move a ring */
+function alarmUnchanged_(it, patch) {
+  var out = Object.assign({}, patch);
+  ['t', 'days', 'dev', 'hard', 'hol', 'guard'].forEach(function (k) {
+    if (out[k] !== undefined && String(out[k]) === String(it[k])) delete out[k];
+  });
+  if (out.at && (it.days || Math.floor(Number(out.at) / 60000) * 60000 === it.at)) delete out.at;
+  return out;
+}
+function alarmSilences_(it, patch) {
+  return ['t', 'days', 'at', 'dev', 'hard', 'hol'].some(function (k) { return patch[k] !== undefined; }) ||
+    (patch.on !== undefined && !Number(patch.on)) || (patch.guard !== undefined && !Number(patch.guard)) ||
+    Number(patch.skipNext) === 1 || (patch.pauseTo !== undefined && patch.pauseTo !== '');
 }
 
 /* one change, op 'add' | 'set' | 'del' | 'done' | 'off'; the answer is the view */
@@ -485,7 +557,9 @@ function alarmDo_(aid, by, op, a) {
       pressed = alarmPressed_(a.w, now), quiet = op === 'set' && !Object.keys(patch).some(function (k) { return ['on', 'skipNext', 'skipAt', 'pauseTo'].indexOf(k) < 0; });
     var stale = function () { view = alarmsView_(aid); view.stored = false; view.reason = 'stale'; return view; };
     // a skip, a pause or the switch is no edit of when it rings: on a trip it never moves the account's zone
-    if (op === 'add' || (op === 'set' && !quiet)) doc.tz = zone;
+    // nor does anything while a 잠결 끄기 방지 alarm is locked: its ring would move with the zone (a set of that alarm with the sums still may)
+    var held = doc.items.some(function (x) { return alarmLocked_(x, pressed, doc.tz, doc.off); });
+    if (!held && (op === 'add' || (op === 'set' && !quiet))) doc.tz = zone;
     if (op === 'off') {
       if ([0, 1].indexOf(a.on) < 0) throw alarmErr_('invalid_argument', 'patch');
       until = a.on ? alarmUntil_(a.to === undefined ? alarmDay_(pressed, 1, zone).key : a.to, pressed, zone) : 0;
@@ -498,15 +572,26 @@ function alarmDo_(aid, by, op, a) {
       if (timer ? p.mins === undefined : !p.t && !p.at) throw alarmErr_('invalid_argument', 'patch');
       do id = 'a' + random_().slice(0, 8); while (doc.items.some(function (x) { return x.id === id; }));
       it = { id: id, kind: timer ? 'timer' : 'alarm', label: '', on: 1, t: '00:00', days: 0, at: 0, mins: 0, dev: 'auto', rise: 1, hol: 0, snz: 5,
-        hard: 0, pre: 30, since: now, ack: 0, act: '', org: 0, snooze: 0, autos: 0, rev: 0, skips: [], pf: 0, pu: 0 };
-      ['t', 'days', 'at', 'mins', 'label', 'dev', 'rise', 'hol', 'snz', 'hard', 'pre', 'tone'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) q[k] = p[k]; });
+        hard: 0, pre: 30, guard: 0, chk: 0, actw: 0, actby: '', since: now, ack: 0, act: '', org: 0, snooze: 0, autos: 0, rev: 0, skips: [], pf: 0, pu: 0 };
+      ['t', 'days', 'at', 'mins', 'label', 'dev', 'rise', 'hol', 'snz', 'hard', 'pre', 'tone', 'guard'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) q[k] = p[k]; });
       alarmApply_(it, q, now, doc.tz, aid);
       doc.items.push(it);
     } else {
       doc.items.forEach(function (x) { if (x.id === String(a.id || '')) it = x; });
       if (!it && op === 'done') return alarmsView_(aid);   // deleted meanwhile: there is nothing left to stop
       if (!it) throw alarmErr_('not_found', 'none');
-      if (op === 'done' && it.hard === 2 && a.act === 'stop' && a.mission !== 1) { view = alarmsView_(aid); view.stored = false; view.reason = 'mission'; return view; }
+      var refused = function (why) { view = alarmsView_(aid); view.stored = false; view.reason = why; return view; };
+      // a stop asks the sums (mission 1), or a guard alarm's 30 s 비상 해제 (2); a guard alarm has no 다시 알림, and a phone that does not know
+      // that rings on when it is told 'mission'
+      if (op === 'done' && it.hard === 2 && a.act === 'stop' && a.mission !== 1 && !(it.guard && a.mission === 2)) return refused('mission');
+      if (op === 'done' && it.guard && a.act === 'snooze') return refused('mission');
+      if (op !== 'done' && a.mission !== 1 && alarmLocked_(it, pressed, doc.tz, doc.off)) {
+        if (op === 'del') return refused('guard');
+        patch = alarmUnchanged_(it, patch);
+        if (alarmSilences_(it, patch)) return refused('guard');
+        if (!Object.keys(patch).length) return alarmsView_(aid);
+      }
+      if (held && op === 'set' && !quiet && a.mission === 1 && alarmLocked_(it, pressed, doc.tz, doc.off)) doc.tz = zone;
       if (op === 'del') doc.items.splice(doc.items.indexOf(it), 1);
       else if (op === 'set') {
         if (quiet && pressed < now && it.since > pressed) return stale();   // edited after it was pressed
@@ -526,8 +611,9 @@ function alarmDo_(aid, by, op, a) {
           patch = Object.assign({}, patch, { pauseTo: until });
         }
         alarmApply_(it, patch, now, quiet && !it.days ? zone : doc.tz, aid, pressed);   // a past one-time alarm switched on: the next time where the user is
+        if (it.chk && a.mission === 1 && (patch.pauseTo || (patch.skipNext === 1 && it.days))) it.chk = it.snooze = 0;   // silenced with the sums: no check is left
       }
-      else if (!alarmDone_(doc, it, Math.floor(Number(a.at)), String(a.act || ''), a.w, now, Number(a.mins))) return alarmsView_(aid);
+      else if (!alarmDone_(doc, it, Math.floor(Number(a.at)), String(a.act || ''), a.w, now, Number(a.mins), by)) return a.act === 'awake' ? refused('stale') : alarmsView_(aid);   // a 깼어요 that did not count: that phone rings the check after all
     }
     var n = bump_(aid);
     if (op === 'add' || op === 'set') it.rev = n;
