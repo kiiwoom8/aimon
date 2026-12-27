@@ -416,6 +416,33 @@ static void trail_tests(void)
     go(0);
     CHECK(strcmp(trail(at, NULL, ""), "awake,phone") == 0);
 
+    // the phone's alarm, this PC back late: never a miss or a drop here
+    trail_fresh();
+    at = t_now - 2 * 3600000LL;
+    list("phone", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    CHECK(strcmp(trail(at, NULL, ""), "awake,phone") == 0);
+    trail_fresh();
+    at = t_now - 5 * 60000LL;
+    list("phone", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    list("phone", "alarm", 0, 2, at + 86400000LL, 0, 0, 0);   // the phone answered it
+    go(1000);
+    CHECK(strcmp(trail(at, NULL, ""), "awake,phone") == 0);
+
+    // armed says where it may ring: a change of that alone is a new line
+    trail_fresh();
+    at = t_now + 3600000;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    trace_armed(TRUE, TRUE);
+    CHECK(SAID(at, "armed", "dev=auto phone=1"));
+    list("auto", "alarm", 0, 1, at, 0, 0, 0);
+    trace_armed(TRUE, TRUE);
+    CHECK(SAID(at, "armed", "dev=auto phone=0") && strcmp(trail(at, NULL, ""), "armed,armed") == 0);
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    trace_armed(TRUE, TRUE);
+    CHECK(SAID(at, "armed", "dev=pc phone=0") && strcmp(trail(at, NULL, ""), "armed,armed,armed") == 0);
+
     // the PC came back too late: over an hour (no card), and 20 minutes (a card says missed)
     trail_fresh();
     at = t_now - 2 * 3600000LL;

@@ -144,6 +144,13 @@ class Reader(unittest.TestCase):
                 self.assertEqual(self.verdict(lines), "no-awake")
                 self.assertIn(step, self.text(lines))
 
+    def test_armed_only_is_the_phones_when_only_the_phone_could_have_rung(self):
+        for detail, want in (("dev=auto phone=1", "phone"), ("dev=auto phone=0", "no-awake"),
+                             ("dev=pc phone=1", "no-awake"), ("dev=all phone=1", "no-awake")):
+            with self.subTest(detail=detail):
+                armed = line(FIRE - 60 * MIN, "armed", "task=ok wake=1 " + detail)
+                self.assertEqual(self.verdict([armed]), want)
+
     def test_disarmed_is_off_and_left_to_the_phone_is_phone(self):
         lines = [normal()["armed"], line(FIRE - 60 * MIN, "disarmed", "why=list")]
         self.assertEqual(self.verdict(lines), "off")
