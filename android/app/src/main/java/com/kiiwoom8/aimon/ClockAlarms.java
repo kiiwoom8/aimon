@@ -666,6 +666,12 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         offered(offText(v == null ? null : Alarms.nextAlarm(v, now), now), Tx.t("AL_OFF_BACK"), () -> allOff(""));
     }
 
+    /** 복사: a second alarm like this one; while all alarms are off it says so (decision 6) */
+    private void copied(Alarms.Item it) {
+        listener.copyAlarm(it.copy());
+        noticeAllOff("");
+    }
+
     /** the switch of a row: a repeating alarm that is on asks how long, a paused one comes back, the rest just switch */
     private void switched(Alarms.Item it) {
         seenId = it.id;
@@ -697,7 +703,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         else if (it.on && at > 0) { words.add(Tx.t("CK_UNSTOPPED_STOP")); acts.add(() -> skipNext(it, at)); }   // one-time: 끄기 leaves its ring out, 되돌리기 takes it back
         else if (it.on) { words.add(Tx.t("CK_UNSTOPPED_STOP")); acts.add(() -> setOn(it, false)); }
         else { words.add(Tx.t("AL_OFF_BACK")); acts.add(() -> setOn(it, true)); }
-        words.add(Tx.t("AQ_COPY")); acts.add(() -> listener.copyAlarm(it.copy()));
+        words.add(Tx.t("AQ_COPY")); acts.add(() -> copied(it));
         words.add(Tx.t("NT_DELETE")); acts.add(() -> delete(it));
         String title = timeText(getContext(), it.t) + (it.label.isEmpty() ? "" : " " + it.label);
         new AlertDialog.Builder(getContext()).setTitle(title).setItems(words.toArray(new String[0]), (d, k) -> acts.get(k).run()).show();
@@ -1084,7 +1090,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         copy.setBackground(ui.ripple(0, 14));
         copy.setMinHeight(ui.px(48));
         copy.setGravity(Gravity.CENTER);
-        copy.setOnClickListener(v -> { commitLabel(); listener.copyAlarm(it.copy()); });
+        copy.setOnClickListener(v -> { commitLabel(); copied(it); });
         foot.addView(copy);
         foot.addView(new View(c), ui.weight(1));
         TextView fold = ui.text(Tx.t("CK_FOLD"), 14, t.ink2, false);
