@@ -41,8 +41,12 @@ final class ClockSheet extends FrameLayout {
         void patch(Alarms.Item item, JSONObject patch);
         /** after the undo time, or at once when the sheet closes */
         void delete(Alarms.Item item);
-        /** 오늘 끄기 (true) or 다시 켜기 (false) of every alarm of the account: one `alarmOff` */
-        default void offToday(boolean on) { }
+        /** a quiet change (오늘만 끄기, 기간 정해 끄기, 모든 알람 끄기 and their 되돌리기; Alarms.quiet): false when the list cannot take it */
+        default boolean quiet(String fn, JSONObject arg) { return false; }
+        /** a new alarm with the same settings */
+        default void copyAlarm(Alarms.Item item) { }
+        /** the system's setting screen for what keeps the phone from ringing */
+        default void openSetting(android.content.Intent setting) { }
         /** the system time picker; its answer comes back through picked() */
         void pickTime(int minuteOfDay);
         /** Select or clear the alarm's custom tone. */

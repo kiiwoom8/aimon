@@ -24,7 +24,7 @@ import java.util.TimeZone;
 public final class ClockActivity extends Activity implements ClockSheet.Listener {
     /** a change sent and not answered */
     private static final class Op {
-        final String kind;       // "add", "set", "del", "off" (오늘 끄기: patch {on})
+        final String kind;       // "add", "set", "del"
         final String id, text;   // the alarm; the words of a new one (an alarm: its time)
         final JSONObject patch;
         final boolean timer;     // a timer (its page shows it), not an alarm
@@ -39,10 +39,10 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     private ClockStopwatch stopwatch;
     private ClockWorld world;
     private boolean ended;
-    private static final int PICK_TONE = 4862;
+    private static final int PICK_TONE = 4862, SETTING = 4863;
     private static final int TONE_PART = 0, TONE_CHOOSE = 1, TONE_SAVED = 2, TONE_DEFAULT = 3;
     private android.widget.Toast prep;   // "preparing the sound" while a file is copied and hashed
-    private boolean picking;   // the file picker for an alarm sound is open
+    private boolean picking;   // the file picker for an alarm sound, or a settings screen, is open
     private String toneAlarmId = "";
     private Account.Id toneOwner;
     private final List<Op> ops = new ArrayList<>();
@@ -213,14 +213,8 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         List<Alarms.Item> list = new ArrayList<>();
         final long now = System.currentTimeMillis();
         long until = Alarms.offUntil(v, now);
-        boolean offOp = false;
-        for (Op op : ops) if (op.kind.equals("off")) {   // 오늘 끄기 on its way shows at once
-            offOp = true;
-            until = op.patch != null && op.patch.optInt("on") != 0 ? Alarms.nextMidnight(now, v.offset) : 0;
-        }
         for (Alarms.Item saved : v.items) {
             Alarms.Item it = saved.copy();
-            if (offOp) Alarms.applyOff(it, until);
             boolean gone = false;
             for (Op op : ops) {
                 if (!it.id.equals(op.id)) continue;
@@ -319,13 +313,35 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         } catch (Exception ignored) { }
     }
 
-    @Override public void offToday(boolean on) {
+    /* the kept view takes it at once and the call waits for the network; the list is redrawn by Alarms.watch */
+    @Override public boolean quiet(String fn, JSONObject arg) {
+        return !ended && Alarms.quiet(this, fn, arg);
+    }
+
+    @Override public void copyAlarm(Alarms.Item item) {
         try {
-            JSONObject a = Alarms.offArg(on);
-            send(new Op("off", "", "", new JSONObject().put("on", on ? 1 : 0), false), "alarmOff", a, why -> {
-                if (why != null && alarms != null && !ended) alarms.failed(why);
+            JSONObject al = new JSONObject().put("kind", "alarm").put("t", item.t).put("days", item.days).put("label", item.label)
+                    .put("hard", item.hard).put("pre", item.pre).put("snz", item.snz).put("hol", item.hol).put("dev", item.dev)
+                    .put("rise", item.rise ? 1 : 0);
+            if (item.tone != null) al.put("tone", new JSONObject().put("k", item.tone.key).put("n", item.tone.name)
+                    .put("s", item.tone.start).put("e", item.tone.end));
+            JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("tz", zone()).put("alarm", al);
+            final java.util.Set<String> before = new java.util.HashSet<>();
+            Alarms.View had = Alarms.cached(this);
+            if (had != null) for (Alarms.Item it : had.items) before.add(it.id);
+            final String hhmm = item.t;
+            send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
+                if (why != null && alarms != null && !ended) alarms.addFailed(why);
+                if (why == null) sayRing(null, hhmm, before);
             });
         } catch (Exception ignored) { /* plain values */ }
+    }
+
+    @Override public void openSetting(Intent setting) {
+        if (ended) return;
+        picking = true;   // the settings screen covers the sheet: onStop must not end it
+        try { startActivityForResult(setting, SETTING); }
+        catch (RuntimeException e) { picking = false; }
     }
 
     @Override public void delete(Alarms.Item item) {
@@ -399,7 +415,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == PICK_TONE) picking = false;
+        if (request == PICK_TONE || request == SETTING) picking = false;
         if (request != PICK_TONE || result != RESULT_OK || data == null || data.getData() == null || toneAlarmId.isEmpty()) return;
         final String id = toneAlarmId;
         final android.net.Uri uri = data.getData();

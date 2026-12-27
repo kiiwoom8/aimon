@@ -109,7 +109,7 @@ final class ClockUi {
         for (int i = 0; i < labels.length; i++) {
             final int k = i;
             TextView v = fit(chip(labels[i], i == chosen, x -> pick.accept(k)), 13);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(44), 1);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(48), 1);
             lp.rightMargin = i < labels.length - 1 ? px(5) : 0;
             row.addView(v, lp);
         }
