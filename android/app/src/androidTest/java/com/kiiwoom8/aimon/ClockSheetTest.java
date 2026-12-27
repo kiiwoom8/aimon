@@ -390,11 +390,14 @@ public class ClockSheetTest {
             tap(s, last);
             layout(s, 1080, 1600);
             View box = find(s, last);
-            while (box.getParent() != scroll.getChildAt(0)) box = (View) box.getParent();
+            View rows = ((ViewGroup) scroll.getChildAt(0)).getChildAt(2);   // under the warnings and the top bar, in the same scroll
+            assertTrue("the top bar scrolls with the rows", rows.getTop() > 0);
+            while (box.getParent() != rows) box = (View) box.getParent();
+            int top = rows.getTop() + box.getTop(), bottom = rows.getTop() + box.getBottom();
             assertTrue("scrolled to the opened row", scroll.getScrollY() > 0);
-            assertTrue("the row's top is in view", box.getTop() >= scroll.getScrollY());
-            assertTrue("the whole row, or its top when it is taller than the list", box.getTop() == scroll.getScrollY()
-                    || box.getBottom() <= scroll.getScrollY() + scroll.getHeight());
+            assertTrue("the row's top is in view", top >= scroll.getScrollY());
+            assertTrue("the whole row, or its top when it is taller than the list", top == scroll.getScrollY()
+                    || bottom <= scroll.getScrollY() + scroll.getHeight());
             int min = Math.round(44 * c.getResources().getDisplayMetrics().density) - 1;
             for (String word : new String[]{Tx.t("CK_DAYS").split(",")[0], Tx.t("CK_HARD1"), Tx.t("CK_FOLD"), Tx.t("NT_DELETE")})
                 assertTrue("44 dp to touch: " + word, find(s, word).getHeight() >= min);
@@ -402,8 +405,10 @@ public class ClockSheetTest {
             tap(s, Tx.t("CK_FOLD"));
             layout(s, 1080, 1600);
             View row = find(s, last);
-            while (row.getParent() != scroll.getChildAt(0)) row = (View) row.getParent();
-            assertTrue("the closed row is in view", row.getTop() >= scroll.getScrollY() && row.getBottom() <= scroll.getScrollY() + scroll.getHeight());
+            rows = ((ViewGroup) scroll.getChildAt(0)).getChildAt(2);
+            while (row.getParent() != rows) row = (View) row.getParent();
+            assertTrue("the closed row is in view", rows.getTop() + row.getTop() >= scroll.getScrollY()
+                    && rows.getTop() + row.getBottom() <= scroll.getScrollY() + scroll.getHeight());
         });
     }
 
@@ -609,7 +614,7 @@ public class ClockSheetTest {
         });
     }
 
-    /* two rings left out: each struck through with its own 되돌리기, the nearest also says what rings next */
+    /* two rings left out: each a struck time alone, with its own 되돌리기 on the same line */
     @Test public void leftOutRingsAreStruckThroughEachWithUndo() {
         final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
@@ -625,10 +630,15 @@ public class ClockSheetTest {
             assertTrue("the first left-out ring", struck(s[0], ClockAlarms.dayText(dayAt(4, 7, 0), 0, now)));
             assertTrue("the second", struck(s[0], ClockAlarms.dayText(dayAt(6, 7, 0), 0, now)));
             assertEquals("each has 되돌리기", 2, texts(s[0], Tx.t("AL_UNDO")).size());
-            String next = Tx.t("AQ_NEXT_IS", ClockAlarms.dayText(dayAt(3, 7, 0), 0, now), clock(c, "07:00"));
-            assertEquals("the nearest says what rings next", 1,
-                    all(s[0], v -> v instanceof TextView && ((TextView) v).getText().toString().endsWith(next)
-                            && ((TextView) v).getText() instanceof android.text.Spanned).size());
+            for (long gone : it.skips) {
+                String words = ClockAlarms.dayText(gone, 0, now) + " " + clock(c, "07:00");
+                List<View> found = texts(s[0], words);
+                assertEquals("the struck line is the time alone: " + words, 1, found.size());
+                View time = found.get(0), undo = ((ViewGroup) time.getParent()).getChildAt(1);
+                assertEquals(Tx.t("AL_UNDO"), ((TextView) undo).getText().toString());
+                assertTrue("on the same line, after it", undo.getLeft() >= time.getRight()
+                        && undo.getTop() <= time.getTop() && undo.getBottom() >= time.getBottom());
+            }
         });
     }
 
@@ -675,6 +685,10 @@ public class ClockSheetTest {
             page.noticeAllOff("b");
             page.setItems(both, new ArrayList<>(), 0);
             layout(s[0], 1080, 2200);
+            List<View> back = texts(s[0], Tx.t("AL_OFF_BACK"));
+            assertEquals("the notice has its own 다시 켜기, besides the one above the list", 2, back.size());
+            for (View v : back) assertTrue("it can be touched: " + v.getWidth() + "x" + v.getHeight(),
+                    v.getWidth() > 0 && v.getHeight() >= (int) (48 * c.getResources().getDisplayMetrics().density));
             List<View> lines = texts(s[0], Tx.t("AQ_OFF_BAR", ClockAlarms.dayText(dayAt(8, 8, 0), 0, now), clock(c, "08:00")));
             assertEquals("the row names this alarm's ring", 1, lines.size());
             View row = (View) lines.get(0).getParent().getParent();   // the line, the row's words, the row

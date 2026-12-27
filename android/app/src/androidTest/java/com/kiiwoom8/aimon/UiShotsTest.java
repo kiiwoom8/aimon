@@ -257,14 +257,15 @@ public class UiShotsTest {
     }
 
     /* the alarm page's quiet states at 360 dp, light and dark, ko and en, at both text sizes: rows with a ring left out and paused,
-       all off, one switched on while all are off, the editor, and the warning that the phone cannot ring */
+       all off, one switched on while all are off, the editor (at its top, and at its day presets and 공휴일), and the warning that the
+       phone cannot ring */
     @Test public void clockQuietStatesLightAndDark() throws Exception {
         final Context base = InstrumentationRegistry.getInstrumentation().getTargetContext();
         final File dir = folder(base);
         final Throwable[] failed = new Throwable[1];
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             try {
-                String[] scenes = {"rows", "alloff", "offnew", "editor", "warn"};
+                String[] scenes = {"rows", "alloff", "offnew", "editor", "presets", "warn"};
                 for (String lang : new String[]{"ko", "en"}) for (boolean night : new boolean[]{false, true}) for (int tsize : new int[]{0, 2}) {
                     Context c = themed(base, night, tsize);
                     Account.cache(c).edit().putString("pet", new JSONObject().put("lang", lang).put("tsize", tsize).toString()).apply();
@@ -305,11 +306,22 @@ public class UiShotsTest {
                             alarms.setItems(l, new ArrayList<String>(), 0);
                         }
                         s.showTab(0);
-                        if (scene.equals("editor")) {
+                        if (scene.equals("editor") || scene.equals("presets")) {
                             View v = exact(s, ClockAlarms.timeText(c, "07:30"));
                             while (v != null && !v.hasOnClickListeners()) v = v.getParent() instanceof View ? (View) v.getParent() : null;
                             assertNotNull("the row to open", v);
                             v.performClick();
+                        }
+                        if (scene.equals("presets")) {   // laid out once, then the list scrolled so that 공휴일 is in its middle
+                            s.measure(View.MeasureSpec.makeMeasureSpec(Math.round(360 * d), View.MeasureSpec.EXACTLY),
+                                    View.MeasureSpec.makeMeasureSpec(Math.round(720 * d), View.MeasureSpec.EXACTLY));
+                            s.layout(0, 0, Math.round(360 * d), Math.round(720 * d));
+                            View v = exact(s, Tx.t("AQ_HOL"));
+                            assertNotNull("공휴일 in the editor", v);
+                            int y = 0;
+                            for (; !(v.getParent() instanceof android.widget.ScrollView); v = (View) v.getParent()) y += v.getTop();
+                            android.widget.ScrollView list = (android.widget.ScrollView) v.getParent();
+                            list.scrollTo(0, Math.max(0, y + v.getTop() - list.getHeight() / 2));
                         }
                         shot(s, Math.round(360 * d), Math.round(720 * d),
                                 new File(dir, "clock-quiet-" + scene + "-" + lang + "-" + (night ? "dark" : "light") + "-ts" + tsize + ".png"));

@@ -83,12 +83,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         warnBar = new LinearLayout(c);
         warnBar.setOrientation(LinearLayout.VERTICAL);
         warnBar.setVisibility(GONE);
-        addView(warnBar, ui.fill());
         offBar = new LinearLayout(c);
         offBar.setOrientation(LinearLayout.VERTICAL);
         offBar.setPadding(ui.px(20), ui.px(2), ui.px(16), ui.px(4));
         offBar.setVisibility(GONE);
-        addView(offBar, ui.fill());
 
         scroll = new ClockUi.MaxScroll(c);
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
@@ -96,7 +94,13 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         rows = new LinearLayout(c);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(0, ui.px(2), 0, ui.px(8));
-        scroll.addView(rows, new android.widget.ScrollView.LayoutParams(android.widget.ScrollView.LayoutParams.MATCH_PARENT,
+        // the warnings and the top bar scroll away with the rows: fixed above them, a short screen showed one alarm or none
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.addView(warnBar, ui.fill());
+        list.addView(offBar, ui.fill());
+        list.addView(rows, ui.fill());
+        scroll.addView(list, new android.widget.ScrollView.LayoutParams(android.widget.ScrollView.LayoutParams.MATCH_PARENT,
                 android.widget.ScrollView.LayoutParams.WRAP_CONTENT));
         addView(scroll, ui.fill());
         // the keyboard came up and the list got shorter: the name being typed stays above it
@@ -795,9 +799,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 v.removeOnLayoutChangeListener(this);
                 revealId = "";   // only now: a row drawn again before its layout is revealed too
-                int y = scroll.getScrollY();
-                if (b - y > scroll.getHeight()) y = b - scroll.getHeight();
-                if (t < y) y = t;
+                int y = scroll.getScrollY(), above = rows.getTop();   // the warnings and the top bar, in the same scroll
+                if (above + b - y > scroll.getHeight()) y = above + b - scroll.getHeight();
+                if (above + t < y) y = above + t;
                 scroll.scrollTo(0, y);   // during this layout pass: the ScrollView keeps it
             }
         });
@@ -856,20 +860,26 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         sub.setMaxLines(2);
         sub.setPadding(0, ui.px(3), 0, 0);
         body.addView(sub);
+        // under the row, at its whole width: beside the row's buttons a struck time and 되돌리기 do not fit one line
+        LinearLayout out = new LinearLayout(c);
+        out.setOrientation(LinearLayout.VERTICAL);
+        out.setPadding(ui.px(20), 0, ui.px(16), ui.px(6));
+        if (open) out.setBackgroundColor(t.accSoft);
         if (it.on && it.days != 0) {   // every ring left out and still ahead, struck through, nearest first; 되돌리기 until its time passes
-            long next = Alarms.nextRegular(it, off, now);
-            boolean nearest = true;
             for (long gone : it.skips) {
                 if (gone <= now + off) continue;
                 String goneText = dayText(gone, off, now) + " " + clockOf(gone);
-                android.text.SpannableStringBuilder words = new android.text.SpannableStringBuilder(goneText);
+                android.text.SpannableString words = new android.text.SpannableString(goneText);
                 words.setSpan(new android.text.style.StrikethroughSpan(), 0, goneText.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (nearest && next > 0) words.append("  ").append(Tx.t("AQ_NEXT_IS", dayText(next, off, now), clockOf(next)));
-                nearest = false;
                 TextView info = ui.note("", t.ink2);
                 info.setText(words);
-                info.setContentDescription(Tx.t("AL_NEXT_OFF") + ". " + words);
-                body.addView(stated(info, Tx.t("AL_UNDO"), v -> unskip(it.id, gone)));
+                info.setContentDescription(Tx.t("AL_NEXT_OFF") + ". " + goneText);
+                LinearLayout line = hrow();   // 되돌리기 right after the time; a long time wraps, the button keeps its size
+                line.addView(info, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                line.addView(action(Tx.t("AL_UNDO"), false, v -> unskip(it.id, gone)), side());
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (out.getChildCount() > 0) lp.topMargin = ui.px(4);
+                out.addView(line, lp);
             }
         }
         if (offNew.contains(it.id) && offUntil > now + off) {   // decision 6: switched on or saved while all alarms are off
@@ -924,6 +934,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             }
         });
         box.addView(r);
+        if (out.getChildCount() > 0) {
+            r.setPadding(ui.px(20), ui.px(10), ui.px(16), ui.px(2));
+            box.addView(out);
+        }
         if (open) box.addView(editor(it));
         return box;
     }
