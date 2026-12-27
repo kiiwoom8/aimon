@@ -1475,6 +1475,7 @@ Invariants stated in `common.h` and enforced by history:
 - CI's mingw-w64 fails on `format-truncation`, which the local GCC 6.3 never reports: push to a `ci/` branch early, and bound the numbers a short buffer gets.
 - Android emulator tests first run in CI: write them early. Four of ours were wrong, not the app: one added the clock offset to a server time, one looked for `skipAt` beside the outbox's `patch` and not in it, one expected a plain space where `clockOf` writes a no-break one, and one touched a row 30 ms after 되돌리기 while the list was drawn again (wait for the change, then find the row anew).
 - A view drawn off the screen (`UiShotsTest`) shows a centred one-line text empty until its `onPreDraw` has run: look at a real screenshot (`alarm-real-*` in the ui-shots) before calling a button empty.
+- `aimon_swap.py` said "the new build did NOT start" while it ran: it waits for `Aimon.exe.old` to go, the new build tries that delete once, and the file was still held (most likely by the old build's `--alarms` guard). `tools/vim_post alive` (exit code 0) tells whether she runs; the old file could be deleted a minute later.
 
 ### Desktop secretary (2026-11-22)
 
