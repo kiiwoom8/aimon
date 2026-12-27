@@ -2710,7 +2710,7 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
             const Hit *h = &g_h[i];
             if (h->k != H_HEAD) continue;
             t.right = h->r.left - S(8);
-            draw_chip(g, br, h->r, TX(h->d == HA_ALLON ? T_CL_OFFDAY_ON : h->d == HA_SNZ ? T_AL_SKIP : T_AL_STOP), is_hot(h), TRUE, FALSE);
+            draw_chip(g, br, h->r, TX(h->d == HA_ALLON ? T_CL_OFFDAY_ON : h->d == HA_SNZ ? T_AL_SKIP : T_AQ_TURN_OFF), is_hot(h), TRUE, FALSE);
         }
         if (hd.act == HA_ALLON) {
             if (hd.at) when_fmt(T_AQ_OFF_BAR, hd.at, line, 160);
@@ -3594,7 +3594,7 @@ static void alarm_menu(const char *row_id, RECT anchor, BOOL by_switch)
         AppendMenuW(m, MF_POPUP | MF_STRING, (UINT_PTR)sub, TX(T_AQ_ASK_DAYS));
     }
     if (!by_switch && paused) AppendMenuW(m, MF_STRING, MI_RESUME, TX(T_CL_OFFDAY_ON));
-    if (a.on) AppendMenuW(m, MF_STRING, MI_ALWAYS, TX(a.days ? T_AQ_ASK_ALWAYS : T_AL_STOP));
+    if (a.on) AppendMenuW(m, MF_STRING, MI_ALWAYS, TX(a.days ? T_AQ_ASK_ALWAYS : T_AQ_TURN_OFF));
     else AppendMenuW(m, MF_STRING, MI_ON, TX(T_CL_OFFDAY_ON));
     if (!by_switch) {
         AppendMenuW(m, MF_SEPARATOR, 0, NULL);
@@ -3652,7 +3652,7 @@ static void focus_words(const Hit *h, WCHAR *out, int cch)
     case H_TAB: lstrcpynW(w, TX(h->d == TAB_TIMER ? T_CL_TAB_TIMER : h->d == TAB_SW ? T_CL_TAB_SW : h->d == TAB_WORLD ? T_CL_TAB_WORLD : T_CL_TAB_ALARM), 200); break;
     case H_ROW: days_text(a, w, 200); break;
     case H_TIME: case H_LABEL: break;
-    case H_SW: lstrcpynW(w, TX(a->on && !row_paused(a) ? T_AL_STOP : T_CL_OFFDAY_ON), 200); break;
+    case H_SW: lstrcpynW(w, TX(a->on && !row_paused(a) ? T_AQ_TURN_OFF : T_CL_OFFDAY_ON), 200); break;
     case H_QUIET: line_chip(a, h->d, w, 200); break;
     case H_DAY: case H_NEWDAY: lstrcpynW(w, day_letter(h->d), 200); break;
     case H_HARD: case H_PRE: case H_SNZ: case H_PRESET: case H_HOL: case H_NEWPRESET: chip_text(h, a, w, 200); break;
@@ -3669,7 +3669,7 @@ static void focus_words(const Hit *h, WCHAR *out, int cch)
     case H_NEWCANCEL: case H_PICKCANCEL: lstrcpynW(w, TX(T_CL_CANCEL), 200); break;
     case H_NEWSTEP: _snwprintf(w, 200, L"%02d:%02d %ls%d", g_new_min / 60, g_new_min % 60, h->d > 0 ? L"+" : L"-", h->i ? 5 : 1); break;
     case H_OFFDAY: lstrcpynW(w, TX(T_AQ_OFF_ALL), 200); break;
-    case H_HEAD: lstrcpynW(w, TX(h->d == HA_ALLON ? T_CL_OFFDAY_ON : h->d == HA_SNZ ? T_AL_SKIP : T_AL_STOP), 200); break;
+    case H_HEAD: lstrcpynW(w, TX(h->d == HA_ALLON ? T_CL_OFFDAY_ON : h->d == HA_SNZ ? T_AL_SKIP : T_AQ_TURN_OFF), 200); break;
     case H_PICKPREV: lstrcpynW(w, L"\u2039", 200); break;
     case H_PICKNEXT: lstrcpynW(w, L"\u203A", 200); break;
     case H_PICKDAY: {
