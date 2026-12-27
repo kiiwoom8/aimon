@@ -606,6 +606,12 @@ oldDoc.value.items.forEach(x => { if (x.id === l7) { delete x.skips; x.skip = d(
 env.write_(env.docKey_(lateAcc.aid, 'alarms'), oldDoc);
 eq([item(lView(), l7).skip, fires(lView(), l7, 1)], [d(14), [d(15)]], 'a skip stored by the server before this one');
 lSet(l7, { skipNext: 0 });
+// more than the list holds is a pause, and refusing it changes nothing
+for (let n = 14; n < 30; n++) lv = lSet(l7, { skipNext: 1, skipAt: d(n) });
+eq([item(lv, l7).skips.length, fires(lv, l7, 1)], [16, [d(30)]], 'sixteen rings left out, the next one still set');
+lv = lSet(l7, { skipNext: 1, skipAt: d(30) });
+eq([lv.reason, item(lv, l7).skips.length, fires(lv, l7, 1)], ['stale', 16, [d(30)]], 'not a seventeenth');
+lSet(l7, { skipNext: 0 });
 // a one-time alarm: off and back, late or on a trip
 const lOnce = lAdd({ at: kst(2026, 11, 13, 13) });
 t0 = clock; setNow(kst(2026, 11, 13, 14, 30));

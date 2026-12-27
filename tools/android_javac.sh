@@ -80,5 +80,5 @@ if [ "${1:-}" = "--run-quiet" ]; then
   printf '%s\n' 'package android.os; public class Handler { public Handler(Looper l) {} public boolean post(Runnable r) { return true; } }' > "$W/stub-android/android/os/Handler.java"
   printf '%s\n' 'package android.os; public final class Looper { public static Looper getMainLooper() { return null; } }' > "$W/stub-android/android/os/Looper.java"
   jdk/bin/javac -nowarn -encoding UTF-8 --release 17 -d "$W/out-stub" "$W/stub-android/android/os/Handler.java" "$W/stub-android/android/os/Looper.java" \
-    && jdk/bin/java -cp "$W/out-stub;$W/out-test;$W/out;orgjson.jar;junit.jar;hamcrest.jar" org.junit.runner.JUnitCore com.kiiwoom8.aimon.AlarmQuietTest
+    && jdk/bin/java -cp "$W/out-stub;$W/out-test;$W/out;orgjson.jar;android.jar;junit.jar;hamcrest.jar" org.junit.runner.JUnitCore com.kiiwoom8.aimon.AlarmQuietTest
 fi

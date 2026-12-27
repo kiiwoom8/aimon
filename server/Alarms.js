@@ -149,11 +149,9 @@ function alarmPaused_(it, now) { return it.pf <= now && it.pu > now ? it.pu : 0;
 /* when a quiet change was pressed: `w` (sent late by an offline phone), never after now */
 function alarmPressed_(w, now) { w = Math.floor(Number(w)); return w > 0 && w < now ? w : now; }
 
-/* the fires left out one by one, ascending, at most ALARMS_.FIRES; one that is behind `since` or an answer is out by itself */
+/* the fires left out one by one, ascending (at most ALARMS_.FIRES: alarmDo_); one that is behind `since` or an answer is out by itself */
 function alarmSkips_(it, list) {
-  list = list.filter(function (x, k) { return x > it.since && x > it.ack && list.indexOf(x) === k; }).sort(function (a, b) { return a - b; });
-  while (list.length > ALARMS_.FIRES) it.since = Math.max(it.since, list.shift());
-  it.skips = list;
+  it.skips = list.filter(function (x, k) { return x > it.since && x > it.ack && list.indexOf(x) === k; }).sort(function (a, b) { return a - b; });
 }
 
 /* whether 오늘만 끄기 may leave the fire at ms out: the next one not left out yet, or the next one that is not quiet anyway */
@@ -520,6 +518,7 @@ function alarmDo_(aid, by, op, a) {
             if (!it.on || (it.days ? !alarmSkippable_(it, seen, pressed, doc.tz, doc.off) : it.at !== seen)) return stale();
           }
         }
+        if (patch.skipNext === 1 && it.skips.filter(function (x) { return x > pressed; }).length >= ALARMS_.FIRES) return stale();   // more is a pause
         if (patch.skipNext === 0 && it.kind === 'alarm' && !it.days && !it.on && it.at <= pressed) return stale();   // its time went by: 되돌리기 never sets another day
         if (patch.pauseTo !== undefined) {
           until = patch.pauseTo === '' ? 0 : alarmUntil_(patch.pauseTo, pressed, zone);

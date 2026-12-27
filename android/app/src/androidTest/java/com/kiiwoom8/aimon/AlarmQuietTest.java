@@ -123,6 +123,16 @@ public class AlarmQuietTest {
         assertEquals("the list holds 16 rings again, not the 32 of both lists", 16, count(item(v, "a")));
     }
 
+    @Test public void pauseLongerThanTheBaseListThenBackStillRings() throws Exception {
+        // offline through a pause longer than the 16 kept rings, then 다시 켜기 after all of them have passed: rings must still come
+        long now = at(2026, 12, 14, 23, 50), back = at(2027, 1, 5, 10, 0);
+        JSONObject v = view(daily("a", "07:00", rings("07:00", at(2026, 12, 15, 0, 0), 16)));
+        change(v, "alarmSet", patch("a", new JSONObject().put("pauseTo", "2027-01-20")), now);
+        assertTrue(change(v, "alarmSet", patch("a", new JSONObject().put("pauseTo", "")), back));
+        assertTrue("after a long pause the phone still has rings (not an empty list)", count(item(v, "a")) > 0);
+        assertEquals(at(2027, 1, 6, 7, 0), first(item(v, "a")));
+    }
+
     @Test public void pauseOfOneTimeAlarmIsRefused() throws Exception {
         long now = at(2026, 12, 14, 20, 0), ring = at(2026, 12, 14, 21, 0);
         JSONObject o = new JSONObject().put("id", "o").put("kind", "alarm").put("on", 1).put("days", 0).put("at", ring)
@@ -209,5 +219,113 @@ public class AlarmQuietTest {
         JSONObject v = view(daily("a", "07:00", rings("07:00", at(2026, 12, 15, 0, 0), 16)));
         assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-16"), now));
         assertEquals(at(2026, 12, 16, 7, 0), first(item(v, "a")));
+    }
+
+    /* 17-24: as server/Alarms.js: several rings left out, a skip through a pause, a change put on a newer view at the time it was pressed */
+    static JSONObject skip(String id, long ring) throws Exception { return patch(id, new JSONObject().put("skipNext", 1).put("skipAt", ring)); }
+    static JSONObject unskip(String id, long ring) throws Exception { return Alarms.unskipArg(id, ring); }
+    static JSONObject pause(String id, String to) throws Exception { return patch(id, new JSONObject().put("pauseTo", to)); }
+    static long d(int day) { return at(2026, 12, day, 7, 0); }
+    static JSONObject daily7() throws Exception { return view(daily("a", "07:00", rings("07:00", at(2026, 12, 15, 0, 0), 16))); }
+
+    @Test public void twoRingsLeftOutAndEachBroughtBack() throws Exception {
+        long now = at(2026, 12, 14, 23, 50);
+        JSONObject v = daily7();
+        assertTrue(change(v, "alarmSet", skip("a", d(15)), now));
+        assertTrue(change(v, "alarmSet", skip("a", d(16)), now));
+        assertEquals(d(17), first(item(v, "a")));
+        assertEquals(arr(d(15), d(16)).toString(), item(v, "a").optJSONArray("skips").toString());
+        assertTrue(change(v, "alarmSet", unskip("a", d(16)), now));
+        assertEquals(d(16), first(item(v, "a")));
+        assertEquals(d(15), item(v, "a").optLong("skip"));
+        assertTrue(change(v, "alarmSet", unskip("a", 0), now));
+        assertEquals(d(15), first(item(v, "a")));
+        assertEquals(16, count(item(v, "a")));
+    }
+
+    @Test public void aRingLeftOutStaysOutThroughAPause() throws Exception {
+        long now = at(2026, 12, 14, 23, 50);
+        JSONObject v = daily7();
+        change(v, "alarmSet", skip("a", d(15)), now);
+        change(v, "alarmSet", pause("a", "2026-12-18"), now);
+        assertEquals(d(18), first(item(v, "a")));
+        change(v, "alarmSet", pause("a", ""), now);
+        assertEquals(d(16), first(item(v, "a")));
+        assertEquals(d(15), item(v, "a").optLong("skip"));
+        change(v, "alarmOff", alarmOff(true, "2026-12-20"), now);
+        change(v, "alarmOff", alarmOff(false, null), now);
+        assertEquals("nor does 다시 켜기 of all alarms bring it back", d(16), first(item(v, "a")));
+    }
+
+    /* the view was read at 7:03, the button was pressed at 6:50: the 7:00 ring is out, a hard one is not live */
+    @Test public void aChangeCountsFromItsPress() throws Exception {
+        long press = at(2026, 12, 15, 6, 50);
+        JSONObject[] args = {skip("a", d(15)), pause("a", "2026-12-16"), alarmOff(true, null)};
+        for (JSONObject arg : args) {
+            JSONObject v = daily7();
+            item(v, "a").put("hard", 1).put("live", d(15));
+            assertTrue(change(v, arg.has("patch") ? "alarmSet" : "alarmOff", arg, press));
+            assertEquals(arg.toString(), d(16), first(item(v, "a")));
+            assertEquals(arg.toString(), 0, item(v, "a").optLong("live"));
+        }
+    }
+
+    @Test public void offWithNoDateNeverShortensALongerOne() throws Exception {
+        long now = at(2026, 12, 15, 6, 0);
+        JSONObject v = daily7();
+        change(v, "alarmOff", alarmOff(true, "2026-12-20"), now);
+        assertTrue(change(v, "alarmOff", Alarms.offArg(true), now));
+        assertEquals(at(2026, 12, 20, 0, 0), v.optLong("off"));
+        assertTrue(change(v, "alarmOff", Alarms.offArg("2026-12-17"), now));
+        assertEquals("a named day does", at(2026, 12, 17, 0, 0), v.optLong("off"));
+    }
+
+    /* a long pause shortened offline to a day after the kept rings end: the days between are not silent (시영 #80) */
+    @Test public void aLongPauseMadeShorterHasNoSilentDays() throws Exception {
+        JSONObject v = daily7();
+        change(v, "alarmSet", pause("a", "2027-02-10"), at(2026, 12, 14, 23, 50));
+        assertEquals(at(2027, 2, 10, 7, 0), first(item(v, "a")));
+        assertTrue(change(v, "alarmSet", pause("a", "2027-01-05"), at(2026, 12, 20, 12, 0)));
+        assertEquals(at(2027, 1, 5, 7, 0), first(item(v, "a")));
+        assertEquals(at(2027, 1, 6, 7, 0), item(v, "a").optJSONArray("fires").optLong(1));
+    }
+
+    /* the alarms keep the account's clock on a trip */
+    @Test public void ringsAfterAWindowKeepTheAccountsZone() throws Exception {
+        JSONObject v = daily7().put("tz", "Asia/Seoul");
+        long want = at(2027, 1, 21, 7, 0);
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+        change(v, "alarmSet", pause("a", "2027-01-20"), at(2026, 12, 14, 9, 0));   // New York's 0:00 = Seoul's 14:00
+        assertEquals(want, first(item(v, "a")));
+    }
+
+    /* a waiting 다시 알림 is silent with the alarms and comes back with them */
+    @Test public void theWaitingSnoozeComesBackWithTheAlarms() throws Exception {
+        long now = at(2026, 12, 15, 7, 1), again = at(2026, 12, 15, 7, 6);
+        JSONObject v = view(daily("a", "07:00", again, d(16), d(17)));
+        item(v, "a").put("snooze", again);
+        change(v, "alarmOff", alarmOff(true, null), now);
+        assertEquals(d(16), first(item(v, "a")));
+        change(v, "alarmOff", alarmOff(false, null), now);
+        assertEquals(arr(again, d(16), d(17)).toString(), item(v, "a").optJSONArray("fires").toString());
+    }
+
+    /* the switch works offline too; a one-time alarm comes back only for the time it had */
+    @Test public void theSwitchAndAOneTimeAlarm() throws Exception {
+        long now = at(2026, 12, 14, 20, 0), ring = at(2026, 12, 14, 21, 0);
+        JSONObject o = new JSONObject().put("id", "o").put("kind", "alarm").put("on", 1).put("t", "21:00").put("days", 0).put("at", ring).put("fires", arr(ring));
+        JSONObject v = view(o, daily("a", "07:00", rings("07:00", at(2026, 12, 15, 0, 0), 16)));
+        change(v, "alarmSet", skip("o", ring), now);
+        assertTrue(change(v, "alarmSet", unskip("o", ring), now));
+        assertEquals(ring, first(item(v, "o")));
+        change(v, "alarmSet", skip("o", ring), now);
+        assertFalse("its time went by", change(v, "alarmSet", unskip("o", ring), ring + MIN));
+        assertTrue(change(v, "alarmSet", Alarms.onArg("o", true), ring + MIN));
+        assertEquals("the switch sets the next one", ring + DAY, first(item(v, "o")));
+        assertTrue(change(v, "alarmSet", Alarms.onArg("a", false), now));
+        assertEquals(0, count(item(v, "a")));
+        assertTrue(change(v, "alarmSet", Alarms.onArg("a", true), now));
+        assertEquals(d(15), first(item(v, "a")));
+        assertEquals(16, count(item(v, "a")));
     }
 }

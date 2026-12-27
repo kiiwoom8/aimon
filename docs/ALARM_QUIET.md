@@ -7,25 +7,35 @@ contract between the server, the phone, the PC and the web page, and the list of
 
 | State | Call | View | Ends |
 |---|---|---|---|
-| 오늘만 끄기 (one ring) | `alarmSet {id, patch:{skipNext:1, skipAt:<ms>}}` | `skip` = that ring, gone from `fires` | when the ring's time passes |
+| 오늘만 끄기 (one ring) | `alarmSet {id, patch:{skipNext:1, skipAt:<ms>}}` | `skips` = every ring left out (`skip` = the nearest), gone from `fires` | when the ring's time passes |
 | 기간 정해 끄기 (this alarm) | `alarmSet {id, tz, patch:{pauseTo:'YYYY-MM-DD'}}` | `pause` = end ms, `base` = its rings without the pause | 0:00 of that day, the first day it rings again |
 | 모든 알람 끄기 | `alarmOff {on:1, to:'YYYY-MM-DD', tz}` (no `to` = today) | `view.off` = end ms, `base` on each alarm | the same |
 | 계속 끄기 | `alarmSet {patch:{on:0}}` | `on` 0 | by hand |
 
-- 되돌리기 / 다시 켜기: `skipNext:0`, `pauseTo:''`, `alarmOff {on:0}`, `on:1`. A one-time alarm has no skip or pause: 끄기 is `on:0`, its 되돌리기 `on:1`.
+- 되돌리기 / 다시 켜기: `skipNext:0` (with `skipAt` = that ring only, without = all of them), `pauseTo:''`, `alarmOff {on:0}`, `on:1`. Never undo a skip with `on:1`.
+- A one-time alarm is turned off with the same `skipNext:1, skipAt:<its at>`: it goes `on:0`. Its 되돌리기 is `skipNext:0` too, and only while its time is ahead
+  (`stale` after it: it must never ring on another day by an undo). The switch (`on:1`) sets the next such time.
+- Several rings may be left out one after another, at most 16 (then `stale`: more than that is a pause). A skip outlives a pause, an all-off window and the
+  공휴일 switch: 다시 켜기 brings back what that window held, not the ring left out by hand.
+- **Every quiet call carries `w`, the press time in server ms** (`now + offset`); `alarmSet {on}` may. The server counts from it: 끄기 pressed at 6:59 and sent at 7:02 turns
+  off the 7:00 ring. The last press wins across devices, and a change pressed before a newer edit of the alarm is `stale`.
 - `skipAt` is the ring the user saw (the first of `fires` that is ahead and is no 다시 알림). The ring moved on: `stored:false, reason:'stale'`, nothing changed.
 - A date is always the first day it rings again; words say "1/4 (월)부터 다시 울려요", never "until 1/4". 3일 = today + 3, 1주 = today + 7, 내일까지 = today + 2; at most 92 days ahead.
+- `alarmOff {on:1}` without `to` (오늘 끄기) never shortens a longer window that is open; the answer then names that window's end. A named `to` does.
+- An alarm added or switched on while all alarms are off stays silent too. Its save notice and its row say so (`AQ_OFF_BAR`, with 다시 켜기).
 - `fires` always holds the next 16 rings after every quiet window, so a device that is offline when a window ends still rings.
 - A skip or a pause never moves the account's time zone. A new time, new days or a switch on ends a skip and a pause.
 - Snooze: `alarmDone {act:'snooze', mins:5|10|15|30}`; no `mins` = the alarm's own. A waiting 다시 알림 is turned off with `alarmDone {at:<snooze>, act:'stop'}`.
 - `pre` (minutes of the notice before the ring) may be 0, 15, 30, 60, 120.
 - Hard alarms (`hard` 1, 2): every quiet choice before the ring is allowed; while one rings only the slide or the sums stop it, and the volume key does nothing.
+  Its waiting 다시 알림 notice has no 지금 끄기, for the same reason.
 
 ## The phone's side (`Alarms.java`)
 
-`Alarms.quiet(ctx, fn, arg)` with `skipArg(id, at)`, `unskipArg(id, once)`, `pauseArg(id, to)`, `offArg(to)`: the kept view changes, AlarmManager is set
+`Alarms.quiet(ctx, fn, arg)` with `skipArg(id, at)`, `unskipArg(id, at)` (`at` 0 = all), `pauseArg(id, to)`, `offArg(to)`, `offArg(on)`, `onArg(id, on)` (it adds `w`): the kept view changes, AlarmManager is set
 and the open list is redrawn at once, offline too; the call waits in the outbox. `dayKey(now, plus)`, `dayStart(key, offset)`, `nextAlarm(view, now)`,
-`nextRegular(item, offset, now)`, `complete(ctx, id, at, act, mission, mins)`. Items carry `pause`, `base`, `off`, `skip`, `snooze`.
+`nextRegular(item, offset, now)`, `complete(ctx, id, at, act, mission, mins)`. Items carry `pause`, `base`, `off`, `skips`, `skip`, `snooze`;
+`item.skipped(at)` asks about one ring. While a window is open `base` is the whole list, also once it has run out; the rings are then worked out from the time and the days.
 
 ## The list
 

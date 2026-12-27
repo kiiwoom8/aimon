@@ -65,6 +65,7 @@ final class Alarms {
         double mins;                 // a timer's length
         long off;                    // 오늘 끄기: the alarms of the account are silent until this server ms (0 = not off); a copy of the view's `off`, so nextRing knows it
         long pause;                  // 기간 정해 끄기: this repeating alarm is silent until this server ms (0 = not paused), then rings again by itself
+        long[] skips = new long[0];  // every ring left out one by one (오늘만 끄기) and still ahead, ascending; `skip` is the first
         long[] base = new long[0];   // while it is paused or 오늘 끄기 is on: its next rings without them (다시 켜기 works offline)
         TonePart tone;               // null uses the system alarm sound
 
@@ -72,13 +73,16 @@ final class Alarms {
             Item o = new Item();
             o.id = id; o.kind = kind; o.label = label; o.dev = dev; o.t = t; o.on = on; o.rise = rise; o.snz = snz; o.autos = autos;
             o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.snooze = snooze; o.mins = mins; o.tone = tone; o.off = off;
-            o.pause = pause; o.base = base.clone();
+            o.pause = pause; o.base = base.clone(); o.skips = skips.clone();
             return o;
         }
 
         boolean timer() { return "timer".equals(kind); }
 
         boolean hard() { return hard > 0; }
+
+        /** 오늘만 끄기 left this ring out */
+        boolean skipped(long at) { return at > 0 && (at == skip || has(skips, at)); }
 
         /** a hard fire nobody answered for over a day: this phone no longer starts it, the list offers 끄기 */
         boolean forgotten(long serverNow) { return hard() && on && live > 0 && serverNow - live > HARD_START_MS; }
@@ -182,6 +186,7 @@ final class Alarms {
             it.at = o.optLong("at");
             it.live = o.optLong("live");
             it.skip = o.optLong("skip");
+            it.skips = o.has("skips") ? longs(o.optJSONArray("skips")) : it.skip > 0 ? new long[]{it.skip} : it.skips;
             it.snooze = o.optLong("snooze");
             it.mins = o.optDouble("mins", 0);
             it.fires = longs(o.optJSONArray("fires"));
@@ -238,7 +243,7 @@ final class Alarms {
         for (int i = 0; i < a.length(); i++) {
             JSONObject e = a.optJSONObject(i);
             if (e == null) continue;
-            if (e.has("fn")) quietLocal(c, e.optString("fn"), e.optJSONObject("arg"));
+            if (e.has("fn")) quietLocal(c, e.optString("fn"), e.optJSONObject("arg"), e.optLong("w"));
             else editLocal(c, e.optString("id"), e.optLong("at"), e.optLong("w"), e.optString("act"), e.optInt("mins"));
         }
     }
@@ -261,6 +266,7 @@ final class Alarms {
     /** reads the view from the server and keeps it (any thread but main) */
     static View fetch(Context c, int timeoutMs) throws Exception {
         Account.Id owner = Account.ensure(c);
+        if (outboxSize(c) > 0) flush(c);   // what waits goes first: the answer then has it
         store(c, owner, call(c, owner, "alarms", null, timeoutMs));
         return Account.owns(c, owner) ? cached(c) : null;
     }
@@ -290,6 +296,7 @@ final class Alarms {
             String error = null;
             try {
                 if (owner == null) throw new java.io.IOException("login: sign in with Google first");
+                if (outboxSize(app) > 0) flush(app);   // in the order it was pressed
                 JSONObject v = call(app, owner, fn, arg, 20000);
                 store(app, owner, v);   // a refusal (`stored: false`) carries the server's state: the view takes it, and the editor takes its change back
                 schedule(app);
@@ -331,11 +338,17 @@ final class Alarms {
         if (p.has("t")) { it.t = p.optString("t"); moved = true; }
         if (p.has("days")) { it.days = Math.max(0, p.optInt("days")); moved = true; }
         if (p.has("on")) { it.on = p.optInt("on") != 0; moved = true; }
-        if (moved) { it.fires = new long[0]; it.base = new long[0]; it.skip = 0; it.pause = 0; it.live = 0; if (it.days != 0) it.at = 0; }
+        if (moved) { it.fires = new long[0]; it.base = new long[0]; it.skip = 0; it.skips = new long[0]; it.pause = 0; it.live = 0; if (it.days != 0) it.at = 0; }
         if (p.has("skipNext") && !it.timer()) {
-            if (p.optInt("skipNext") == 0) it.skip = 0;
-            else if (it.days == 0) it.on = false;
-            else it.skip = nextRing(it, offset, System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            if (it.days == 0) it.on = p.optInt("skipNext") == 0 ? it.on || it.at > now + offset : false;
+            else if (p.optInt("skipNext") == 0) {
+                it.fires = longs(merged(it.fires, it.skips, 0));
+                it.skip = 0; it.skips = new long[0];
+            } else {
+                it.skips = longs(merged(it.skips, new long[]{nextRing(it, offset, now)}, now + offset));
+                it.skip = it.skips.length > 0 ? it.skips[0] : 0;
+            }
         }
     }
 
@@ -344,7 +357,7 @@ final class Alarms {
     static long nextRing(Item it, long offset, long localNow) {
         if (!it.on) return 0;
         long serverNow = localNow + offset;
-        for (long f : it.fires) if (f >= serverNow && f != it.skip && !silenced(it, f)) return f;
+        for (long f : it.fires) if (f >= serverNow && !it.skipped(f) && !silenced(it, f)) return f;
         if (it.fires.length > 0) return 0;   // the server counted them: none is left
         if (it.timer() || it.t.length() != 5) return it.at > serverNow && !silenced(it, it.at) ? it.at : 0;
         int h, m;
@@ -359,7 +372,7 @@ final class Alarms {
             cal.set(java.util.Calendar.MILLISECOND, 0);
             int dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Monday 0 .. Sunday 6, as the server's `days` bits
             long ms = cal.getTimeInMillis() + offset;
-            if (ms > serverNow && ms != it.skip && !silenced(it, ms) && (it.days == 0 || (it.days >> dow & 1) != 0)) return ms;
+            if (ms > serverNow && !it.skipped(ms) && !silenced(it, ms) && (it.days == 0 || (it.days >> dow & 1) != 0)) return ms;
         }
         return 0;
     }
@@ -408,13 +421,13 @@ final class Alarms {
         }
     }
 
-    /** the argument of `alarmOff`: `on` 1 = off for today, 0 = back on */
+    /** the argument of `alarmOff`: `on` 1 = off for today (it names no day, so it never shortens a longer window), 0 = back on */
     static JSONObject offArg(boolean on) throws org.json.JSONException {
-        return offArg(on ? dayKey(System.currentTimeMillis(), 1) : "");
+        return new JSONObject().put("req", Notes.newRequest()).put("on", on ? 1 : 0).put("tz", java.util.TimeZone.getDefault().getID());
     }
 
     /* ------------------------------------------------------------ the quiet changes: 오늘만 끄기, 기간 정해 끄기, 오늘 끄기 and their 되돌리기.
-       Each is one call argument (skipArg, unskipArg, pauseArg, offArg) given to `quiet`: the kept view changes and AlarmManager is set at
+       Each is one call argument (skipArg, unskipArg, pauseArg, offArg, onArg) given to `quiet`: the kept view changes and AlarmManager is set at
        once, with or without a network, and the call waits in the outbox until the server took it. */
 
     /** the day `plus` days from today on this phone's clock, as the server takes it ('YYYY-MM-DD'): the first day it rings again */
@@ -436,8 +449,7 @@ final class Alarms {
 
     /** all alarms off until 0:00 of the day `to` (dayKey), "" = back on */
     static JSONObject offArg(String to) throws org.json.JSONException {
-        JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("on", to.isEmpty() ? 0 : 1).put("tz", java.util.TimeZone.getDefault().getID());
-        return to.isEmpty() ? a : a.put("to", to);
+        return to.isEmpty() ? offArg(false) : offArg(true).put("to", to);
     }
 
     /** 기간 정해 끄기 of one repeating alarm until 0:00 of the day `to` (dayKey), "" = 다시 켜기 */
@@ -446,22 +458,30 @@ final class Alarms {
                 .put("patch", new JSONObject().put("pauseTo", to));
     }
 
-    /** 되돌리기 of skipArg: `once` = a one-time alarm, which the skip switched off */
-    static JSONObject unskipArg(String id, boolean once) throws org.json.JSONException {
+    /** 되돌리기 of skipArg for the ring at `at` (0 = every ring left out). A one-time alarm too: it is on again only while its time is ahead */
+    static JSONObject unskipArg(String id, long at) throws org.json.JSONException {
+        JSONObject patch = new JSONObject().put("skipNext", 0);
+        if (at > 0) patch.put("skipAt", at);
+        return new JSONObject().put("req", Notes.newRequest()).put("id", id).put("tz", java.util.TimeZone.getDefault().getID()).put("patch", patch);
+    }
+
+    /** the switch of an alarm, as a quiet change (offline too) */
+    static JSONObject onArg(String id, boolean on) throws org.json.JSONException {
         return new JSONObject().put("req", Notes.newRequest()).put("id", id).put("tz", java.util.TimeZone.getDefault().getID())
-                .put("patch", once ? new JSONObject().put("on", 1) : new JSONObject().put("skipNext", 0));
+                .put("patch", new JSONObject().put("on", on ? 1 : 0));
     }
 
     /** One quiet change, done at once (any thread): the kept view takes it, AlarmManager is set again, the call goes out when it can. False
      *  when the kept view cannot take it (the alarm is gone, that ring is no longer the next): nothing is changed or sent. A refusal of the
-     *  server that comes later puts its view back and shows AL_SKIP_STALE. */
+     *  server that comes later puts its view back and says so (quietRefused). `w`, the time of the press, goes with the call: the change
+     *  counts from then, however late it arrives. */
     static boolean quiet(Context c, String fn, JSONObject arg) {
         final Context app = c.getApplicationContext();
         synchronized (Alarms.class) {
-            if (!quietLocal(app, fn, arg)) return false;
+            long w = System.currentTimeMillis() + offsetOf(app);
+            if (!quietLocal(app, fn, arg, w)) return false;
             try {
-                long w = System.currentTimeMillis() + offsetOf(app);
-                if ("alarmOff".equals(fn)) arg.put("w", w);
+                arg.put("w", w);
                 outboxPut(app, outbox(app).put(new JSONObject().put("req", arg.getString("req")).put("fn", fn).put("arg", arg).put("w", w)));
             } catch (org.json.JSONException e) { return false; }
         }
@@ -472,29 +492,33 @@ final class Alarms {
         return true;
     }
 
-    /** `quiet` on the kept view; also what replayOutbox puts onto a newer one. A change the view has already is no change. */
-    private static synchronized boolean quietLocal(Context c, String fn, JSONObject arg) {
+    /** `quiet` on the kept view; also what replayOutbox puts onto a newer one. `w` = when it was pressed (the server's ms). A change the view
+     *  has already is no change. */
+    private static synchronized boolean quietLocal(Context c, String fn, JSONObject arg, long w) {
         SharedPreferences p = Account.cache(c);
         try {
             JSONObject v = new JSONObject(p.getString("alarmsView", ""));
-            if (!quietView(v, fn, arg, System.currentTimeMillis(), offsetOf(c))) return false;
+            if (!quietView(v, fn, arg, w - offsetOf(c), offsetOf(c))) return false;
             p.edit().putString("alarmsView", v.toString()).apply();
             return true;
         } catch (Exception e) { return false; }   // no view yet
     }
 
-    /** the change itself on the JSON of a view, as server/Alarms.js will do it (its answer then replaces this) */
+    /** the change itself on the JSON of a view, as server/Alarms.js will do it (its answer then replaces this). `localNow` is when it was
+     *  pressed: a ring between the press and now is left out too, or brought back. */
     static boolean quietView(JSONObject v, String fn, JSONObject arg, long localNow, long offset) throws org.json.JSONException {
         long now = localNow + offset, off = v.optLong("off") > now ? v.optLong("off") : 0;
+        java.util.TimeZone zone = zoneOf(v);
         JSONArray items = v.optJSONArray("items");
         if (items == null) return false;
         if ("alarmOff".equals(fn)) {
             long until = arg.optInt("on") == 0 ? 0 : arg.has("to") ? dayStart(arg.optString("to"), offset) : nextMidnight(localNow, offset);
             if (arg.optInt("on") != 0 && until <= now) return false;
+            if (until > 0 && !arg.has("to") && off >= until) return true;   // 오늘 끄기 never shortens a longer window
             v.put("off", until);
             for (int i = 0; i < items.length(); i++) {
                 JSONObject o = items.optJSONObject(i);
-                if (o != null && o.optInt("on", 1) != 0 && !"timer".equals(o.optString("kind"))) requiet(o, until, pauseOf(o, now), now, offset);
+                if (o != null && o.optInt("on", 1) != 0 && !"timer".equals(o.optString("kind"))) requiet(o, until, pauseOf(o, now), now, offset, zone);
             }
             return true;
         }
@@ -503,36 +527,53 @@ final class Alarms {
             JSONObject o = items.optJSONObject(i);
             if (o == null || !o.optString("id").equals(arg.optString("id")) || "timer".equals(o.optString("kind"))) continue;
             boolean once = o.optInt("days") == 0, on = o.optInt("on", 1) != 0;
-            long pause = pauseOf(o, now);
+            long pause = pauseOf(o, now), at = patch.optLong("skipAt");
             if (patch.has("pauseTo")) {
                 String to = patch.optString("pauseTo");
                 long until = to.isEmpty() ? 0 : dayStart(to, offset);
                 if (once || !on || (!to.isEmpty() && until <= now)) return false;
-                if (until > 0 && o.optLong("skip") < until) unskipJson(o, now, off, pause);
                 o.put("pause", until);
-                requiet(o, off, until, now, offset);
+                requiet(o, off, until, now, offset, zone);
                 return true;
             }
             if (patch.optInt("skipNext") == 1) {
-                long at = patch.optLong("skipAt");
-                if (on && !once && o.optLong("skip") == at) return true;   // the view has it already
-                long[] fires = longs(o.optJSONArray("fires"));
-                boolean there = false;
-                for (long f : fires) if (f == at) there = true;
-                if (!on || at <= now || !there) return once && !on;
-                if (once) { o.put("on", 0).put("fires", new JSONArray()).put("snooze", 0); return true; }
-                unskipJson(o, now, off, pause);   // one ring at a time is left out
-                fires = longs(o.optJSONArray("fires"));
-                JSONArray keep = new JSONArray();
-                for (long f : fires) if (f != at) keep.put(f);
-                o.put("skip", at).put("fires", keep);
+                long[] skips = skipsOf(o, now);
+                if (once ? !on && o.optLong("at") == at : has(skips, at)) return true;   // the view has it already
+                if (!on || at <= now || skips.length >= SKIPS_MAX || !has(longs(o.optJSONArray("fires")), at)) return false;
+                if (once) { o.put("on", 0).put("fires", new JSONArray()).put("snooze", 0).put("live", 0); return true; }
+                putSkips(o, merged(skips, new long[]{at}, now));
+                requiet(o, off, pause, now, offset, zone);
                 return true;
             }
-            if (patch.has("skipNext")) { unskipJson(o, now, off, pause); return true; }
-            if (patch.optInt("on") == 1 && once) {   // 되돌리기 of a one-time alarm
-                if (o.optLong("at") <= now) return false;
-                o.put("on", 1);
-                o.put("fires", o.optLong("at") >= off ? new JSONArray().put(o.optLong("at")) : new JSONArray());
+            if (patch.has("skipNext")) {   // 되돌리기: of that ring, or of all left out
+                if (once) {
+                    if (on) return true;
+                    if (o.optLong("at") <= now) return false;   // its time went by: never another day
+                    o.put("on", 1).put("fires", o.optLong("at") >= off ? new JSONArray().put(o.optLong("at")) : new JSONArray());
+                    return true;
+                }
+                if (!on) return true;   // an alarm that is off has no ring left out
+                long[] skips = skipsOf(o, now), back = new long[skips.length], keep = new long[skips.length];
+                int m = 0, n = 0;
+                for (long f : skips) if (at == 0 || f == at) back[m++] = f; else keep[n++] = f;
+                o.put("fires", merged(longs(o.optJSONArray("fires")), java.util.Arrays.copyOf(back, m), 0));
+                putSkips(o, merged(java.util.Arrays.copyOf(keep, n), new long[0], now));
+                requiet(o, off, pause, now, offset, zone);
+                return true;
+            }
+            if (patch.has("on")) {   // the switch
+                boolean want = patch.optInt("on") != 0;
+                if (want == on) return true;
+                o.put("on", want ? 1 : 0).put("pause", 0).put("snooze", 0).put("live", 0).put("fires", new JSONArray()).remove("base");
+                putSkips(o, new JSONArray());
+                if (!want) return true;
+                if (once && o.optLong("at") <= now) {   // a time that went by: the next one like it, where the user is
+                    long[] next = regular(o.optString("t"), 127, now + 1, offset, 1, java.util.TimeZone.getDefault());
+                    if (next.length == 0) return false;
+                    o.put("at", next[0]);
+                }
+                if (once) o.put("fires", new JSONArray().put(o.optLong("at")));
+                requiet(o, off, 0, now, offset, zone);
                 return true;
             }
             return false;
@@ -540,40 +581,60 @@ final class Alarms {
         return false;
     }
 
+    private static final int SKIPS_MAX = 16;   // server/Alarms.js ALARMS_.FIRES: as many as the server lists
+
     private static long pauseOf(JSONObject o, long now) { return o.optLong("pause") > now ? o.optLong("pause") : 0; }
 
-    /** the ring left out by 오늘만 끄기 is back in the list (when it is still ahead and no window holds it) */
-    private static void unskipJson(JSONObject o, long now, long off, long pause) throws org.json.JSONException {
-        long skip = o.optLong("skip");
-        o.put("skip", 0);
-        if (skip > now && skip >= Math.max(off, pause)) o.put("fires", merged(longs(o.optJSONArray("fires")), new long[]{skip}, 0));
+    private static boolean has(long[] list, long f) {
+        for (long x : list) if (x == f) return true;
+        return false;
     }
 
-    /** the rings of one alarm after its quiet windows changed: `base` = every coming ring we know of, `fires` = those no window holds.
-     *  A window longer than the list leaves none of them: then the rings after it are worked out here from the time and the days, so a phone
-     *  that stays offline rings when the window ends. */
-    private static void requiet(JSONObject o, long off, long pause, long now, long offset) throws org.json.JSONException {
-        long until = Math.max(off, pause), snooze = o.optLong("snooze"), skip = o.optLong("skip");
-        long[] fires = longs(o.optJSONArray("fires")), base = longs(o.optJSONArray("base")), past = new long[fires.length];
-        int n = 0;
-        long[] ahead = new long[fires.length];
-        int m = 0;
+    /** the rings left out one by one (오늘만 끄기) that are still ahead of `now`; a view kept from before the list has `skip` alone */
+    private static long[] skipsOf(JSONObject o, long now) throws org.json.JSONException {
+        long[] list = o.has("skips") ? longs(o.optJSONArray("skips")) : new long[]{o.optLong("skip")};
+        return longs(merged(list, new long[0], now));
+    }
+
+    private static void putSkips(JSONObject o, JSONArray list) throws org.json.JSONException {
+        o.put("skips", list).put("skip", list.optLong(0));
+    }
+
+    /** the account's zone: its alarms ring by that clock, also on a trip */
+    private static java.util.TimeZone zoneOf(JSONObject v) {
+        String id = v.optString("tz");
+        java.util.TimeZone z = java.util.TimeZone.getTimeZone(id);
+        return id.isEmpty() || ("GMT".equals(z.getID()) && !"GMT".equals(id)) ? java.util.TimeZone.getDefault() : z;   // GMT: a name this phone does not know
+    }
+
+    /** the rings of one alarm after a quiet change: `base` = every coming ring we know of, `fires` = those no window holds and nobody left out.
+     *  When none of them is left (a window longer than the list, or a phone offline for longer than it) the rings after it are worked out here
+     *  from the time and the days, so a phone that stays offline rings when the window ends. */
+    private static void requiet(JSONObject o, long off, long pause, long now, long offset, java.util.TimeZone zone) throws org.json.JSONException {
+        long until = Math.max(off, pause), snooze = o.optLong("snooze");
+        long[] skips = skipsOf(o, now), fires = longs(o.optJSONArray("fires")), rang = new long[fires.length], ahead = new long[fires.length];
+        int n = 0, m = 0;
         for (long f : fires) {
-            if (f <= now) past[n++] = f;                                                       // rang already: no window takes it back
-            else if (snooze > 0 && Math.abs(f - snooze) <= SAME_MS) { if (f >= until) past[n++] = f; }   // a 다시 알림 is no regular ring
-            else ahead[m++] = f;
+            if (f <= now) rang[n++] = f;                                                          // rang already: no window takes it back
+            else if (snooze <= 0 || Math.abs(f - snooze) > SAME_MS) ahead[m++] = f;               // a 다시 알림 is no regular ring
         }
-        // back from a pause or off window: the list is the one kept before it (base), not both lists (the 16 regenerated while
-        // paused are not rings of their own); a skip is put back below
-        JSONArray all = until == 0 && base.length > 0 ? merged(base, new long[0], now) : merged(java.util.Arrays.copyOf(ahead, m), base, now);
-        if (skip > now) all = merged(longs(all), new long[]{skip}, now);
-        long[] every = longs(all), after = new long[every.length];
-        int k = 0;
-        for (long f : every) if (f >= until && f != skip) after[k++] = f;
-        after = java.util.Arrays.copyOf(after, k);
-        if (k == 0 && until > 0 && o.optInt("days") != 0) after = regular(o.optString("t"), o.optInt("days"), until, offset, 16);
-        o.put("fires", merged(java.util.Arrays.copyOf(past, n), after, 0));
+        // while a window is open `base` is the whole list, also once it has run out: `fires` then starts after the window
+        JSONArray all = o.has("base") ? merged(longs(o.optJSONArray("base")), new long[0], now) : merged(java.util.Arrays.copyOf(ahead, m), skips, now);
+        long[] every = longs(all), after = left(every, until, skips);
+        if (after.length == 0 && o.optInt("days") != 0)
+            after = left(regular(o.optString("t"), o.optInt("days"), Math.max(until, now + 1), offset, 16, zone), until, skips);
+        JSONArray list = merged(java.util.Arrays.copyOf(rang, n), after, 0);
+        o.put("fires", snooze > now && snooze >= until ? merged(longs(list), new long[]{snooze}, 0) : list);
+        if (o.optLong("live") > now && (o.optLong("live") < until || has(skips, o.optLong("live")))) o.put("live", 0);
         if (until > 0) o.put("base", all); else o.remove("base");
+    }
+
+    /** the rings from `until` on that nobody left out */
+    private static long[] left(long[] all, long until, long[] skips) {
+        long[] out = new long[all.length];
+        int n = 0;
+        for (long f : all) if (f >= until && !has(skips, f)) out[n++] = f;
+        return java.util.Arrays.copyOf(out, n);
     }
 
     /** the times of both lists after `floor`, ascending, each once */
@@ -586,12 +647,12 @@ final class Alarms {
         return out;
     }
 
-    /** the first `count` rings at `t` on the days `days`, from the server ms `from` on, on this phone's clock (holidays are the server's to know) */
-    static long[] regular(String t, int days, long from, long offset, int count) {
+    /** the first `count` rings at `t` on the days `days`, from the server ms `from` on, on the clock of `zone` (holidays are the server's to know) */
+    static long[] regular(String t, int days, long from, long offset, int count, java.util.TimeZone zone) {
         long[] out = new long[count];
         int n = 0, h, m;
         try { h = Integer.parseInt(t.substring(0, 2)); m = Integer.parseInt(t.substring(3)); } catch (RuntimeException e) { return new long[0]; }
-        java.util.Calendar cal = java.util.Calendar.getInstance();
+        java.util.Calendar cal = java.util.Calendar.getInstance(zone);
         for (int d = 0; d < 400 && n < count; d++) {
             cal.setTimeInMillis(from - offset);
             cal.add(java.util.Calendar.DAY_OF_MONTH, d);
@@ -702,7 +763,7 @@ final class Alarms {
     static long nextRegular(Item it, long offset, long localNow) {
         long serverNow = localNow + offset;
         for (long f : it.fires)
-            if (f > serverNow && f != it.skip && !(it.snooze > 0 && Math.abs(f - it.snooze) <= SAME_MS)) return f;
+            if (f > serverNow && !it.skipped(f) && !(it.snooze > 0 && Math.abs(f - it.snooze) <= SAME_MS)) return f;
         if (it.fires.length > 0) return 0;
         long n = nextRing(it, offset, localNow);
         return n > 0 && !(it.snooze > 0 && Math.abs(n - it.snooze) <= SAME_MS) ? n : 0;
@@ -766,7 +827,7 @@ final class Alarms {
             if (!moduleOn(app) || id == null) return;
             View v = cached(app);
             Fire f = v == null ? null : match(v, id, at);
-            if (f == null || f.item.timer() || !f.item.phoneRings() || f.item.pre <= 0 || f.item.skip == f.at) return;
+            if (f == null || f.item.timer() || !f.item.phoneRings() || f.item.pre <= 0 || f.item.skipped(f.at)) return;
             long server = System.currentTimeMillis() + v.offset;
             long t = f.at - f.item.pre * 60000L;
             if (server < t - NOTICE_EARLY_MS || server >= f.at - NOTICE_LATE_MS) return;   // not yet, or the ring is here
@@ -805,7 +866,7 @@ final class Alarms {
                     .setOnlyAlertOnce(true)
                     .setTimeoutAfter(Math.max(1000L, f.at - server))
                     .setContentIntent(PendingIntent.getActivity(app, RC_OPEN, noticeOpen(app, f), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-            if (f.item.skip == 0) {
+            if (!f.item.skipped(f.at)) {
                 Intent skip = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SKIP).putExtra("id", f.item.id).putExtra("at", f.at)
                         .putExtra("device", Account.device(app))   // the account the notice was shown for
                         .setData(noticeData(f.item.id, f.at));   // one intent per alarm: a second notice must not take the first one's button
@@ -1029,7 +1090,7 @@ final class Alarms {
         } catch (RuntimeException ignored) { /* notifications are off */ }
     }
 
-    /** 되돌리기 of 지금 끄기 (a receiver's worker thread): `skipNext` 0 for a repeat, `on` 1 for a one-time alarm; only while the ring is more
+    /** 되돌리기 of 지금 끄기 (a receiver's worker thread): `skipNext` 0 for that ring; only while the ring is more
      *  than 30 s ahead. The ring and its notice come back with the next schedule. */
     static void unskip(Context c, String id, long at, boolean once, String device) {
         final Context app = c.getApplicationContext();
@@ -1042,14 +1103,14 @@ final class Alarms {
                 if (device != null && !device.isEmpty() && !device.equals(owner.device)) throw new IllegalStateException("stale");
             }
             if (at - (System.currentTimeMillis() + offsetOf(app)) <= UNSKIP_LATE_MS) throw new IllegalStateException("late");
-            if (!quiet(app, "alarmSet", unskipArg(id, once))) throw new IllegalStateException("stale");   // no such change on the kept view: nothing is sent
+            if (!quiet(app, "alarmSet", unskipArg(id, at))) throw new IllegalStateException("stale");   // no such change on the kept view: nothing is sent
             View now = cached(app);
             Item it = now == null ? null : now.find(id);
-            if (it == null || (once ? !it.on : it.skip != 0)) throw new IllegalStateException("stale");
+            if (it == null || (once ? !it.on : it.skipped(at))) throw new IllegalStateException("stale");
             forgetNoticed(app, id, at);   // its notice comes back when the time is here
             title = Tx.t("AL_UNSKIPPED", clock(at));
         } catch (IllegalStateException e) {
-            title = "late".equals(e.getMessage()) ? Tx.t("AL_UNSKIP_LATE") : Tx.t("AL_SKIP_STALE");
+            title = "late".equals(e.getMessage()) ? Tx.t("AL_UNSKIP_LATE") : Tx.t("AL_CHANGE_STALE");
         } catch (Exception e) {
             title = Tx.t("AL_UNSKIP_FAILED");
             retry = true;
@@ -1109,7 +1170,10 @@ final class Alarms {
         OffResult r = new OffResult();
         r.ok = true;
         r.until = until;
-        r.title = Tx.t("AL_OFF_BAR");
+        View v = cached(app);
+        Fire nx = nextAlarm(v, localNow);
+        r.title = nx != null ? Tx.t("AQ_OFF_BAR", ClockAlarms.dayText(nx.at, v.offset, localNow), clock(nx.at))
+                : Tx.t("AQ_OFF_BAR_DAY", ClockAlarms.dayText(until, offsetOf(app), localNow));
         postOff(app, r.title, null, true, Math.max(10 * 60000L, until - (localNow + offsetOf(app))));
         return r;
     }
@@ -1160,7 +1224,7 @@ final class Alarms {
     }
 
     private static boolean validNotice(Fire f, long server) {
-        return f != null && !f.item.timer() && f.item.phoneRings() && f.item.pre > 0 && f.item.skip != f.at
+        return f != null && !f.item.timer() && f.item.phoneRings() && f.item.pre > 0 && !f.item.skipped(f.at)
                 && !(f.item.snooze > 0 && Math.abs(f.at - f.item.snooze) <= SAME_MS)
                 && server < f.at && server >= f.at - f.item.pre * 60000L - NOTICE_EARLY_MS;
     }
@@ -1517,8 +1581,10 @@ final class Alarms {
      *  the server's, and the user hears it unless the time it was for has passed */
     private static void quietRefused(Context app, JSONObject e) {
         JSONObject arg = e.optJSONObject("arg"), patch = arg == null ? null : arg.optJSONObject("patch");
+        boolean off = patch == null ? arg != null && arg.optInt("on") != 0 : patch.has("skipNext") ? patch.optInt("skipNext") != 0
+                : patch.has("pauseTo") ? !patch.optString("pauseTo").isEmpty() : patch.optInt("on") == 0;   // it was to turn something off
         long until = patch != null && patch.has("skipAt") ? patch.optLong("skipAt") : System.currentTimeMillis() + offsetOf(app) + 1;
-        if (until > System.currentTimeMillis() + offsetOf(app)) postSkipped(app, Tx.t("AL_SKIP_STALE"), "", null, 0, false, 8000L);
+        if (until > System.currentTimeMillis() + offsetOf(app)) postSkipped(app, Tx.t(off ? "AL_SKIP_STALE" : "AL_CHANGE_STALE"), "", null, 0, false, 8000L);
     }
 
     /** what the phone shows before the server has answered: a snooze (or an unanswered ring, up to MAX_AUTO times) rings again
