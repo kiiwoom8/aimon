@@ -240,7 +240,7 @@ def alarms(browser):
     n = len(calls(pg, 'alarmSet'))
     pg.click(row + '[data-al-skip]')
     pg.wait_for_timeout(200)
-    check('저장하지 않았어요' in pg.inner_text('#msg') and len(calls(pg, 'alarmSet')) == n + 1 and pg.is_enabled(row + '[data-al-skip]'), 'stale: said once, the button is back')
+    check('끄지 않았어요' in pg.inner_text('#msg') and len(calls(pg, 'alarmSet')) == n + 1 and pg.is_enabled(row + '[data-al-skip]'), 'stale: said once, the button is back')
     pg.evaluate("__stale = false")
     # the switch of a repeating alarm asks first
     pg.click(row + '.sw')
@@ -400,6 +400,10 @@ def alarms(browser):
     pg.click('[data-al-done=stop]')
     d = calls(pg, 'alarmDone')[-1]['args'][0]
     check(d['act'] == 'stop' and d['at'] > 0 and d['id'] == 'a00000002', 'a ringing timer is stopped from the page')
+    # 문제 풀고 끌기 while it rings: no 끄기 and no snooze, only why
+    pg.evaluate("__alarms[0].hard = 2; __alarms[0].on = 1; __alarms[0].kind = 'alarm'; __alarms[0].in = -2000; base = Date.now(); alLoad()")
+    hard = '[data-al=%s]' % pg.evaluate("__alarms[0].id")
+    check('문제를 풀어야 꺼져요' in pg.inner_text(hard) and not pg.locator(hard + ' [data-al-done]').count(), 'a ringing 문제 풀고 끌기: ' + pg.inner_text(hard))
     # signed out: nothing of it stays
     pg.evaluate("clearCommunity()")
     check(pg.evaluate("al.v === null && document.getElementById('alarmList').children.length === 0"), 'signed out: cleared')
