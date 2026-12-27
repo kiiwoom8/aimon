@@ -31,6 +31,19 @@ contract between the server, the phone, the PC and the web page, and the list of
 - Hard alarms (`hard` 1, 2): every quiet choice before the ring is allowed; while one rings only the slide or the sums stop it, and the volume key does nothing.
   Its waiting 다시 알림 notice has no 지금 끄기, for the same reason.
 
+## 오늘 꺼 둔 알람 (the shelf)
+
+One list, first on the alarm tab of the phone, the PC and the web page, of what is turned off for the rest of today, each with 다시 켜기
+(`skipNext:0, skipAt`). Nothing is stored for it: it is read from the view, so it follows the account to every device.
+
+- Listed: a repeating alarm (on, not paused) once for each left-out ring that is still ahead and on today's date; a one-time alarm that is off
+  while its time is today and still ahead (however it was switched off).
+- Gone: when the ring's time passes, so also at midnight; a ring left out for tomorrow or later is not listed (its row has 되돌리기).
+- Hidden while all alarms are off (the bar above has 다시 켜기), and on the PC while a new alarm is being made. A pause is not listed: it is for
+  days, and its row has 다시 켜기.
+- Code: `ClockAlarms.mutedToday`, `aimon_clock.c` `muted_today`, `server/alarms.html` `alMutedToday`. Checks: `AlarmTouchTest.todaysMutedAlarmIsListedComesBackAndIsGoneTheNextDay`,
+  `clock_preview` (오늘 꺼 둔 알람), `modules_web_test` `muted_today`: turned off, listed, back on, gone the next day.
+
 ## The phone's side (`Alarms.java`)
 
 `Alarms.quiet(ctx, fn, arg)` with `skipArg(id, at)`, `unskipArg(id, at)` (`at` 0 = all), `pauseArg(id, to)`, `offArg(to)`, `offArg(on)`, `onArg(id, on)` (it adds `w`): the kept view changes, AlarmManager is set

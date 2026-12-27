@@ -549,6 +549,7 @@ typedef enum {
     T_AL_OFFDAY_ALL_ON,
     T_CL_OFFDAY_ON,
     T_AL_TONE_OFF,
+    T_AQ_SHELF,
     T_AQ_JUST_TODAY,
     T_AQ_JUST_TOMORROW,
     T_AQ_JUST_DAY,

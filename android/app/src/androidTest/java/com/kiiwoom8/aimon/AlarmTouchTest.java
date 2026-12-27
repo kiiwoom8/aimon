@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
+import static org.junit.Assume.assumeTrue;
 import static org.junit.Assert.*;
 
 /* The alarm module's touches (docs/ALARM_QUIET.md 3, 5, 11, 16, 19-25, 28), on the emulator with no network (Alarms.offline): the question
@@ -146,6 +147,37 @@ public class AlarmTouchTest {
         sheet[0].addTab("alarm", Tx.t("CK_TAB_ALARM"), page);
         sheet[0].showSaved("alarm");
         return page;
+    }
+
+    /* 오늘 꺼 둔 알람: a ring turned off for today is listed with 다시 켜기, comes back with one touch, and the list is empty the next day */
+    @Test public void todaysMutedAlarmIsListedComesBackAndIsGoneTheNextDay() throws Exception {
+        long ring = (System.currentTimeMillis() / 60000 + 10) * 60000;
+        assumeTrue("not in the last minutes of a day", ring < dayAt(1, 0, 0));
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ring);
+        store(alarm("a", String.format(java.util.Locale.ROOT, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)), 127, 0, ring, ring + 86400000L));
+        ins.runOnMainSync(() -> {
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = page(s, new ArrayList<>());
+            Alarms.View v = Alarms.cached(ctx);
+            page.setItems(v.items, new ArrayList<>(), v.offset);
+            assertTrue("nothing muted: no list", texts(s[0], Tx.t("AQ_SHELF")).isEmpty());
+            texts(s[0], ClockAlarms.justLabel(ring, v.offset, System.currentTimeMillis())).get(0).performClick();
+            Alarms.View off = Alarms.cached(ctx);
+            page.setItems(off.items, new ArrayList<>(), off.offset);
+            assertEquals("listed", 1, texts(s[0], Tx.t("AQ_SHELF")).size());
+            texts(s[0], Tx.t("AL_OFF_BACK")).get(0).performClick();
+            Alarms.View back = Alarms.cached(ctx);
+            assertTrue("it rings today again", has(back.find("a").fires, ring));
+            page.setItems(back.items, new ArrayList<>(), back.offset);
+            assertTrue("off the list", texts(s[0], Tx.t("AQ_SHELF")).isEmpty());
+            texts(s[0], ClockAlarms.justLabel(ring, back.offset, System.currentTimeMillis())).get(0).performClick();
+            Alarms.View again = Alarms.cached(ctx);
+            page.setItems(again.items, new ArrayList<>(), again.offset);
+            assertEquals(1, texts(s[0], Tx.t("AQ_SHELF")).size());
+            page.setItems(again.items, new ArrayList<>(), again.offset + 86400000L);   // the server clock a day on
+            assertTrue("the next day: empty", texts(s[0], Tx.t("AQ_SHELF")).isEmpty());
+        });
     }
 
     /* 11: 끄기 on the headline leaves out that one ring: the alarm's later rings and the other alarm stay */

@@ -49,6 +49,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private final TextView undoText, undoButton;
     private final LinearLayout warnBar;       // why the phone cannot ring, each with the button to its setting
     private final LinearLayout offBar;        // the next alarm with 끄기, 오늘 끄기 / 모든 알람 끄기; while all are off: the line and 다시 켜기
+    private final LinearLayout shelf;         // 오늘 꺼 둔 알람: today's rings left out by hand, each with 다시 켜기
     private TextView headline, headRest;      // the next alarm and the time left, redrawn by the clock tick
     private Runnable quietUndo;               // what the undo bar's 되돌리기 puts back (null = the deletion that waits)
     private long offUntil;                    // the alarms are off until this server ms (0 = not off)
@@ -87,6 +88,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         offBar.setOrientation(LinearLayout.VERTICAL);
         offBar.setPadding(ui.px(20), ui.px(2), ui.px(16), ui.px(4));
         offBar.setVisibility(GONE);
+        shelf = new LinearLayout(c);
+        shelf.setOrientation(LinearLayout.VERTICAL);
+        shelf.setPadding(ui.px(20), ui.px(2), ui.px(16), ui.px(4));
+        shelf.setVisibility(GONE);
 
         scroll = new ClockUi.MaxScroll(c);
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
@@ -99,6 +104,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(warnBar, ui.fill());
         list.addView(offBar, ui.fill());
+        list.addView(shelf, ui.fill());
         list.addView(rows, ui.fill());
         scroll.addView(list, new android.widget.ScrollView.LayoutParams(android.widget.ScrollView.LayoutParams.MATCH_PARENT,
                 android.widget.ScrollView.LayoutParams.WRAP_CONTENT));
@@ -242,6 +248,40 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         offBar.addView(chips, cl);
     }
 
+    /** today's rings left out by hand and still ahead (a one-time alarm: switched off before today's time). Nothing is stored for it, so it
+        empties as those times pass. Empty while all alarms are off: nothing rings then, and the bar above has 다시 켜기. */
+    private List<Alarms.Fire> mutedToday(List<Alarms.Item> list, long now) {
+        List<Alarms.Fire> out = new ArrayList<>();
+        if (offUntil > now + offset) return out;
+        for (Alarms.Item it : list) {
+            long[] gone = it.days == 0 ? (it.on ? new long[0] : new long[] {it.at}) : (it.on && !paused(it, now) ? it.skips : new long[0]);
+            for (long at : gone) if (at > now + offset && dayText(at, offset, now).equals(Tx.t("CK_TODAY"))) out.add(new Alarms.Fire(it, at));
+        }
+        Collections.sort(out, (a, b) -> Long.compare(a.at, b.at));
+        return out;
+    }
+
+    private void drawShelf(List<Alarms.Item> list, long now) {
+        shelf.removeAllViews();
+        List<Alarms.Fire> muted = mutedToday(list, now);
+        shelf.setVisibility(muted.isEmpty() ? GONE : VISIBLE);
+        if (muted.isEmpty()) return;
+        TextView title = ui.note(Tx.t("AQ_SHELF"), ui.t.ink2);
+        if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        shelf.addView(title);
+        for (Alarms.Fire f : muted) {
+            final String id = f.item.id;
+            final long at = f.at;
+            String words = f.item.label.isEmpty() ? clockOf(at) : clockOf(at) + " · " + f.item.label;
+            LinearLayout r = hrow();
+            r.addView(ui.note(words, ui.t.ink), ui.weight(1));
+            TextView back = action(Tx.t("AL_OFF_BACK"), false, v -> unskip(id, at));
+            back.setContentDescription(Tx.t("AL_OFF_BACK") + " " + words);
+            r.addView(back, side());
+            shelf.addView(r);
+        }
+    }
+
     private void fillHeadline(Alarms.Fire next, long now) {
         if (headline == null) return;
         if (next == null) {
@@ -354,6 +394,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
                 .append('|').append(blocked()).append('|').append(Alarms.dayKey(now, 0));
         for (String o : new java.util.TreeSet<>(offNew)) s.append('|').append(o);
         if (items == null) return s.append("|null").toString();
+        for (Alarms.Fire f : mutedToday(items, now)) s.append("|m").append(f.item.id).append('@').append(f.at);   // its time passes: it leaves the shelf
         for (Alarms.Item it : items) {
             s.append('|').append(it.id).append(',').append(it.t).append(',').append(it.days).append(',').append(it.on).append(',').append(it.label)
                     .append(',').append(it.hard).append(',').append(it.live).append(',').append(it.pre).append(',').append(it.snz)
@@ -740,6 +781,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (add != null) add.setText(Tx.t(openId.isEmpty() ? "CK_ADD" : "NT_SAVE"));
         drawWarnings();
         drawOffBar(shownItems(), System.currentTimeMillis());
+        drawShelf(shownItems(), System.currentTimeMillis());
         rows.removeAllViews();
         if (items == null) {
             rows.addView(loadFailed ? ui.retry(Tx.t("CK_LOAD_FAIL"), () -> { loadFailed = false; render(); listener.reload(); })

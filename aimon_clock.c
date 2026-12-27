@@ -162,7 +162,8 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
 enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_TONE, H_TOFF, H_TS, H_TE, H_TPLAY, H_WF, H_QUIET, H_PRESET, H_HOL, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
-       H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY, H_NEWPRESET, H_OFFDAY, H_HEAD, H_PICKPREV, H_PICKNEXT, H_PICKDAY, H_PICKCANCEL };
+       H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY, H_NEWPRESET, H_OFFDAY, H_HEAD, H_PICKPREV, H_PICKNEXT, H_PICKDAY, H_PICKCANCEL, H_BACK };
+// H_BACK: 다시 켜기 on the shelf of rings turned off for today (i = the row, at = the ring).
 // H_ADD: 알람 추가 (저장 while the draft is open); H_NEW*: the draft (H_NEWSTEP i 0 hour, 1 minute, d +1 / -1); H_QUIET: the chip on a row's quiet line (d = RL_*);
 // H_PRESET / H_NEWPRESET: d = the days; H_OFFDAY: 모든 알람 끄기; H_HEAD: the headline's button (d = HA_*); H_PICKDAY: d = days from today
 enum { RL_NONE, RL_SNOOZE, RL_PAUSED, RL_ALLOFF, RL_SKIPPED, RL_NEXT };   // a row's quiet line
@@ -172,7 +173,7 @@ enum { MI_JUST = 1, MI_D_TOMORROW, MI_D_3, MI_D_7, MI_D_PICK, MI_ALWAYS, MI_RESU
 #define CL_HITS 600
 static Hit g_h[CL_HITS];
 static int g_nh;
-static struct { int W, H, head_h, tabs_y, quick_y, sw_y, list_t, list_b, content_h, scroll_max, nvis; RECT field, undo, send; BOOL undo_on; } L;
+static struct { int W, H, head_h, tabs_y, quick_y, sw_y, list_t, list_b, content_h, scroll_max, nvis; RECT shelf, field, undo, send; BOOL undo_on; } L;
 static Hit g_hover, g_press;
 static BOOL g_off_seen;                       // the 오늘 끄기 bar as last drawn
 static BOOL g_new_on;                         // the draft of a new alarm is open
@@ -1528,6 +1529,21 @@ static void line_text(const ClItem *a, int line, WCHAR *top, WCHAR *out, int cch
     out[cch - 1] = 0;
 }
 
+// The rings of this row turned off for today and still ahead, for the shelf (as server/alarms.html alMutedToday): a repeating
+// alarm's left-out rings; a one-time alarm that is off while its time is still to come. Nothing is stored for it: an entry goes
+// with its ring's time.
+static int muted_today(const ClItem *a, long long now, long long *out /*[CL_SKIPS]*/)
+{
+    WCHAR day[32];
+    int k, n = 0;
+    if (a->timer || a->pending == PEND_NEW) return 0;
+    if (!a->days) {
+        if (!a->on && a->at > now && when_day(a->at, day, 32) == 0) out[n++] = a->at;
+    } else if (a->on && a->pause <= now)
+        for (k = 0; k < a->nskips; ++k) if (a->skips[k] > now && when_day(a->skips[k], day, 32) == 0) out[n++] = a->skips[k];
+    return n;
+}
+
 // What the headline says: the next ring of all, and what its button does
 typedef struct { int act, row; long long at, off; } Head;
 static void head_info(Head *h)
@@ -2049,6 +2065,23 @@ static void layout(void)
     }
     L.nvis = 0;
     y = L.list_t + S(4) - g_scroll;
+    L.shelf = R(0, 0, 0, 0);
+    if (g_tab == TAB_ALARM && !g_new_on && !alarm_off_until()) {   // 오늘 꺼 둔 알람, first in the list (all off has its own 다시 켜기 above)
+        long long now = server_now(), at[CL_SKIPS];
+        int k, n, rows = 0, top = y;
+        for (i = 0; i < g_nrows; ++i) {
+            n = muted_today(&g_rows[i], now, at);
+            for (k = 0; k < n; ++k, ++rows) {
+                int ry = top + ST(32) + rows * ST(44);
+                hit_add(H_BACK, i, k, R(L.W - side - S(8) - ST(132), ry + ST(4), L.W - side - S(8), ry + ST(40)));
+                g_h[g_nh - 1].at = at[k];
+            }
+        }
+        if (rows) {
+            L.shelf = R(side, top, L.W - side, top + ST(36) + rows * ST(44));
+            y = L.shelf.bottom + gap;
+        }
+    }
     int rtop = -1, rbot = 0;   // the just-opened row, in content pixels
     if (g_tab == TAB_ALARM) {
         RECT bar = R(side, L.H - S(12) - S(AT_BTN_H), L.W - side, L.H - S(12));
@@ -2176,7 +2209,7 @@ static const Hit *hit_at(int x, int y)
         if ((g_h[i].k == H_ROW || g_h[i].k == H_TIME || g_h[i].k == H_LABEL || g_h[i].k == H_SW) && (y < L.list_t || y >= L.list_b)) continue;
         if ((g_h[i].k >= H_DAY && g_h[i].k <= H_DEL) && (y < L.list_t || y >= L.list_b)) continue;
         if (g_h[i].k >= H_NEWSTEP && g_h[i].k <= H_NEWPRESET && (y < L.list_t || y >= L.list_b)) continue;
-        if ((g_h[i].k == H_CITYDEL || g_h[i].k == H_CITYADD) && (y < L.list_t || y >= L.list_b)) continue;
+        if ((g_h[i].k == H_CITYDEL || g_h[i].k == H_CITYADD || g_h[i].k == H_BACK) && (y < L.list_t || y >= L.list_b)) continue;
         return &g_h[i];
     }
     return NULL;
@@ -2625,6 +2658,33 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+// 오늘 꺼 둔 알람: one line per ring turned off for today, each with 다시 켜기 (layout() placed them)
+static void draw_shelf(GpGraphics *g, GpSolidFill *br)
+{
+    int i;
+    RECT title;
+    if (g_tab != TAB_ALARM || L.shelf.bottom <= L.shelf.top) return;
+    aimon_draw_fillrr(g, br, &L.shelf, S(AT_R_CARD), P.surface2);
+    if (P.hc) aimon_draw_strokerr(g, &L.shelf, S(AT_R_CARD), 1, P.ink);
+    title = R(L.shelf.left + S(AT_ROW_PAD), L.shelf.top + ST(6), L.shelf.right - S(AT_ROW_PAD), L.shelf.top + ST(30));
+    ptext(g, br, f_small_b, sf_line, TX(T_AQ_SHELF), title, P.ink2);
+    for (i = 0; i < g_nh; ++i) {
+        const Hit *h = &g_h[i];
+        const ClItem *a;
+        WCHAR hm[16], line[128];
+        RECT t;
+        if (h->k != H_BACK || h->i >= g_nrows) continue;
+        a = &g_rows[h->i];
+        when_time(h->at, hm, 16);
+        if (a->label[0]) _snwprintf(line, 128, L"%ls \u00b7 %ls", hm, a->label);
+        else lstrcpynW(line, hm, 128);
+        line[127] = 0;
+        t = R(title.left, h->r.top, h->r.left - S(8), h->r.bottom);
+        ptext(g, br, f_row, sf_line, line, t, P.ink);
+        draw_chip(g, br, h->r, TX(T_CL_OFFDAY_ON), is_hot(h), TRUE, FALSE);
+    }
+}
+
 // The draft of a new alarm: a card under its controls (layout() placed them)
 static void draw_new(GpGraphics *g, GpSolidFill *br)
 {
@@ -2952,6 +3012,7 @@ static void paint(HDC dc)
     clip = R(0, L.list_t, L.W, L.list_b);
     GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, CombineModeReplace);
     draw_rows(g, br);
+    draw_shelf(g, br);
     draw_new(g, br);
     draw_laps(g, br);
     draw_world(g, br);
@@ -3642,10 +3703,11 @@ static void alloff_menu(RECT anchor)
 // Keyboard: Tab and the arrows move a ring over the controls, Enter or Space presses; the window's title says what it is on
 
 static BOOL row_hit(int k) { return k >= H_ROW && k <= H_DEL; }
+static BOOL of_row(int k) { return row_hit(k) || k == H_BACK; }   // a control of one row: its focus follows the row's id
 
 static void focus_words(const Hit *h, WCHAR *out, int cch)
 {
-    const ClItem *a = row_hit(h->k) && h->i < g_nrows ? &g_rows[h->i] : NULL;
+    const ClItem *a = of_row(h->k) && h->i < g_nrows ? &g_rows[h->i] : NULL;
     WCHAR w[200] = L"", t[16] = L"";
     switch (h->k) {
     case H_CLOSE: lstrcpynW(w, TX(T_CLOSE), 200); break;
@@ -3654,6 +3716,7 @@ static void focus_words(const Hit *h, WCHAR *out, int cch)
     case H_TIME: case H_LABEL: break;
     case H_SW: lstrcpynW(w, TX(a->on && !row_paused(a) ? T_AQ_TURN_OFF : T_CL_OFFDAY_ON), 200); break;
     case H_QUIET: line_chip(a, h->d, w, 200); break;
+    case H_BACK: lstrcpynW(w, TX(T_CL_OFFDAY_ON), 200); break;
     case H_DAY: case H_NEWDAY: lstrcpynW(w, day_letter(h->d), 200); break;
     case H_HARD: case H_PRE: case H_SNZ: case H_PRESET: case H_HOL: case H_NEWPRESET: chip_text(h, a, w, 200); break;
     case H_DEL: lstrcpynW(w, TX(T_CL_DEL), 200); break;
@@ -3709,9 +3772,9 @@ static void focus_set(const Hit *h)
     g_focus_k = h->k;
     g_focus_i = h->i;
     g_focus_d = h->d;
-    snprintf(g_focus_id, sizeof(g_focus_id), "%s", row_hit(h->k) && h->i < g_nrows ? g_rows[h->i].id : "");
+    snprintf(g_focus_id, sizeof(g_focus_id), "%s", of_row(h->k) && h->i < g_nrows ? g_rows[h->i].id : "");
     focus_say(h);
-    if (row_hit(h->k) || (h->k >= H_NEWSTEP && h->k <= H_NEWPRESET) || h->k == H_CITYDEL || h->k == H_CITYADD) {
+    if (of_row(h->k) || (h->k >= H_NEWSTEP && h->k <= H_NEWPRESET) || h->k == H_CITYDEL || h->k == H_CITYADD) {
         if (h->r.top < L.list_t) g_scroll -= L.list_t - h->r.top + S(4);
         else if (h->r.bottom > L.list_b) g_scroll += h->r.bottom - L.list_b + S(4);
         if (g_scroll < 0) g_scroll = 0;
@@ -3892,6 +3955,12 @@ static void activate(const Hit *h)
     case H_OFFDAY:
         alloff_menu(h->r);
         if (!g_win) return;
+        break;
+    case H_BACK:
+        if (h->i >= g_nrows) return;
+        snprintf(id, sizeof(id), "%s", g_rows[h->i].id);
+        toast_end();
+        set_quiet(id, CJ_SET, PM_UNSKIP, h->at, NULL);
         break;
     case H_HEAD:
         if (h->d == HA_ALLON) all_off(0);

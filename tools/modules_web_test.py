@@ -4,6 +4,7 @@ offline; `real` runs the alarm page against the real server code on this machine
 
     python tools/build_web.py && python -X utf8 tools/modules_web_test.py [build/web] [--pics DIR]
 """
+import datetime
 import functools
 import http.server
 import json
@@ -175,6 +176,30 @@ def links(browser):
         got = pg.evaluate("[selectedView, wantSection, wantEdit]")
         check(got == ['community', want, edit], 'link %s: %s' % (q, got))
         ctx.close()
+
+
+def muted_today(browser):
+    """오늘 꺼 둔 알람: mute, 다시 켜기, and the list empties by itself the next day."""
+    ctx, pg = open_page(browser)
+    pg.clock.install(time=datetime.datetime(2026, 3, 10, 6, 0))
+    pg.evaluate("base = Date.now(); __alarms = __alarms.slice(0, 1); __alarms[0].days = 127; __alarms[0].in = 5400000; showSection('alarm')")
+    shelf, row = '#alarmShelf ', '[data-al=a00000001] '
+    check(not vis(pg, '#alarmShelf'), 'nothing muted: no list')
+    first = pg.evaluate("alRegular(alFind('a00000001'), alNow())")
+    pg.click(row + '[data-al-skip]')
+    check(vis(pg, '#alarmShelf') and '07:30 · 기상' in pg.inner_text('#alarmShelf'), 'muted today is listed')
+    pg.click('#alarmHead [data-al-skip]')   # tomorrow's ring too: not part of today
+    check(pg.locator(shelf + 'li').count() == 1, "only today's ring")
+    pg.click(shelf + '[data-al-unskip]')
+    d = calls(pg, 'alarmSet')[-1]['args'][0]
+    check(d['patch'] == {'skipNext': 0, 'skipAt': first} and not vis(pg, '#alarmShelf'), '다시 켜기 takes back that ring: %s' % d)
+    check(pg.evaluate("alRegular(alFind('a00000001'), alNow())") == first, 'it rings today again')
+    pg.click(row + '[data-al-skip] >> nth=0')
+    check(pg.locator(shelf + 'li').count() == 1, 'muted again')
+    pg.clock.set_system_time(datetime.datetime(2026, 3, 11, 7, 31))
+    pg.wait_for_timeout(1500)   # the page looks once a second (its timer is from before the fake clock)
+    check(not vis(pg, '#alarmShelf'), 'the next day, past its time: the list is empty')
+    ctx.close()
 
 
 def alarms(browser):
@@ -766,7 +791,7 @@ def main():
     URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for f in (modules, links, alarms, alarm_reveal, alarm_keep, clocks, real, icons, looks, snip):
+        for f in (modules, links, muted_today, alarms, alarm_reveal, alarm_keep, clocks, real, icons, looks, snip):
             f(browser)
         browser.close()
     srv.shutdown()

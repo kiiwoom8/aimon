@@ -9,6 +9,12 @@
   .al-head strong { display:block; font-size:var(--fs-title); font-variant-numeric:tabular-nums; }
   .al-head .al-left { color:var(--ink-2); font-size:var(--fs-sm); }
   .al-off .al-off-t { flex:1; min-width:0; color:var(--ink-2); font-size:var(--fs-sm); overflow-wrap:anywhere; }
+  .al-shelf { margin:0 0 10px; padding:var(--sp-3); border-radius:var(--r-md); background:var(--surface-2); }
+  .al-shelf[hidden] { display:none; }
+  .al-shelf h4 { margin:0; font-size:var(--fs-sm); color:var(--ink-2); }
+  .al-shelf ul { list-style:none; margin:0; padding:0; }
+  .al-shelf li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2); min-height:40px; }
+  .al-shelf li span { flex:1; min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
   .al-q { display:flex; flex-wrap:wrap; gap:var(--sp-2); align-items:center; flex-basis:100%; }
   .al-q s { color:var(--ink-3); font-variant-numeric:tabular-nums; }
   .al-note { color:var(--ink-2); font-size:var(--fs-sm); min-width:0; overflow-wrap:anywhere; }
@@ -202,6 +208,25 @@ function alOffBar(now) {
     ? '<span class="al-off-t" role="status">' + esc(alOffText(now)) + '</span>' + alBtn('', 'data-al-all="0"', t('다시 켜기'))
     : alBtn('ghost', 'data-al-all="1"', t('모든 알람 끄기')));
 }
+/* 오늘 꺼 둔 알람: today's rings left out by hand and still ahead (a one-time alarm: switched off before today's time). Nothing is
+   stored for it, so it empties as those times pass. Empty under all-off: nothing rings then, and the bar above has 다시 켜기. */
+function alMutedToday(now) {
+  var day = alDate(now), out = [];
+  if (!alOffUntil(now)) alItems().forEach(function (i) {
+    if (i.kind === 'timer') return;
+    var list = i.days ? (i.on && !alPaused(i, now) ? i.skips || [] : []) : (i.on ? [] : [i.at]);
+    list.forEach(function (x) { if (x > now && alDate(x) === day) out.push({ i: i, at: x }); });
+  });
+  return out.sort(function (a, b) { return a.at - b.at; });
+}
+function alShelf(now) {
+  var box = alBox('alarmShelf', 'al-shelf'), list = alMutedToday(now);
+  box.hidden = !list.length;
+  stableHtml('alarmShelf', !list.length ? '' : '<h4 id="alShelfTitle">' + esc(t('오늘 꺼 둔 알람')) + '</h4><ul aria-labelledby="alShelfTitle">' + list.map(function (m) {
+    var words = alHm(m.at) + (m.i.label ? ' · ' + m.i.label : '');
+    return '<li><span>' + esc(words) + '</span>' + alBtn('', 'data-al-unskip="' + m.at + '" data-al-id="' + esc(m.i.id) + '" aria-label="' + esc(t('다시 켜기') + ' · ' + words) + '"', t('다시 켜기')) + '</li>';
+  }).join('') + '</ul>');
+}
 function alReq(key) { return al.reqs[key] || (al.reqs[key] = requestId()); }
 function alView(v) {
   if (!v || !v.items) return;
@@ -239,7 +264,7 @@ function alPhone() { try { if (window.AimonApp && typeof AimonApp.alarmsChanged 
 function alFix() {
   var box = $('alarmList');
   box._rendered = null;
-  ['alarmHead', 'alarmOff'].forEach(function (id) { if ($(id)) $(id)._rendered = null; });   // their buttons are enabled again
+  ['alarmHead', 'alarmOff', 'alarmShelf'].forEach(function (id) { if ($(id)) $(id)._rendered = null; });   // their buttons are enabled again
   Array.prototype.forEach.call(box.querySelectorAll('li[data-al]'), function (li) { li._rendered = null; });   // a row drawn the same as before still gets a fresh switch (the open editor keeps the other rows drawn one by one)
   alDraw();
 }
@@ -384,7 +409,7 @@ function alClear() {
   al.v = null; al.reqs = {}; al.lost = {}; al.gone = {}; al.editing = ''; al.form = null; al.shown = false; al.loading = al.adding = false;
   if (typeof ckClear === 'function') ckClear();
   $('alarmHint').hidden = true;
-  ['alarmHead', 'alarmOff'].forEach(function (id) { if ($(id)) { $(id).hidden = true; $(id).innerHTML = ''; $(id)._rendered = null; } });
+  ['alarmHead', 'alarmOff', 'alarmShelf'].forEach(function (id) { if ($(id)) { $(id).hidden = true; $(id).innerHTML = ''; $(id)._rendered = null; } });
   $('alarmList').innerHTML = ''; $('alarmList')._rendered = null;
 }
 function alDraw(force) {
@@ -410,6 +435,7 @@ function alDraw(force) {
   }
   alHead(now);
   alOffBar(now);
+  alShelf(now);
 }
 function alList(items, now) {
   var h = al.editing === 'new' ? '<li>' + alEditHtml(null) + '</li>' : '';
@@ -955,7 +981,7 @@ setInterval(function () {
   if (!al.loading && Date.now() - al.readAt > AL_READ) alLoad();
   if (!al.v) return;
   // a ring, the end of a pause, an off window or a left-out ring, and midnight (the day names) redraw the list
-  var now = alNow(), ring = alItems().map(function (i) { return [i.id, alRinging(i, now), alNext(i, now), alPaused(i, now), (i.skips || []).filter(function (x) { return x > now; }).length, i.snooze > now].join(':'); }).join() + (alOffUntil(now) ? '|off' : '') + alDate(now);
+  var now = alNow(), ring = alItems().map(function (i) { return [i.id, alRinging(i, now), alNext(i, now), alPaused(i, now), (i.skips || []).filter(function (x) { return x > now; }).length, i.snooze > now].join(':'); }).join() + (alOffUntil(now) ? '|off' : '') + alDate(now) + alMutedToday(now).length;
   if (al.ring !== ring) { al.ring = ring; alDraw(); }
   else alHead(now);
   alItems().forEach(function (i) {

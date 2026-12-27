@@ -66,7 +66,7 @@ static void pump(DWORD ms)
 static const char *VIEW =
     "{\"now\":1780000000000,\"seq\":7,\"tz\":\"Asia/Seoul\",\"max\":30,\"phone\":1,\"armed\":7,\"items\":["
     "{\"id\":\"a0000001\",\"kind\":\"alarm\",\"label\":\"출근\",\"on\":1,\"t\":\"07:30\",\"days\":31,\"at\":0,\"mins\":0,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":0,\"pre\":30,\"fires\":[1780003000000],\"live\":0},"
-    "{\"id\":\"a0000002\",\"kind\":\"alarm\",\"label\":\"\",\"on\":0,\"t\":\"22:15\",\"days\":0,\"at\":1780050000000,\"mins\":0,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":10,\"hard\":0,\"pre\":0,\"fires\":[],\"live\":0},"
+    "{\"id\":\"a0000002\",\"kind\":\"alarm\",\"label\":\"\",\"on\":0,\"t\":\"22:15\",\"days\":0,\"at\":1780150000000,\"mins\":0,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":10,\"hard\":0,\"pre\":0,\"fires\":[],\"live\":0},"
     "{\"id\":\"a0000003\",\"kind\":\"alarm\",\"label\":\"주말 등산 가는 날: 새벽에 일어나야 해요 정말로\",\"on\":1,\"t\":\"05:40\",\"days\":96,\"at\":0,\"mins\":0,\"dev\":\"all\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":2,\"pre\":60,\"fires\":[],\"live\":0},"
     "{\"id\":\"a0000004\",\"kind\":\"timer\",\"label\":\"라면\",\"on\":1,\"t\":\"12:20\",\"days\":0,\"at\":1780000600000,\"mins\":10,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":0,\"pre\":0,\"fires\":[],\"live\":0}"
     "]}";
@@ -668,6 +668,31 @@ static void behaviour(void)
         j = last_job();
         CHECK(j.op == CJ_SET && j.mask == PM_UNSKIP && j.skip_at == 1780003000000LL, "...that ring only");
         clear_jobs();
+
+        {   // 오늘 꺼 둔 알람: a ring turned off for today is listed, 다시 켜기 there brings it back, and it is gone the next day
+            long long keep = g_off;
+            CHECK(!click_hit(H_BACK, "a0000001", 0), "nothing turned off, no entry");
+            CHECK(click_hit(H_QUIET, "a0000001", 0), "turned off for today");
+            toast_end();
+            g_scroll = 0;   // (the skip scrolled to its row)
+            relayout();
+            save(L"light-100-shelf");
+            CHECK(click_hit(H_BACK, "a0000001", 0), "the shelf lists it, and 다시 켜기 is pressed");
+            j = last_job();
+            CHECK(j.op == CJ_SET && j.mask == PM_UNSKIP && j.skip_at == 1780003000000LL, "...which takes that ring back");
+            json_check(&j, "{\"skipNext\":0,\"skipAt\":1780003000000}");
+            CHECK(!row_of("a0000001")->nskips && row_of("a0000001")->fires[0] == 1780003000000LL && !click_hit(H_BACK, "a0000001", 0), "it rings again and leaves the shelf");
+            CHECK(click_hit(H_QUIET, "a0000001", 0), "turned off again");
+            toast_end();
+            g_off += 86400000LL;
+            relayout();
+            CHECK(!click_hit(H_BACK, "a0000001", 0), "the next day the entry is gone");
+            g_off = keep;
+            clear_jobs();
+            feed();
+            rows_rebuild();
+            relayout();
+        }
 
         g_pick_cmd = 0;
         CHECK(click_hit(H_SW, "a0000001", 0) && njobs() == 0 && row_of("a0000001")->on == 1, "a menu closed without a choice changes nothing");
