@@ -51,7 +51,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private final LinearLayout offBar;        // the next alarm with 끄기, 오늘 끄기 / 모든 알람 끄기; while all are off: the line and 다시 켜기
     private TextView headline, headRest;      // the next alarm and the time left, redrawn by the clock tick
     private Runnable quietUndo;               // what the undo bar's 되돌리기 puts back (null = the deletion that waits)
-    private long offUntil;                    // the alarms are off until this server ms (0 = not off)
+    private long offUntil;
+    int blockedForTest = -1;                  // tests and pictures only: the bits of blocked() to show                    // the alarms are off until this server ms (0 = not off)
 
     private List<Alarms.Item> items;          // null = not read yet
     private final java.util.Set<String> offNew = new java.util.HashSet<>();   // the alarms switched on or saved while all alarms were off
@@ -85,7 +86,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         addView(warnBar, ui.fill());
         offBar = new LinearLayout(c);
         offBar.setOrientation(LinearLayout.VERTICAL);
-        offBar.setPadding(ui.px(20), ui.px(2), ui.px(12), ui.px(4));
+        offBar.setPadding(ui.px(20), ui.px(2), ui.px(16), ui.px(4));
         offBar.setVisibility(GONE);
         addView(offBar, ui.fill());
 
@@ -198,23 +199,28 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             offBar.addView(r);
             return;
         }
+        // large text: the button goes under the headline, so the time is never cut
+        boolean large = ui.ts * getResources().getConfiguration().fontScale > 1.15f;
         LinearLayout r = hrow();
+        if (large) r.setOrientation(LinearLayout.VERTICAL);
         LinearLayout words = new LinearLayout(getContext());
         words.setOrientation(LinearLayout.VERTICAL);
         headline = ui.text("", 15, next == null ? t.ink2 : t.ink, true);
         headline.setSingleLine(false);
-        headline.setMaxLines(2);
+        headline.setMaxLines(3);
         headRest = ui.text("", 12.5f, t.acc, false);
         headRest.setPadding(0, ui.px(3), 0, 0);
         words.addView(headline);
         words.addView(headRest);
-        r.addView(words, ui.weight(1));
+        r.addView(words, large ? ui.fill() : ui.weight(1));
         if (next != null) {
             final Alarms.Item it = next.item;
             final long ringAt = next.at;   // the ring the label names: a tap leaves out this one, not whatever is next by then
             TextView off = action(it.days == 0 ? Tx.t("CK_UNSTOPPED_STOP") : justLabel(next.at, offset, now), true, v -> skipNext(it, ringAt));
             off.setContentDescription(off.getText() + " " + timeText(getContext(), it.t) + " " + it.label);
-            r.addView(off, side());
+            LinearLayout.LayoutParams op = side();
+            if (large) { op.gravity = Gravity.END; op.topMargin = ui.px(4); }
+            r.addView(off, op);
         }
         offBar.addView(r);
         fillHeadline(next, now);
@@ -263,6 +269,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
 
     /** bits: 1 notifications off, 2 no exact alarms, 4 no full screen (lock screen); 0 when no alarm rings on this phone */
     private int blocked() {
+        if (blockedForTest >= 0) return blockedForTest;
         if (items == null) return 0;
         boolean rings = false;
         for (Alarms.Item it : items) if (it.phoneRings()) rings = true;
@@ -296,12 +303,12 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if ((bits & 2) != 0) warning(Tx.t("AQ_WARN_EXACT"), new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri));
         if ((bits & 4) != 0) warning(Tx.t("AQ_WARN_FULL"), new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, uri));
         if ((bits & 1) == 0 && (bits & 8) != 0) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmRing.CHANNEL));
-        if ((bits & 1) == 0 && (bits & 16) != 0) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmRing.CHANNEL_LOUD));
+        else if ((bits & 1) == 0 && (bits & 16) != 0) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmRing.CHANNEL_LOUD));
     }
 
     private void warning(String words, Intent setting) {
         LinearLayout r = hrow();
-        r.setPadding(ui.px(20), ui.px(4), ui.px(12), ui.px(4));
+        r.setPadding(ui.px(20), ui.px(4), ui.px(16), ui.px(4));
         r.addView(ui.note(words, ui.t.bad), ui.weight(1));
         r.addView(action(Tx.t("AQ_WARN_FIX"), false, v -> listener.openSetting(setting)), side());
         warnBar.addView(r);
@@ -659,7 +666,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (done && on) noticeAllOff(it.id);
     }
 
-    /** decision 6: an alarm switched on or saved while all alarms are off says so, with 다시 켜기 (the bar; the row too) */
+    /** decision 6: an alarm switched on or saved while all alarms are off says so: the bar with 다시 켜기, and a line on its row */
     void noticeAllOff(String id) {
         long now = System.currentTimeMillis();
         if (offUntil <= now + offset) return;
@@ -867,7 +874,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         }
         if (offNew.contains(it.id) && offUntil > now + off) {   // decision 6: switched on or saved while all alarms are off
             Alarms.View av = Alarms.cached(c);
-            body.addView(stated(ui.note(offText(av == null ? null : Alarms.nextAlarm(av, now), now), t.ink2), Tx.t("AL_OFF_BACK"), v -> allOff("")));
+            // no 다시 켜기 here: on a row it reads as "only this one", but it turns every alarm on (the bar above has it)
+            TextView quietLine = ui.note(offText(av == null ? null : Alarms.nextAlarm(av, now), now), t.ink2);
+            quietLine.setPadding(0, ui.px(4), 0, ui.px(4));
+            body.addView(quietLine);
         }
         if (paused) {
             long next = Alarms.nextRing(it, off, now);
@@ -1142,7 +1152,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private String clockOf(long serverMs) {
         Calendar a = Calendar.getInstance();
         a.setTimeInMillis(serverMs - offset);
-        return timeText(getContext(), String.format(java.util.Locale.ROOT, "%02d:%02d", a.get(Calendar.HOUR_OF_DAY), a.get(Calendar.MINUTE)));
+        return timeText(getContext(), String.format(java.util.Locale.ROOT, "%02d:%02d", a.get(Calendar.HOUR_OF_DAY), a.get(Calendar.MINUTE)))
+                .replace(' ', '\u00a0');   // "AM 7:30" never breaks across lines
     }
 
     /** the button that names the day of the ring it turns off: 오늘만 / 내일만 / 수요일만 끄기 (a week or more ahead: the date) */

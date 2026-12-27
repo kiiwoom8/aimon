@@ -12,6 +12,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
 
 import static org.junit.Assert.*;
@@ -505,6 +506,213 @@ public class ClockSheetTest {
                     assertTrue("a long alarm list scrolls inside the sheet", scroll.canScrollVertically(1));
                 }
             }
+        });
+    }
+
+    /* ---- the alarm page's quiet states: turned off for one ring, for some days, or all of them ---- */
+
+    private static long dayAt(int plus, int h, int m) {
+        Calendar c = Calendar.getInstance();
+        c.add(Calendar.DAY_OF_MONTH, plus);
+        c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    private static String weekdayOf(long ms) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        return Tx.t("AQ_WEEKDAYS").split(",")[(c.get(Calendar.DAY_OF_WEEK) + 5) % 7];
+    }
+
+    /** a time as the page writes it in a sentence: "AM 7:00" never breaks across lines */
+    private static String clock(Context c, String hhmm) {
+        return ClockAlarms.timeText(c, hhmm).replace(' ', '\u00a0');
+    }
+
+    private static void all(View v, List<View> out, java.util.function.Predicate<View> wanted) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        if (wanted.test(v)) out.add(v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) all(((ViewGroup) v).getChildAt(i), out, wanted);
+    }
+
+    private static List<View> all(View root, java.util.function.Predicate<View> wanted) {
+        List<View> out = new ArrayList<>();
+        all(root, out, wanted);
+        return out;
+    }
+
+    private static List<View> texts(View root, String text) {
+        return all(root, v -> v instanceof TextView && !(v instanceof EditText) && text.equals(((TextView) v).getText().toString()));
+    }
+
+    /** a line with `part` struck through */
+    private static boolean struck(View root, String part) {
+        return !all(root, v -> {
+            if (!(v instanceof TextView) || !(((TextView) v).getText() instanceof android.text.Spanned)) return false;
+            android.text.Spanned s = (android.text.Spanned) ((TextView) v).getText();
+            return s.toString().startsWith(part) && s.getSpans(0, s.length(), android.text.style.StrikethroughSpan.class).length > 0;
+        }).isEmpty();
+    }
+
+    private static int rightOf(View v, View root) {
+        int x = v.getWidth();
+        for (View p = v; p != root; p = (View) p.getParent()) x += p.getLeft();
+        return x;
+    }
+
+    /** the alarm tab of a sheet whose listener does nothing (no call leaves the test), with nothing blocked */
+    private static ClockAlarms quietPage(Context c, ClockSheet[] sheet) {
+        ClockSheet.Listener listener = new ClockSheet.Listener() {
+            @Override public void addAlarm(String hhmm) { }
+            @Override public void add(String text) { }
+            @Override public void patch(Alarms.Item item, JSONObject patch) { }
+            @Override public void delete(Alarms.Item item) { }
+            @Override public void pickTime(int m) { }
+            @Override public void addTimer(double minutes) { }
+            @Override public void stopwatch(String press) { }
+            @Override public void cities(List<String> cities) { }
+            @Override public void openWeb() { }
+            @Override public void closed() { }
+        };
+        sheet[0] = new ClockSheet(c, listener);
+        ClockAlarms page = new ClockAlarms(c, sheet[0], listener);
+        page.blockedForTest = 0;
+        sheet[0].addTab("alarm", Tx.t("CK_TAB_ALARM"), page);
+        sheet[0].showSaved("alarm");
+        return page;
+    }
+
+    private static List<Alarms.Item> one(Alarms.Item it) {
+        List<Alarms.Item> l = new ArrayList<>();
+        l.add(it);
+        return l;
+    }
+
+    /* the one-touch button names the day of the ring it leaves out: on the headline and on the row */
+    @Test public void theOneTouchButtonNamesTheDayOfTheRing() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            long soon = System.currentTimeMillis() + 30000;   // today, or tomorrow in the last half minute of a day
+            boolean today = ClockAlarms.dayText(soon, 0, System.currentTimeMillis()).equals(Tx.t("CK_TODAY"));
+            long[] at = {soon, dayAt(1, 7, 0), dayAt(3, 7, 0)};
+            String[] label = {Tx.t(today ? "AQ_JUST_TODAY" : "AQ_JUST_TOMORROW"), Tx.t("AQ_JUST_TOMORROW"), Tx.t("AQ_JUST_DAY", weekdayOf(at[2]))};
+            for (int k = 0; k < 3; k++) {
+                ClockSheet[] s = new ClockSheet[1];
+                ClockAlarms page = quietPage(c, s);
+                Alarms.Item it = item("d" + k, "07:00", 127, true);
+                it.fires = new long[] {at[k], dayAt(8, 7, 0)};
+                page.setItems(one(it), new ArrayList<>(), 0);
+                layout(s[0], 1080, 2200);
+                assertEquals("headline and row: " + label[k], 2, texts(s[0], label[k]).size());
+            }
+        });
+    }
+
+    /* two rings left out: each struck through with its own 되돌리기, the nearest also says what rings next */
+    @Test public void leftOutRingsAreStruckThroughEachWithUndo() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = quietPage(c, s);
+            long now = System.currentTimeMillis();
+            Alarms.Item it = item("r", "07:00", 127, true);
+            it.fires = new long[] {dayAt(3, 7, 0), dayAt(5, 7, 0), dayAt(7, 7, 0)};
+            it.skips = new long[] {dayAt(4, 7, 0), dayAt(6, 7, 0)};
+            page.setItems(one(it), new ArrayList<>(), 0);
+            layout(s[0], 1080, 2200);
+            assertTrue("the first left-out ring", struck(s[0], ClockAlarms.dayText(dayAt(4, 7, 0), 0, now)));
+            assertTrue("the second", struck(s[0], ClockAlarms.dayText(dayAt(6, 7, 0), 0, now)));
+            assertEquals("each has 되돌리기", 2, texts(s[0], Tx.t("AL_UNDO")).size());
+            String next = Tx.t("AQ_NEXT_IS", ClockAlarms.dayText(dayAt(3, 7, 0), 0, now), clock(c, "07:00"));
+            assertEquals("the nearest says what rings next", 1,
+                    all(s[0], v -> v instanceof TextView && ((TextView) v).getText().toString().endsWith(next)
+                            && ((TextView) v).getText() instanceof android.text.Spanned).size());
+        });
+    }
+
+    /* paused for some days: the row says from when it rings again, with 다시 켜기, and offers no one-touch button */
+    @Test public void aPausedRowSaysWhenItRingsAgain() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = quietPage(c, s);
+            long now = System.currentTimeMillis();
+            Alarms.Item it = item("p", "09:00", 127, true);
+            it.pause = dayAt(10, 0, 0);
+            it.fires = new long[] {dayAt(10, 9, 0), dayAt(11, 9, 0)};
+            page.setItems(one(it), new ArrayList<>(), 0);
+            layout(s[0], 1080, 2200);
+            assertTrue("from which day and time", shows(s[0], Tx.t("AQ_PAUSED", ClockAlarms.dayText(dayAt(10, 9, 0), 0, now) + " " + clock(c, "09:00"))));
+            assertTrue("with 다시 켜기", shows(s[0], Tx.t("AL_OFF_BACK")));
+            assertEquals("only the headline has the one-touch button", 1, texts(s[0], Tx.t("AQ_JUST_DAY", ClockAlarms.dayText(dayAt(10, 9, 0), 0, now))).size());
+        });
+    }
+
+    /* while all alarms are off the top says from when they ring, with 다시 켜기, and no one-touch button shows */
+    @Test public void theAllOffBarNamesTheFirstRingAfterIt() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = quietPage(c, s);
+            long now = System.currentTimeMillis();
+            Alarms.Item it = item("a", "07:00", 127, true);
+            it.fires = new long[] {dayAt(6, 7, 0), dayAt(7, 7, 0)};
+            page.setOff(dayAt(5, 0, 0));
+            page.setItems(one(it), new ArrayList<>(), 0);
+            layout(s[0], 1080, 2200);
+            assertTrue("until when", shows(s[0], Tx.t("AQ_OFF_BAR", ClockAlarms.dayText(dayAt(6, 7, 0), 0, now), clock(c, "07:00"))));
+            assertEquals("one 다시 켜기, above the list", 1, texts(s[0], Tx.t("AL_OFF_BACK")).size());
+            assertFalse("nothing more to turn off", shows(s[0], Tx.t("AQ_OFF_ALL")) || shows(s[0], Tx.t("AQ_JUST_DAY", ClockAlarms.dayText(dayAt(6, 7, 0), 0, now))));
+            // switched on while all are off: its row says so too, with no button of its own
+            page.noticeAllOff("a");
+            page.setItems(one(it), new ArrayList<>(), 0);
+            layout(s[0], 1080, 2200);
+            View row = (View) all(s[0], v -> v instanceof ClockUi.Toggle).get(0).getParent();
+            String bar = Tx.t("AQ_OFF_BAR", "", "");
+            String start = bar.substring(0, bar.indexOf('\u00b7'));   // the words before "·", the same with and without a time
+            assertEquals("the row says all alarms are off", 1,
+                    all(row, v -> v instanceof TextView && ((TextView) v).getText().toString().startsWith(start)).size());
+            assertTrue("and has no 다시 켜기", texts(row, Tx.t("AL_OFF_BACK")).isEmpty());
+        });
+    }
+
+    /* the headline, the editor's day presets and 공휴일, and every new control: 48 dp to touch, ending where the switches end */
+    @Test public void headlinePresetsHolidaysAndTouchSizes() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = quietPage(c, s);
+            long now = System.currentTimeMillis();
+            Alarms.Item it = item("h", "07:00", 127, true);
+            it.fires = new long[] {dayAt(3, 7, 0), dayAt(5, 7, 0)};
+            it.skips = new long[] {dayAt(4, 7, 0)};
+            page.setItems(one(it), new ArrayList<>(), 0);
+            layout(s[0], 1080, 2200);
+            String head = Tx.t("AQ_HEAD", ClockAlarms.dayText(dayAt(3, 7, 0), 0, now), clock(c, "07:00"));
+            assertTrue("the headline names the next alarm: " + head, shows(s[0], head));
+            tap(s[0], ClockAlarms.timeText(c, "07:00"));
+            layout(s[0], 1080, 2200);
+            for (String words : new String[] {Tx.t("CK_EVERY_DAY"), Tx.t("CK_WEEKDAYS"), Tx.t("CK_WEEKENDS"), Tx.t("AQ_HOL")})
+                assertTrue("in the editor: " + words, shows(s[0], words));
+            int min = (int) (48 * c.getResources().getDisplayMetrics().density);
+            String just = Tx.t("AQ_JUST_DAY", weekdayOf(dayAt(3, 7, 0)));
+            for (String words : new String[] {just, Tx.t("AQ_OFF_ALL"), Tx.t("AL_UNDO"), Tx.t("CK_EVERY_DAY"), Tx.t("CK_WEEKDAYS"),
+                    Tx.t("CK_WEEKENDS"), Tx.t("AQ_COPY"), Tx.t("NT_DELETE"), Tx.t("CK_FOLD")}) {
+                List<View> found = texts(s[0], words);
+                assertFalse("not shown: " + words, found.isEmpty());
+                for (View v : found) assertTrue(words + " is " + v.getHeight() + " px", v.getHeight() >= min);
+            }
+            List<View> switches = all(s[0], v -> v instanceof ClockUi.Toggle);
+            assertEquals("the row's switch and 공휴일's", 2, switches.size());
+            for (View v : switches) assertTrue("a switch is " + v.getHeight() + " px", v.getHeight() >= min);
+            int edge = rightOf(switches.get(0), s[0]);
+            assertEquals("the headline's button ends where the row's switch does", edge, rightOf(texts(s[0], just).get(0), s[0]), 1);
+            assertEquals("and so does 모든 알람 끄기", edge, rightOf(texts(s[0], Tx.t("AQ_OFF_ALL")).get(0), s[0]), 1);
         });
     }
 }

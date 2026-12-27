@@ -22,6 +22,7 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
 
 import static org.junit.Assert.*;
@@ -231,6 +232,87 @@ public class UiShotsTest {
                     for (int k = 0; k < 4; k++) {
                         s.showTab(k);
                         shot(s, Math.round(360 * d), Math.round(720 * d), new File(dir, "clock-" + ids[k] + "-" + (night ? "dark" : "light") + "-ts" + tsize + ".png"));
+                    }
+                }
+            } catch (Throwable t) { failed[0] = t; }
+        });
+        if (failed[0] != null) throw new AssertionError(failed[0]);
+    }
+
+    private static long dayAt(int plus, int h, int m) {
+        Calendar c = Calendar.getInstance();
+        c.add(Calendar.DAY_OF_MONTH, plus);
+        c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    private static android.widget.TextView exact(View v, String text) {
+        if (v instanceof android.widget.TextView && !(v instanceof android.widget.EditText) && text.equals(((android.widget.TextView) v).getText().toString()))
+            return (android.widget.TextView) v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            android.widget.TextView f = exact(((android.view.ViewGroup) v).getChildAt(i), text);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    /* the alarm page's quiet states at 360 dp, light and dark, ko and en, at both text sizes: rows with a ring left out and paused,
+       all off, one switched on while all are off, the editor, and the warning that the phone cannot ring */
+    @Test public void clockQuietStatesLightAndDark() throws Exception {
+        final Context base = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final File dir = folder(base);
+        final Throwable[] failed = new Throwable[1];
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            try {
+                String[] scenes = {"rows", "alloff", "offnew", "editor", "warn"};
+                for (String lang : new String[]{"ko", "en"}) for (boolean night : new boolean[]{false, true}) for (int tsize : new int[]{0, 2}) {
+                    Context c = themed(base, night, tsize);
+                    Account.cache(c).edit().putString("pet", new JSONObject().put("lang", lang).put("tsize", tsize).toString()).apply();
+                    Tx.init(c);
+                    float d = c.getResources().getDisplayMetrics().density;
+                    for (String scene : scenes) {
+                        ClockSheet.Listener listener = new ClockSheet.Listener() {
+                            @Override public void addAlarm(String hhmm) { }
+                            @Override public void add(String text) { }
+                            @Override public void patch(Alarms.Item item, JSONObject patch) { }
+                            @Override public void delete(Alarms.Item item) { }
+                            @Override public void pickTime(int m) { }
+                            @Override public void addTimer(double minutes) { }
+                            @Override public void stopwatch(String press) { }
+                            @Override public void cities(List<String> cities) { }
+                            @Override public void openWeb() { }
+                            @Override public void closed() { }
+                        };
+                        ClockSheet s = new ClockSheet(c, listener);
+                        ClockAlarms alarms = new ClockAlarms(c, s, listener);
+                        alarms.blockedForTest = scene.equals("warn") ? 7 : 0;
+                        s.addTab("alarm", Tx.t("CK_TAB_ALARM"), alarms);
+                        List<Alarms.Item> l = new ArrayList<>();
+                        Alarms.Item r = new Alarms.Item();
+                        r.id = "r"; r.t = "07:30"; r.days = 127; r.on = true; r.label = "gym";
+                        r.fires = new long[] {dayAt(3, 7, 30), dayAt(5, 7, 30)};
+                        r.skips = new long[] {dayAt(4, 7, 30)};
+                        l.add(r);
+                        Alarms.Item p = new Alarms.Item();
+                        p.id = "p"; p.t = "09:00"; p.days = 31; p.on = true;
+                        p.pause = dayAt(10, 0, 0);
+                        p.fires = new long[] {dayAt(10, 9, 0), dayAt(11, 9, 0)};
+                        l.add(p);
+                        if (scene.equals("alloff") || scene.equals("offnew")) alarms.setOff(dayAt(5, 0, 0));
+                        alarms.setItems(l, new ArrayList<String>(), 0);
+                        if (scene.equals("offnew")) {   // one switched on while all are off: the notice and the line on its row
+                            alarms.noticeAllOff("r");
+                            alarms.setItems(l, new ArrayList<String>(), 0);
+                        }
+                        s.showTab(0);
+                        if (scene.equals("editor")) {
+                            View v = exact(s, ClockAlarms.timeText(c, "07:30"));
+                            while (v != null && !v.hasOnClickListeners()) v = v.getParent() instanceof View ? (View) v.getParent() : null;
+                            assertNotNull("the row to open", v);
+                            v.performClick();
+                        }
+                        shot(s, Math.round(360 * d), Math.round(720 * d),
+                                new File(dir, "clock-quiet-" + scene + "-" + lang + "-" + (night ? "dark" : "light") + "-ts" + tsize + ".png"));
                     }
                 }
             } catch (Throwable t) { failed[0] = t; }
