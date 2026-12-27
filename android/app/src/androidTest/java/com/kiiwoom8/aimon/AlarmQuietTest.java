@@ -310,6 +310,18 @@ public class AlarmQuietTest {
         assertEquals(arr(again, d(16), d(17)).toString(), item(v, "a").optJSONArray("fires").toString());
     }
 
+    /* 시영 #105: turned off, all off, brought back, all back on: it rings (a one-time alarm has no days to work a ring out from) */
+    @Test public void aOneTimeAlarmBroughtBackWhileAllAreOff() throws Exception {
+        long now = at(2026, 12, 14, 20, 0), ring = at(2026, 12, 14, 21, 0);
+        JSONObject v = view(new JSONObject().put("id", "o").put("kind", "alarm").put("on", 1).put("t", "21:00").put("days", 0).put("at", ring).put("fires", arr(ring)));
+        assertTrue(change(v, "alarmSet", skip("o", ring), now));
+        assertTrue(change(v, "alarmOff", alarmOff(true, null), now));
+        assertTrue(change(v, "alarmSet", unskip("o", ring), now));
+        assertEquals("silent while all are off", 0, count(item(v, "o")));
+        assertTrue(change(v, "alarmOff", alarmOff(false, null), now));
+        assertEquals(arr(ring).toString(), item(v, "o").optJSONArray("fires").toString());
+    }
+
     /* the switch works offline too; a one-time alarm comes back only for the time it had */
     @Test public void theSwitchAndAOneTimeAlarm() throws Exception {
         long now = at(2026, 12, 14, 20, 0), ring = at(2026, 12, 14, 21, 0);

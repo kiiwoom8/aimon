@@ -549,7 +549,8 @@ final class Alarms {
                 if (once) {
                     if (on) return true;
                     if (o.optLong("at") <= now) return false;   // its time went by: never another day
-                    o.put("on", 1).put("fires", o.optLong("at") >= off ? new JSONArray().put(o.optLong("at")) : new JSONArray());
+                    o.put("on", 1).put("fires", new JSONArray().put(o.optLong("at"))).remove("base");
+                    requiet(o, off, 0, now, offset, zone);   // silent while all alarms are off, and back with them
                     return true;
                 }
                 if (!on) return true;   // an alarm that is off has no ring left out
