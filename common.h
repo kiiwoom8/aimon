@@ -801,8 +801,8 @@ typedef struct {
     WCHAR when[24];                    // the accent line
     WCHAR title[128];                  // the main text
     WCHAR sub[64];                     // the small line
-    WCHAR button[16];                  // the button label ("" = none)
-    WCHAR button2[16];                 // a second button beside it ("" = none; ALARM_PRE: 오늘 끄기, alarm_pre_click(2))
+    WCHAR button[24];                  // the button label ("" = none)
+    WCHAR button2[24];                 // a second button beside it ("" = none; ALARM_PRE: 오늘 끄기, alarm_pre_click(2))
 } SecretaryCard;
 void secretary_card_show(const SecretaryCard *card);   // nothing while an alarm's card rings, but for that card itself
 void secretary_pre_card_hide(void);             // the upcoming-alarm card (SECRETARY_CARD_ALARM_PRE) goes when it is the one on show

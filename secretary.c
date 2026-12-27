@@ -2601,7 +2601,7 @@ static BOOL note_motion = TRUE;
 static void make_theme(void);
 static HWND note;
 static Canvas note_canvas;
-static WCHAR note_when[24], note_title[128], note_sub[64], note_button[16], note_button2[16], note_close[16];
+static WCHAR note_when[24], note_title[128], note_sub[64], note_button[24], note_button2[24], note_close[16];
 static int note_kind;                       // 0 the schedule card, SECRETARY_CARD_FILE, _NOTE, _TIP
 static int note_canvas_h;
 static BOOL note_on, note_dirty, note_left, note_hover;
@@ -2620,11 +2620,13 @@ static int note_height(void) { return note_kind != 0 ? NOTE_H_FILE : NOTE_H; }  
 static int note_close_w(void) { return note_button2[0] ? 48 : note_close[0] ? 72 : 46; }
 
 // The button of a file card, in 96-dpi card coordinates.
-static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 68, ITEM_X + 6 + (note_button2[0] ? 80 : 100), CARD_Y + 68 + AT_BTN_H}; }   // the primary action: 36 px
+// The primary button: 76 px beside a second one (6 px gap, 8 px to 열기/닫기), 132 px for a long label ("Off just Wednesday"), 100 otherwise.
+static int note_button_w(void) { return note_button2[0] ? 76 : lstrlenW(note_button) > 12 ? 132 : 100; }
+static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 68, ITEM_X + 6 + note_button_w(), CARD_Y + 68 + AT_BTN_H}; }   // the primary action: 36 px
 static RECT note_button2_rect(void)   // a second action (the upcoming-alarm card's 오늘 끄기), tonal, 6 px after the primary
 {
     RECT b = note_button_rect();
-    return (RECT){b.right + 6, b.top, b.right + 6 + 80, b.bottom};
+    return (RECT){b.right + 6, b.top, b.right + 6 + 76, b.bottom};
 }
 static RECT note_close_rect(void)   // the secondary action, tonal, 8 px from the primary
 {
@@ -2803,8 +2805,8 @@ void secretary_card_show(const SecretaryCard *card)
     lstrcpynW(note_when, card->when, 24);
     lstrcpynW(note_title, card->title, 128);
     lstrcpynW(note_sub, card->sub, 64);
-    lstrcpynW(note_button, card->button, 16);
-    lstrcpynW(note_button2, card->button2, 16);
+    lstrcpynW(note_button, card->button, 24);
+    lstrcpynW(note_button2, card->button2, 24);
     lstrcpynW(note_close, card->close, 16);
     note_open(TRUE);
 }

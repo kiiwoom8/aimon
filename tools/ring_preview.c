@@ -95,8 +95,8 @@ static void card_shot(const WCHAR *folder, const WCHAR *name, const WCHAR *when,
     lstrcpynW(note_when, when, 24);
     lstrcpynW(note_title, title, 128);
     lstrcpynW(note_sub, sub, 64);
-    lstrcpynW(note_button, button, 16);
-    lstrcpynW(note_button2, button2, 16);
+    lstrcpynW(note_button, button, 24);
+    lstrcpynW(note_button2, button2, 24);
     lstrcpynW(note_close, close, 16);
     note_left = TRUE;
     pet_at.x = 400; pet_at.y = 200;
@@ -133,7 +133,7 @@ static void weekday_word(int k, WCHAR *out, int cch)
 static void one_scale(const WCHAR *folder)
 {
     AlarmRingView v;
-    WCHAR sub[64], title[128], word[24], button[16];
+    WCHAR sub[64], title[128], word[24], button[24];
 
     g_cfg.secretary_accent = g_cfg.secretary_tsize = 0;
     g_cfg.module_alarm_slide = 1;
@@ -175,14 +175,14 @@ static void one_scale(const WCHAR *folder)
     weekday_word(3, word, 24);
     _snwprintf(sub, 64, TX(T_AQ_UPC_NEXT), word, L"07:30");
     sub[63] = 0;
-    _snwprintf(button, 16, TX(T_AQ_JUST_DAY), word);
-    button[15] = 0;
+    _snwprintf(button, 24, TX(T_AQ_JUST_DAY), word);
+    button[23] = 0;
     card_shot(folder, L"notice-upcoming-day", L"07:00", TX(T_AL_ALARM), sub, button, L"", TX(T_AL_OPEN));
 
     // the answer to 오늘 끄기: the first ring after it, and 되돌리기 for as long as the alarms are off
     _snwprintf(sub, 64, TX(T_AQ_NEXT_IS), TX(T_CL_TOMORROW), L"07:30");
     sub[63] = 0;
-    card_shot(folder, L"notice-off-today", TX(T_AL_OFFDAY_DONE), TX(T_AL_OFFDAY_ALL), sub, TX(T_CL_UNDO), L"", L"");
+    card_shot(folder, L"notice-off-today", L"", TX(T_AL_OFFDAY_ALL), sub, TX(T_CL_UNDO), L"", L"");
 
     // while 다시 알림 waits: the time it rings again, 지금 끄기 stops that ring; a hard alarm gets the text only
     _snwprintf(title, 128, TX(T_AQ_SNZ_PENDING), L"07:10");
@@ -195,10 +195,10 @@ static void one_scale(const WCHAR *folder)
     title[127] = 0;
     _snwprintf(sub, 64, TX(T_AQ_REST_OFF), 1);
     sub[63] = 0;
-    card_shot(folder, L"after-1-other", L"", title, sub, TX(T_AL_STOP), L"", L"");
+    card_shot(folder, L"after-1-other", L"", title, sub, TX(T_AL_SKIP), L"", L"");
     _snwprintf(sub, 64, TX(T_AQ_REST_OFF), 12);
     sub[63] = 0;
-    card_shot(folder, L"after-12-others", L"", title, sub, TX(T_AL_STOP), L"", L"");
+    card_shot(folder, L"after-12-others", L"", title, sub, TX(T_AL_SKIP), L"", L"");
     _snwprintf(title, 128, TX(T_AQ_NEXT_IS), TX(T_CL_TOMORROW), L"07:30");
     title[127] = 0;
     card_shot(folder, L"after-none", L"", title, L"", L"", L"", L"");

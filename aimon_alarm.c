@@ -1049,7 +1049,7 @@ static BOOL ring_card(void)
     }
     card_text(&c, g_ring.label, g_ring.timer, g_ring.at);
     ring_sub(c.sub, 64);
-    lstrcpynW(c.button, TX(T_AL_STOP), 16);
+    lstrcpynW(c.button, TX(T_AL_STOP), 24);
     lstrcpynW(c.close, TX(T_AL_AGAIN), 16);
     secretary_card_show(&c);
     return secretary_note_shown();
@@ -1267,15 +1267,15 @@ static void pre_show(const Alarm *a, long long at, long long now)
     {   // the button names the day of the ring it skips: 오늘만 / 내일만 / 수요일만 끄기
         WCHAR day[24];
         day_text(at, day, 24);
-        if (!day[0]) lstrcpynW(c.button, TX(T_AL_SKIP), 16);
-        else if (wcscmp(day, TX(T_CL_TODAY)) == 0) lstrcpynW(c.button, TX(T_AQ_JUST_TODAY), 16);
-        else if (wcscmp(day, TX(T_CL_TOMORROW)) == 0) lstrcpynW(c.button, TX(T_AQ_JUST_TOMORROW), 16);
-        else _snwprintf(c.button, 16, TX(T_AQ_JUST_DAY), day);
-        c.button[15] = 0;
+        if (!day[0]) lstrcpynW(c.button, TX(T_AL_SKIP), 24);
+        else if (wcscmp(day, TX(T_CL_TODAY)) == 0) lstrcpynW(c.button, TX(T_AQ_JUST_TODAY), 24);
+        else if (wcscmp(day, TX(T_CL_TOMORROW)) == 0) lstrcpynW(c.button, TX(T_AQ_JUST_TOMORROW), 24);
+        else _snwprintf(c.button, 24, TX(T_AQ_JUST_DAY), day);
+        c.button[23] = 0;
     }
     {   // 오늘 끄기 only for a ring that is still today (a ring after 0:00 is not what it would silence)
         long long mid = next_midnight();
-        if (mid && at < mid) lstrcpynW(c.button2, TX(T_AL_OFFDAY), 16);
+        if (mid && at < mid) lstrcpynW(c.button2, TX(T_AL_OFFDAY), 24);
     }
     lstrcpynW(c.close, TX(T_AL_OPEN), 16);
     _snwprintf(text, 160, L"%ls · %ls", hm, c.title);
@@ -1379,14 +1379,11 @@ static void conf_show(long long now)
     else if ((p = find(id)) != NULL) { a = *p; next = next_regular(p, at); have = TRUE; }
     LeaveCriticalSection(&g_cs);
     if (!have || g_guard) return;
-    if (mode == 3) {   // 오늘 끄기: all alarms stay silent until 0:00 (at); the card names the first ring after it, 되돌리기 until then
+    if (mode == 3) {   // 오늘 끄기: all alarms stay silent until 0:00 (at); the card names the first ring after it and goes after a minute (the all-off bar keeps 다시 켜기)
         WCHAR day[24], nhm[16];
-        long long nx = first_ring_from(at - 1), life = at - now;
-        if (life > 26LL * 3600000LL) life = 26LL * 3600000LL;
-        if (life < 20000) life = 20000;
+        long long nx = first_ring_from(at - 1), life = 60000;
         ZeroMemory(&c, sizeof(c));
         c.kind = SECRETARY_CARD_ALARM_PRE;
-        lstrcpynW(c.when, TX(T_AL_OFFDAY_DONE), 24);
         lstrcpynW(c.title, TX(T_AL_OFFDAY_ALL), 128);
         if (nx) {
             day_text(nx, day, 24);
@@ -1394,7 +1391,7 @@ static void conf_show(long long now)
             _snwprintf(c.sub, 64, TX(T_AQ_NEXT_IS), day, nhm);
             c.sub[63] = 0;
         } else lstrcpynW(c.sub, TX(T_AQ_HEAD_NONE), 64);
-        lstrcpynW(c.button, TX(T_CL_UNDO), 16);
+        lstrcpynW(c.button, TX(T_CL_UNDO), 24);
         c.life_ms = (int)life;
         g_pre_id[0] = 0;
         g_pre_at = at;
@@ -1433,7 +1430,7 @@ static void conf_show(long long now)
         c.sub[63] = 0;
     }
     if (at - now > 30000 + 3000) {
-        lstrcpynW(c.button, TX(T_CL_UNDO), 16);
+        lstrcpynW(c.button, TX(T_CL_UNDO), 24);
         life = at - now - 30000;
     } else life = at - now;
     if (life > 60000) life = 60000;
@@ -1665,7 +1662,7 @@ static void snooze_card(const char *id)
     lstrcpynW(c.when, label, 24);
     _snwprintf(c.title, 128, TX(T_AQ_SNZ_PENDING), hm);
     c.title[127] = 0;
-    if (!hard) lstrcpynW(c.button, TX(T_AL_SKIP), 16);
+    if (!hard) lstrcpynW(c.button, TX(T_AL_SKIP), 24);
     snprintf(g_pre_id, sizeof(g_pre_id), "%s", id);
     g_pre_at = again;
     g_pre_mode = 6;
@@ -1709,7 +1706,7 @@ static void after_stop_card(const char *stopped)
     } else lstrcpynW(c.title, TX(T_AQ_HEAD_NONE), 128);
     // one button, short: 끄기 turns off the rest of today; the line under the title says how many
     if (rest > 0 && !off) {
-        lstrcpynW(c.button, TX(T_AL_STOP), 16);
+        lstrcpynW(c.button, TX(T_AL_SKIP), 24);   // 지금 끄기: turns off the rest of today
         _snwprintf(sub, 64, TX(T_AQ_REST_OFF), rest);
         sub[63] = 0;
         lstrcpynW(c.sub, sub, 64);

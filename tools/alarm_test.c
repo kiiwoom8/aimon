@@ -295,6 +295,7 @@ int main(void)
     at = t_now + 1000;
     list("all", "alarm", 0, 1, at, at + 86400000LL, 1, 1);
     go(1000);
+    // no network in the test: the answer is only queued, and the snooze and its card come from the local g_al
     t_alarm_card_snooze(10);
     CHECK(!t_alarm_ringing() && strcmp(last_act(), "snooze") == 0 && g_jobs[g_njobs - 1].mins == 10 && g_al[0].fires[0] == t_now + 600000 && g_al[0].nf == 2);
     {   // 17: while 다시 알림 waits, its card says when it rings again; 지금 끄기 stops that ring and keeps the later ones
@@ -959,7 +960,7 @@ int main(void)
             clock_text(mid + 7 * 3600000LL, hm2, 16);
             _snwprintf(want_next, 64, text_in(1, T_AQ_NEXT_IS), text_in(1, T_CL_TOMORROW), hm2);
             CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && wcscmp(t_card.title, text_in(1, T_AL_OFFDAY_ALL)) == 0 &&
-                  wcscmp(t_card.sub, want_next) == 0 && t_card.button[0] && !t_card.button2[0] && g_pre_mode == 2 && t_card.life_ms == (int)(mid - t_now));
+                  wcscmp(t_card.sub, want_next) == 0 && t_card.button[0] && !t_card.button2[0] && g_pre_mode == 2 && t_card.when[0] == 0 && t_card.life_ms == 60000);
         }
         t_alarm_pre_click(0);
         CHECK(g_njobs == 2 && strcmp(last_act(), "onday") == 0 && t_alarm_off_until() == 0 && g_pre_mode == 0);
