@@ -98,13 +98,45 @@ class Reader(Files):
     def test_every_step_removed_in_turn_shows(self):
         lines = list(normal().values())
         self.assertEqual(self.blocks(lines)[0]["missing"], [])
-        self.assertNotIn("NO LINE", self.text(lines))
+        self.assertNotIn("MISSING", self.text(lines))
         for gone in normal():
             n = normal()
             del n[gone]
             with self.subTest(gone=gone):
                 self.assertEqual(self.blocks(list(n.values()))[0]["missing"], [gone])
-                self.assertRegex(self.text(list(n.values())), gone + r"\s+NO LINE")
+                self.assertRegex(self.text(list(n.values())), gone + r"\s+MISSING")
+
+    def test_every_step_after_a_missed_wake_up_is_missing(self):
+        got = self.blocks([normal()["armed"]])[0]
+        self.assertEqual((got["verdict"], got["missing"], got["later"]), ("no-awake", ["awake", "sound", "volume", "end"], []))
+        for step in got["missing"]:
+            self.assertRegex(self.text([normal()["armed"]]), step + r"\s+MISSING")
+
+    def test_a_step_is_not_missing_before_its_time(self):
+        armed = [normal()["armed"]]
+        for now, gone in ((FIRE - MIN, []), (FIRE + MIN, []), (FIRE + 2 * MIN, ["awake", "sound", "volume"]),
+                          (FIRE + 7 * MIN, ["awake", "sound", "volume", "end"])):
+            with self.subTest(after=now - FIRE):
+                got = self.blocks(armed, now)[0]
+                self.assertEqual(got["missing"], gone)
+                self.assertEqual(got["missing"] + got["later"], ["awake", "sound", "volume", "end"])
+        self.assertIn("not due yet: awake, sound, volume, end", self.text(armed, FIRE - MIN))
+        ringing = [normal()[k] for k in ("armed", "awake", "sound", "volume")]
+        got = self.blocks(ringing, FIRE + MIN)[0]
+        self.assertEqual((got["missing"], got["later"]), ([], ["end"]))
+
+    def test_a_pc_asleep_at_its_time_misses_its_resume(self):
+        armed, sleep = normal()["armed"], other(FIRE - 60 * MIN, "suspend", src="me")
+        got = self.blocks([armed, sleep])[0]
+        self.assertEqual(got["missing"], ["resume", "awake", "sound", "volume", "end"])
+        self.assertRegex(self.text([armed, sleep]), r"resume\s+MISSING")
+        for lines in ([armed, sleep, other(FIRE - 5000, "resume")],            # it woke for the alarm
+                      [armed, sleep, other(FIRE + 5000, "resume", src="aimon")],
+                      [armed, other(FIRE - 60 * MIN, "poweroff", "sec=60")],   # off, not asleep: nothing resumes
+                      [line(FIRE - 8 * 60 * MIN, "armed", "task=ok wake=0"), sleep],   # no wake-up was asked for
+                      [*normal().values(), sleep]):
+            with self.subTest(lines=lines):
+                self.assertNotIn("resume", self.blocks(lines)[0]["missing"])
 
     def test_no_sound_line_or_a_failed_sound(self):
         n = normal()
@@ -283,7 +315,7 @@ class Phone(Files):
         out = self.text(self.LEFT)
         self.assertIn("on the phone: ok", out)
         self.assertIn("[phone]", out)
-        self.assertNotIn("NO LINE", out)
+        self.assertNotIn("MISSING", out)
 
     def test_every_phone_step_removed_in_turn_shows(self):
         for gone in ("armed", "awake", "sound", "volume", "end"):
@@ -291,7 +323,7 @@ class Phone(Files):
             del p[gone]
             with self.subTest(gone=gone):
                 self.assertEqual(self.part(p)["missing"], [gone])
-                self.assertRegex(self.text(self.LEFT), gone + r"\s+NO LINE")
+                self.assertRegex(self.text(self.LEFT), gone + r"\s+MISSING")
 
     def test_each_break_has_its_verdict(self):
         cases = {
@@ -339,12 +371,24 @@ class Phone(Files):
         got = self.part(p)
         self.assertEqual((got["verdict"], got["missing"]), ("unsent", []))
 
+    def test_a_phone_that_was_to_ring_and_sent_no_line_of_it(self):
+        pc = [line(FIRE - 8 * 60 * MIN, "armed", "task=ok wake=1 dev=auto phone=1"), *[normal()[k] for k in ("awake", "sound", "volume", "end")]]
+        got = self.both(pc, [phone()["synced"]])[0]   # rang here all the same: the phone's silence still shows
+        self.assertEqual((got["verdict"], got["missing"]), ("ok", []))
+        self.assertEqual(got["phones"][0]["missing"], ["armed", "awake", "sound", "volume", "end"])
+        self.assertRegex(self.text(pc), r"on the phone: absent[\s\S]*awake\s+MISSING")
+        got = self.both(pc, [phone(synced=FIRE - 60 * MIN)["synced"]])[0]   # not sent since: not known, so not missing
+        self.assertEqual(got["phones"], [])
+        got = self.both([line(FIRE - 60 * MIN, "armed", "task=ok wake=1 dev=pc phone=1"), *pc[1:]], [phone()["synced"]])[0]
+        self.assertEqual((got["phones"], got["notes"]), ([], []))
+
     def test_no_line_of_it_from_the_phone(self):
         for ph, want in (([], "no phone's trail has reached this PC"), ([phone(synced=FIRE - 60 * MIN)["synced"]], "last sent its trail before that"),
                          ([phone()["synced"]], "not armed there")):
             with self.subTest(want=want):
                 got = self.both(self.LEFT, ph)
-                self.assertEqual(got[0]["phones"], [])
+                self.assertEqual([p["steps"] for p in got[0]["phones"] if p["steps"]], [])
+                self.assertEqual(len(got[0]["phones"]), 1 if want == "not armed there" else 0)
                 self.assertIn(want, " ".join(got[0]["notes"]))
 
     def test_a_pc_with_no_line_and_two_phones(self):

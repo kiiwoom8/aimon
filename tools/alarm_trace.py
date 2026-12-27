@@ -3,9 +3,10 @@
     python -X utf8 tools/alarm_trace.py [--days N] [--file PATH] [--now MS]
 
 Reads the alarm trail (%LOCALAPPDATA%\\Aimon\\alarm-trace.log.1, then alarm-trace.log) and prints, for each alarm time, its steps and
-one verdict. The lines come from Aimon and its guard (aimon_alarm_trace.c, which has the format) and from the me repository's
-tools/power.py. The phone's lines (AlarmTrace.java) are in alarm-trace.log.phone, which Aimon gets from the server every 10 minutes while
-it runs; each alarm shows them under the PC's, with a verdict of their own. It only reads.
+one verdict. A step the alarm was expected to write and did not is MISSING once its time has come (`_due`); the ones whose time has
+not come are named as not due yet. The lines come from Aimon and its guard (aimon_alarm_trace.c, which has the format) and from the me
+repository's tools/power.py. The phone's lines (AlarmTrace.java) are in alarm-trace.log.phone, which Aimon gets from the server every 10
+minutes while it runs; each alarm shows them under the PC's, with a verdict of their own. It only reads.
 """
 import argparse
 import os
@@ -15,7 +16,8 @@ import time
 MIN = 60_000
 DAY = 86_400_000
 NO_DEVICE = "80070490"   # E_NOTFOUND: Windows has no sound output
-CHAIN = ("armed", "awake", "sound", "volume", "end")
+CHAIN = ("armed", "resume", "awake", "sound", "volume", "end")   # resume: only a PC that the power lines say was asleep
+GRACE = 2 * MIN   # a time this long past with no line of it is not "just now" any more
 GOES = {"poweroff": "일 끝나면 끄기 started the shutdown countdown", "shutdown": "Windows was shutting down or signing out",
         "suspend": "the PC went to sleep"}
 SAYS = {
@@ -43,6 +45,7 @@ PHONE_SAYS = {
     "unsent": "the phone has not sent its lines since then: it is not known yet",
     "muted": "the sound started with the alarm volume at 0 or under Do Not Disturb's total silence",
     "cut": "Android stopped Aimon while it rang and nothing rang on",
+    "absent": "it has no line of this alarm, though it sent its trail after that time",
     "no-end": "the sound started, then nothing: Aimon or the phone stopped while it rang",
 }
 SKIPS = {"off": "the 알람 module was off", "gone": "the alarm was no longer on the phone's list", "pc": "the alarm was set for the PC only",
@@ -104,6 +107,22 @@ def _phones(steps):
     return bool(armed) and (armed[-1].get("dev") == "phone" or armed[-1].get("dev") == "auto" and armed[-1].get("phone") == "1")
 
 
+def _phone_rings(steps):
+    """A phone was to ring it too, by the last `armed` line of the PC (dev=phone alarms have no PC line at all)."""
+    armed = [s["detail"] for s in steps if s["step"] == "armed"]
+    return bool(armed) and armed[-1].get("dev") in ("auto", "all") and armed[-1].get("phone") == "1"
+
+
+def _slept(steps, rows, fire):
+    """The power lines say this PC was asleep when the time came, a wake-up was set, and it did not resume for it."""
+    armed = [s for s in steps if s["step"] == "armed"]
+    awake = next((s for s in steps if s["step"] == "awake"), None)
+    if not armed or armed[-1]["detail"].get("wake") == "0" or awake and awake["ms"] <= fire + GRACE:
+        return False
+    why = _went(rows, fire)
+    return bool(why) and why["step"] == "suspend" and not any(r["step"] == "resume" and why["ms"] < r["ms"] <= fire + GRACE for r in rows)
+
+
 def _verdict(steps, fire, now):
     by = {}
     for i, s in enumerate(steps):
@@ -145,21 +164,34 @@ def _verdict(steps, fire, now):
     return "moved" if act == "moved" else "ok"
 
 
-def _missing(steps, verdict):
-    """The steps with no line, up to the one after the last that has one: where the trail breaks."""
+def _due(steps, fire, slept):
+    """{step: from when its line should be there} for a ring of this alarm; a step that is not in it is not expected."""
+    awake = next((s for s in steps if s["step"] == "awake"), None)
+    sounds = [s for s in steps if s["step"] == "sound"]
+    wait = 5 * MIN if awake and _num(awake, "busy") else MIN   # behind another alarm, or asking the server
+    sound = max(fire + GRACE, awake["ms"] + wait) if awake else fire + GRACE
+    due = {"armed": 0, "awake": fire + GRACE, "sound": sound, "volume": sounds[0]["ms"] + MIN if sounds else sound,
+           "end": (sounds[-1]["ms"] if sounds else sound) + 5 * MIN}   # a ring nobody answers ends by itself within that
+    if slept:
+        due["resume"] = fire + GRACE
+    if not sounds and any(s["step"] == "end" and s["detail"].get("act") in ("dropped", "missed") for s in steps):
+        del due["sound"], due["volume"]   # that end says why there was none
+    return due
+
+
+def _missing(steps, verdict, fire, as_of, slept=False):
+    """(the steps with no line that should have one by `as_of`, the ones whose time has not come)."""
+    if verdict in ("off", "phone", "skipped", "unsent"):
+        return [], []
+    due = _due(steps, fire, slept)
     have = {s["step"] for s in steps}
-    if verdict in ("waiting", "off", "phone", "skipped", "unsent"):
-        return []
-    if verdict in ("dropped", "unanswered", "late", "no-sound") and not any(_num(s, "ok") == 1 for s in steps if s["step"] == "sound"):
-        chain = [c for c in CHAIN if c != "volume"]   # it is read once a sound started
-        if any(s["detail"].get("act") in ("dropped", "missed") for s in steps):
-            chain.remove("sound")                     # that end says why there was none
-    else:
-        chain = list(CHAIN)
-    if verdict == "ringing":
-        chain.remove("end")
-    last = max((i for i, c in enumerate(chain) if c in have), default=-1)
-    return [c for c in chain[:last + 2] if c not in have]
+    reached = max((i for i, c in enumerate(CHAIN) if c in have), default=-1)   # what comes before a line has happened
+    gone, later = [], []
+    for i, c in enumerate(CHAIN):
+        if c in due and c not in have:
+            ringing = c == "end" and verdict == "ringing"   # a hard alarm rings until it is answered
+            (gone if not ringing and (i < reached or as_of >= due[c]) else later).append(c)
+    return gone, later
 
 
 def _is_phone(row):
@@ -189,7 +221,8 @@ def _phone_part(src, steps, fire, now, synced):
         notes.append("Android did not let the ring start: only a loud notification")
     if "refused" in have:
         notes.append("the server did not take the answer, so it was to ring again")
-    return {"src": src, "verdict": verdict, "steps": steps, "missing": _missing(steps, verdict), "notes": notes}
+    missing, later = _missing(steps, verdict, fire, min(now, synced) if synced else now)   # what came after its last sending is not known
+    return {"src": src, "verdict": verdict, "steps": steps, "missing": missing, "later": later, "notes": notes}
 
 
 def _add_phones(blocks, rows, now):
@@ -203,25 +236,28 @@ def _add_phones(blocks, rows, now):
     for (fire, aid, src), steps in sorted(fires.items()):
         b = min((b for b in blocks if b["id"] == aid and abs(b["fire"] - fire) <= SAME), key=lambda b: abs(b["fire"] - fire), default=None)
         if not b:
-            b = {"id": aid, "fire": fire, "verdict": "absent", "steps": [], "missing": [], "notes": [], "phones": []}
+            b = {"id": aid, "fire": fire, "verdict": "absent", "steps": [], "missing": [], "later": [], "notes": [], "phones": []}
             blocks.append(b)
         b["phones"].append(_phone_part(src, steps, fire, now, max((r["ms"] for r in rows if r["step"] == "synced" and r["src"] == src), default=0)))
     for b in blocks:
-        if b["verdict"] != "phone" or b["phones"]:
+        expected = b["verdict"] not in ("off", "dropped") and _phone_rings(b["steps"]) and now >= b["fire"] + GRACE
+        if b["phones"] or not (expected or b["verdict"] == "phone"):
             continue
         if not synced:
             b["notes"].append("no phone's trail has reached this PC: it cannot say whether the phone rang")
-        elif max(synced) < b["fire"] + MIN:
+        elif max(synced) < b["fire"] + GRACE:
             b["notes"].append(f"no line from the phone, which last sent its trail before that ({_at(max(synced))}): it has been off, offline or"
                               " without Aimon since, or its lines are still to come")
         else:
             b["notes"].append(f"the phone sent its trail after that ({_at(max(synced))}) and has no line of this alarm: it was not armed there,"
                               " or the line was lost")
+            missing, later = _missing([], "absent", b["fire"], min(now, max(synced)))
+            b["phones"].append({"src": "phone", "verdict": "absent", "steps": [], "missing": missing, "later": later, "notes": []})
     blocks.sort(key=lambda b: (b["fire"], b["id"]))
 
 
 def report(rows, now):
-    """[{id, fire, verdict, steps, missing, notes}], the oldest time first. The first field orders the lines, not their place in the
+    """[{id, fire, verdict, steps, missing, later, notes, phones}], the oldest time first. The first field orders the lines, not their place in the
     file: they come from several processes and threads."""
     rows = sorted(rows, key=lambda r: r["ms"])
     phones, rows = [r for r in rows if _is_phone(r)], [r for r in rows if not _is_phone(r)]   # two clocks: never in one order
@@ -232,7 +268,8 @@ def report(rows, now):
     out = []
     for (fire, aid), steps in sorted(fires.items()):
         verdict = _verdict(steps, fire, now)
-        missing, notes = _missing(steps, verdict), []
+        missing, later = _missing(steps, verdict, fire, now, _slept(steps, rows, fire))
+        notes = []
         armed = [s for s in steps if s["step"] == "armed"]
         if armed and armed[-1]["detail"].get("task") == "failed":
             notes.append("the Windows wake-up task failed to set: a PC without Aimon running would not ring")
@@ -252,7 +289,7 @@ def report(rows, now):
             nxt = next((r for r in rows if r["ms"] > steps[-1]["ms"] and r["step"] in GOES), None)
             if nxt:
                 notes.append(f"after it: {_at(nxt['ms'])} {nxt['step']}, {GOES[nxt['step']]}")
-        out.append({"id": aid, "fire": fire, "verdict": verdict, "steps": steps, "missing": missing, "notes": notes})
+        out.append({"id": aid, "fire": fire, "verdict": verdict, "steps": steps, "missing": missing, "later": later, "notes": notes})
     _add_phones(out, phones, now)
     return out
 
@@ -262,16 +299,18 @@ def _at(ms, day=True):
 
 
 def _lines(b):
-    """A block's steps, a missing one in its place, then its notes."""
+    """A block's steps, a missing one in its place, the ones not due yet, then its notes."""
     out = []
     rank = {c: i for i, c in enumerate(CHAIN)}
     gone = list(b["missing"])
     for s in b["steps"]:
         while gone and s["step"] in rank and rank[gone[0]] < rank[s["step"]]:
-            out.append(f"  {'?':>14}  {gone.pop(0):<9} NO LINE")
+            out.append(f"  {'?':>14}  {gone.pop(0):<9} MISSING (no line)")
         detail = "" if s["text"] == "-" else s["text"]
         out.append(f"  {_at(s['ms'])}  {s['step']:<9} {detail} [{s['src']}]")
-    out += [f"  {'?':>14}  {g:<9} NO LINE" for g in gone]
+    out += [f"  {'?':>14}  {g:<9} MISSING (no line)" for g in gone]
+    if b["later"]:
+        out.append(f"  not due yet: {', '.join(b['later'])}")
     return out + [f"  note: {n}" for n in b["notes"]]
 
 

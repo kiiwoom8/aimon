@@ -6588,6 +6588,13 @@ a section of a song.
 - **Lesson:** `File.renameTo` replaces a file on Android and not on Windows, so a JVM test on the PC kept a file that never shrank: use `Files.move` with `REPLACE_EXISTING`.
 - **Not run:** a real alarm on a real phone. The emulator's ring test (`AlarmTest.anAlarmRingsAndStopIsKept`) reads the trail of its own ring.
 
+### 2026-12-27: the trail names the steps that never happened (`tools/alarm_trace.py`)
+
+- **Ask:** an alarm failed to wake them a third time; a list of what happened hides what did not.
+- **Was:** only the first step after the last line said NO LINE, so a missed wake-up showed `awake` and nothing of the sound and end; a phone with no line at all was only a note.
+- **Now:** every expected step with no line is `MISSING` once its time has come, the rest `not due yet`; `resume` for a PC the power lines say slept through; the silent phone's steps too (docs/SERVER.md "알람"). No change to a ring.
+- **Rule:** missing needs a time: flag a step only after it was due, and a phone's only up to its last sending.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
