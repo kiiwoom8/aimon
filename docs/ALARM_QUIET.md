@@ -34,7 +34,7 @@ contract between the server, the phone, the PC and the web page, and the list of
 ## The phone's side (`Alarms.java`)
 
 `Alarms.quiet(ctx, fn, arg)` with `skipArg(id, at)`, `unskipArg(id, at)` (`at` 0 = all), `pauseArg(id, to)`, `offArg(to)`, `offArg(on)`, `onArg(id, on)` (it adds `w`): the kept view changes, AlarmManager is set
-and the open list is redrawn at once, offline too; the call waits in the outbox. `dayKey(now, plus)`, `dayStart(key, offset)`, `nextAlarm(view, now)`,
+and the open list is redrawn at once, offline too; the call waits in the outbox. `dayKey(now, plus)`, `dayStart(key)`, `nextAlarm(view, now)`,
 `nextRegular(item, offset, now)`, `complete(ctx, id, at, act, mission, mins)`. Items carry `pause`, `base`, `off`, `skips`, `skip`, `snooze`;
 `item.skipped(at)` asks about one ring. While a window is open `base` is the whole list, also once it has run out; the rings are then worked out from the time and the days.
 

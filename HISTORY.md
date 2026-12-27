@@ -8077,9 +8077,9 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 
 ### Quiet alarms
 
-- A server time is dated without the clock offset: a 0:00 ring read on a phone 80 ms behind fell on the day before. Date every server time with the server's clock offset, never the device clock alone, and test 0:00 on a clock behind.
+- A server time (ms) is the true instant: date and show it as it is, with no clock correction. Only "now" takes the offset (now + offset gives today); only a time handed to AlarmManager, `setWhen` or a Windows wake timer takes fire − offset. Bug seen: a 0:00 ring dated by a device clock 80 ms behind fell on the day before, so test 0:00 with the clock behind.
 - A card that waits for a 다시 알림 must not hold other notices: other notices show at once.
-- Two buttons whose labels read alike (오늘 끄기 for the whole account, 오늘만 끄기 for one ring) need different words. Check each label next to the other in the same view before adding a button.
+- Two buttons whose labels read alike (오늘 끄기 for the whole account, 오늘만 끄기 for one ring) need different words: the whole-account button is now 오늘 모두 끄기. Check each label next to the other in the same view before adding a button.
 
 ### Build and toolchain
 
