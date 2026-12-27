@@ -254,6 +254,18 @@ notice-preview: tools/notice_preview.exe
 tools/notice_preview.exe: tools/notice_preview.c notice.c $(NOTICE_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/notice_preview.c $(NOTICE_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# The PC ring window (aimon_alarm_ring.c) and the card after 끄기 (secretary.c) as PNGs, drawn without showing them: no topmost
+# window, no sound. Normal alarm with the 5/10/15/30 chips, hard alarm (sums), timer, the card with 1 and 12 others; 96 and 144 dpi,
+# three languages: tools/ring_preview.exe <folder> [ko|en|ja]
+RING_PREVIEW_OBJS = $(filter-out main.o secretary.o aimon_alarm_ring.o,$(OBJS))
+ring-preview: tools/ring_preview.exe
+	tools/ring_preview.exe $(or $(TEMP),.)/aimon-ring-preview ko
+	tools/ring_preview.exe $(or $(TEMP),.)/aimon-ring-preview en
+	tools/ring_preview.exe $(or $(TEMP),.)/aimon-ring-preview ja
+
+tools/ring_preview.exe: tools/ring_preview.c secretary.c aimon_alarm_ring.c $(RING_PREVIEW_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/ring_preview.c $(RING_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # The keyboard lock's key through input.c's own key handling; no hook, no key sent (tools/lock_test.c)
 LOCK_TEST_OBJS = $(filter-out main.o input.o,$(OBJS))
 lock-test: tools/lock_test.exe
