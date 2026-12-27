@@ -6575,6 +6575,8 @@ a section of a song.
 - **Limits:** this PC only, not the phone. An `auto` alarm that a phone has too is the phone's while the PC is away: the verdict is
   `phone`, not a miss, and whether the phone rang is not known here. The line of a sleep may be written after the wake, or never if the PC loses power asleep.
 - **Not run:** a real alarm, a real sleep, or a muted speaker.
+- **Lesson:** a `git rebase --exec` that stops halfway (here on a line-ending change) leaves HEAD in the middle, and `git push origin HEAD:master`
+  then sent four of six commits. After a rebase and before the push: `git status` says no rebase is running, and `git diff <tested commit> HEAD` is empty.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
