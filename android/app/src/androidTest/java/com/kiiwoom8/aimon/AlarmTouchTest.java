@@ -190,7 +190,10 @@ public class AlarmTouchTest {
         store(alarm("ask000001", "07:00", 127, 0, first, second));
         Instrumentation.ActivityMonitor shown = ins.addMonitor(ClockActivity.class.getName(), null, false);
         Activity a = null;
+        SharedPreferences pet = TailmonService.prefs(ctx);
+        boolean petOn = TailmonService.enabled(ctx);
         try {
+            pet.edit().putBoolean("on", false).apply();   // with the pet off too: the alarms ring all the same, so their page opens (24: the icon's 알람)
             ClockActivity.open(ctx);
             a = ins.waitForMonitorWithTimeout(shown, 15000);
             assertNotNull("the alarm page", a);
@@ -216,6 +219,7 @@ public class AlarmTouchTest {
             assertEquals(0, Alarms.outbox(ctx).getJSONObject(1).getJSONObject("arg").getJSONObject("patch").getInt("on"));
             assertFalse(Alarms.cached(ctx).find("ask000001").on);
         } finally {
+            pet.edit().putBoolean("on", petOn).apply();
             ins.removeMonitor(shown);
             if (a != null) ins.runOnMainSync(a::finish);
         }

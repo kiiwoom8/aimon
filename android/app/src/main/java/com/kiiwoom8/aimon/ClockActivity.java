@@ -83,7 +83,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             finish();
             return;
         }
-        if (!TailmonService.enabled(this) || !Account.signedIn(this)) {
+        if (!Account.signedIn(this)) {   // the pet may be off: its alarms ring all the same, and the app icon's 알람 and a notice's 열기 end here
             Toast.makeText(getApplicationContext(), Tx.t("CK_NEED"), Toast.LENGTH_LONG).show();
             ended = true;
             finish();
