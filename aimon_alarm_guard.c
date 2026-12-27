@@ -210,6 +210,9 @@ static LRESULT CALLBACK guard_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_APP_QUIT:   // tools/vim_post quit (aimon_swap.py): the guard of an old build leaves, nothing else changes
         DestroyWindow(wnd);
         return 0;
+    case WM_POWERBROADCAST:
+        if (wp == PBT_APMSUSPEND || wp == PBT_APMRESUMEAUTOMATIC) alarm_trace_power(wp == PBT_APMRESUMEAUTOMATIC);
+        return TRUE;
     case WM_ENDSESSION:
         if (wp) alarm_session_ending();
         return 0;

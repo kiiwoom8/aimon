@@ -874,6 +874,12 @@ long long tone_duration_ms(const WCHAR *file);   // the length of the sound in a
 BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why);   // a chosen file -> its whole tone, the file copied into the cache; why: "kind" "size" "read"
 int  tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int cch);   // worker: 1 stored, 0 later (why), -1 refused
 BOOL alarm_sched_apply(const long long *utc_ms, int n, BOOL wake);   // worker only: the Task Scheduler backstop; n < 0 removes it
+// aimon_alarm_trace.c: the morning-after trail (alarm-trace.log, read by tools/alarm_trace.py); a failed write is dropped
+void alarm_trace(long long now_ms, const char *step, const char *id, long long fire, const char *fmt, ...);   // queued: any thread, no file work in the call
+BOOL alarm_trace_flush(DWORD ms);                    // waits at most this long until the lines so far are written
+void alarm_trace_volume(long long now_ms, const char *id, long long fire);   // the default output's volume, from a thread of its own
+void alarm_trace_power(BOOL resume);                 // the PC goes to sleep / woke
+void alarm_trace_guard(void);                        // this process is the guard
 // aimon_alarm_ring.c: the ringing alarm's own window (the guard's, and the slide / sums of the program)
 typedef struct { WCHAR title[128], when[24], sub[64]; BOOL snooze, slide, mission; int sums; } AlarmRingView;   // sums: how many end a mission ring (0 = 3)
 void alarm_ring_show(const AlarmRingView *v);   // UI thread: show or refresh

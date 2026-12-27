@@ -81,7 +81,8 @@ static struct { char id[16]; long long at; } g_missed[64];
 static int g_nmissed;
 
 // UI thread
-static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise, has_tone; AlarmTone tone; int snz, level, hard; BOOL guard; char tone_why[120]; TonePlayer *player; } g_ring;
+static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise, has_tone; AlarmTone tone; int snz, level, hard; BOOL guard; char tone_why[120]; TonePlayer *player;
+                int snd, snd_kind, told, told_kind; BOOL vol; } g_ring;   // the trail: the last start of the sound (1 ok) and its kind (1 = the alarm's music), as they are and as written (told -1 = not yet)
 static struct { char id[16]; long long at; } g_passed[64];
 static int g_npassed;
 static struct { char id[16]; long long at; } g_noticed[32];   // the upcoming notices shown (once per ring)
@@ -103,6 +104,12 @@ static BOOL g_was_on;                     // the module, at the last look
 static HANDLE g_rouse;                    // alarm_wake's timer
 static long long g_rouse_at;
 static BYTE *g_wav;
+
+// The morning-after trail (aimon_alarm_trace.c)
+static struct { char id[16]; long long at; } g_seen[8];   // UI thread: due times seen whose fate is open (at 0 = free)
+typedef struct { char id[16]; long long at; BOOL ok, wake; } Armed;
+static Armed g_armed_told[AL_MAX * 2];    // worker: the times the trail says are armed
+static int g_narmed_told;
 
 // Who rings: one process per Windows session. The program owns the alarms while it runs; after a quit the guard (`Aimon.exe --alarms`,
 // aimon_alarm_guard.c) does, and the next program asks it to leave (alarm_owner_request) and starts its own worker once the guard let go.
@@ -628,12 +635,62 @@ static BOOL work_pending(BOOL ringing)
     return FALSE;
 }
 
+static BOOL has_fire(const Alarm *a, long long at)
+{
+    int k;
+    if (a->hard && a->live == at) return TRUE;
+    for (k = 0; k < a->nf; ++k) if (a->fires[k] == at) return TRUE;
+    return FALSE;
+}
+
+// The trail (worker): `armed` for each alarm's next time on this PC, `disarmed` for one still ahead that left the list. Written on a
+// change only. ok = the Task Scheduler took the times.
+static void trace_armed(BOOL ok, BOOL wake)
+{
+    static Armed want[AL_MAX], gone[AL_MAX * 2];
+    long long now = local_utc_ms(), off;
+    int i, k, n = 0, ngone = 0, keep = 0;
+    BOOL on;
+
+    EnterCriticalSection(&g_cs);
+    off = g_off;
+    on = g_cfg.module_alarm && g_acct[0];
+    for (i = 0; i < g_narmed_told; ++i) {
+        const Alarm *a = on ? find(g_armed_told[i].id) : NULL;
+        if (g_armed_told[i].at <= now + off) continue;   // it came: what happened then is written by the ring
+        if (a && strcmp(a->dev, "phone") != 0 && has_fire(a, g_armed_told[i].at)) g_armed_told[keep++] = g_armed_told[i];
+        else gone[ngone++] = g_armed_told[i];
+    }
+    g_narmed_told = keep;
+    for (i = 0; on && i < g_n; ++i) {
+        if (strcmp(g_al[i].dev, "phone") == 0) continue;
+        for (k = 0; k < g_al[i].nf && g_al[i].fires[k] <= now + off; ++k) {}
+        if (k == g_al[i].nf) continue;
+        lstrcpynA(want[n].id, g_al[i].id, sizeof(want[n].id));
+        want[n].at = g_al[i].fires[k];
+        want[n].ok = ok;
+        want[n++].wake = wake;
+    }
+    LeaveCriticalSection(&g_cs);
+    for (i = 0; i < ngone; ++i) alarm_trace(now, "disarmed", gone[i].id, gone[i].at, "why=list");
+    for (i = 0; i < n; ++i) {
+        for (k = 0; k < g_narmed_told; ++k) if (g_armed_told[k].at == want[i].at && strcmp(g_armed_told[k].id, want[i].id) == 0) break;
+        if (k < g_narmed_told && g_armed_told[k].ok == ok && g_armed_told[k].wake == wake) continue;
+        if (k == g_narmed_told) {
+            if (k == AL_MAX * 2) { memmove(g_armed_told, g_armed_told + 1, sizeof(g_armed_told[0]) * (size_t)--k); }
+            else ++g_narmed_told;
+        }
+        g_armed_told[k] = want[i];
+        alarm_trace(now, "armed", want[i].id, want[i].at, "task=%s wake=%d", ok ? "ok" : "failed", wake ? 1 : 0);
+    }
+}
+
 // The Task Scheduler backstop (aimon_alarm_sched.c) follows the list: the next times, and the sign-in trigger while any alarm is set.
 static void sched_refresh(void)
 {
     long long t[AL_MAX * 3], now = local_utc_ms();
     int i, k, n = 0, count;
-    BOOL keep, wake = g_cfg.module_alarm_wake != 0;
+    BOOL keep, ok, wake = g_cfg.module_alarm_wake != 0;
 
     EnterCriticalSection(&g_cs);
     keep = work_pending(g_ring.on);
@@ -644,7 +701,9 @@ static void sched_refresh(void)
     }
     LeaveCriticalSection(&g_cs);
     qsort(t, (size_t)n, sizeof(t[0]), cmp_ll);
-    if (!alarm_sched_apply(t, keep ? n : -1, wake)) app_log(L"alarm: the Task Scheduler backstop was not set");
+    ok = alarm_sched_apply(t, keep ? n : -1, wake);
+    if (!ok) app_log(L"alarm: the Task Scheduler backstop was not set");
+    trace_armed(ok, wake);
 }
 
 // When the worker reads the list next. The program has the long poll of tailmon_presence.c (the server answers at once when the list
@@ -963,13 +1022,13 @@ static void sound_make(BYTE *wav, BOOL timer, double gain)
 
 static void sound_stop(void) { PlaySoundW(NULL, NULL, 0); }
 
-static void sound_play(BOOL timer, double gain)
+static BOOL sound_play(BOOL timer, double gain)
 {
     if (!g_wav) g_wav = (BYTE *)malloc(44 + WAV_N * 2);
-    if (!g_wav) return;
+    if (!g_wav) return FALSE;
     sound_stop();   // the buffer is the one playing
     sound_make(g_wav, timer, gain);
-    PlaySoundW((LPCWSTR)g_wav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
+    return PlaySoundW((LPCWSTR)g_wav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
 }
 
 // ---------------------------------------------------------------------------
@@ -1120,6 +1179,69 @@ long long alarm_off_until(void)
 
 BOOL alarm_ringing(void) { return g_ring.on; }
 
+static int trace_late(long long at, long long now) { return now - at > 0x7fffffff ? 0x7fffffff : (int)(now - at); }
+
+static void trace_end(const char *id, long long at, const char *act) { alarm_trace(local_utc_ms(), "end", id, at, "act=%s", act); }
+
+// The trail (UI thread): `awake` once for a due time, when this PC first sees it, with how late that is. busy = another alarm
+// rings, so this one waits.
+static void seen_note(const char *id, long long at, long long now)
+{
+    int i, slot = -1;
+    for (i = 0; i < 8; ++i) {
+        if (!g_seen[i].at) { if (slot < 0) slot = i; }
+        else if (g_seen[i].at == at && strcmp(g_seen[i].id, id) == 0) return;
+    }
+    if (slot < 0) return;
+    lstrcpynA(g_seen[slot].id, id, sizeof(g_seen[slot].id));
+    g_seen[slot].at = at;
+    alarm_trace(local_utc_ms(), "awake", id, at, g_ring.on ? "late=%d busy=1" : "late=%d", trace_late(at, now));
+}
+
+// Its fate is known: it rings, was missed or is the phone's.
+static void seen_done(const char *id, long long at)
+{
+    int i;
+    for (i = 0; i < 8; ++i) if (g_seen[i].at == at && strcmp(g_seen[i].id, id) == 0) g_seen[i].at = 0;
+}
+
+// Seen due, then gone before it rang: ended, changed or switched off while this PC asked the server or another alarm rang.
+static void seen_gone(BOOL on)
+{
+    int i;
+    for (i = 0; i < 8; ++i) {
+        const Alarm *a;
+        BOOL there;
+        if (!g_seen[i].at) continue;
+        EnterCriticalSection(&g_cs);
+        a = on ? find(g_seen[i].id) : NULL;
+        there = a && has_fire(a, g_seen[i].at) && !was_passed(a->id, g_seen[i].at);
+        LeaveCriticalSection(&g_cs);
+        if (there) continue;
+        trace_end(g_seen[i].id, g_seen[i].at, "dropped");
+        g_seen[i].at = 0;
+    }
+}
+
+static void trace_missed(const char *id, long long at)
+{
+    seen_done(id, at);
+    alarm_trace(local_utc_ms(), "end", id, at, "act=missed late=%d", trace_late(at, server_now()));
+}
+
+// After ring_sound(): whether it plays, once a ring and again when that changes.
+static void trace_sound(void)
+{
+    if (g_ring.told == g_ring.snd && g_ring.told_kind == g_ring.snd_kind) return;
+    g_ring.told = g_ring.snd;
+    g_ring.told_kind = g_ring.snd_kind;
+    alarm_trace(local_utc_ms(), "sound", g_ring.id, g_ring.at, "ok=%d kind=%s hard=%d", g_ring.snd ? 1 : 0,
+                g_ring.snd_kind ? "tone" : "default", g_ring.hard ? 1 : 0);   // ok: Windows took the sound, not that anyone heard it
+    if (g_ring.vol) return;
+    g_ring.vol = TRUE;
+    alarm_trace_volume(local_utc_ms(), g_ring.id, g_ring.at);
+}
+
 static void ring_end(void)
 {
     if (!g_ring.on) { alarm_ring_hide(); return; }
@@ -1255,8 +1377,8 @@ static void ring_sound(void)
     g_ring.level = level;
     {
         double gain = 0.2 + 0.8 * level * AL_STEP_MS / AL_RISE_MS;
-        if (g_ring.has_tone && sound_play_tone()) return;
-        sound_play(g_ring.timer, gain);
+        g_ring.snd_kind = g_ring.has_tone && sound_play_tone();
+        g_ring.snd = g_ring.snd_kind || sound_play(g_ring.timer, gain);
     }
 }
 
@@ -1276,7 +1398,7 @@ static void ring_start(const Alarm *a, long long at)
     g_ring.hard = a->hard;
     g_ring.has_tone = a->has_tone;
     g_ring.tone = a->tone;
-    g_ring.level = -1;
+    g_ring.level = g_ring.told = -1;
     tone_ring_state(TRUE);
     pass(a->id, at);
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);   // a PC woken for this stays up, its screen lit
@@ -1288,6 +1410,8 @@ static void ring_start(const Alarm *a, long long at)
         text[199] = 0;
         tray_balloon_alarm(TX(T_MOD_ALARM), text);
     }
+    seen_done(g_ring.id, at);
+    trace_sound();
     app_log(L"alarm: ringing");
 }
 
@@ -1311,6 +1435,7 @@ static void missed(const Alarm *a, long long at)
     pass(a->id, at);
     missed_card(a->label, a->timer, at);
     answer(a->id, at, "missed");
+    trace_missed(a->id, at);
 }
 
 // ---------------------------------------------------------------------------
@@ -1741,6 +1866,7 @@ void alarm_step(void)
 
     if (g_ring.on) {   // ended elsewhere, changed, deleted, switched off; or it rang its time
         BOOL there = FALSE;
+        long long was = g_ring.at;
         Alarm *a;
         EnterCriticalSection(&g_cs);
         a = find(g_ring.id);
@@ -1750,8 +1876,16 @@ void alarm_step(void)
         }
         for (i = 0; a && i < a->nf; ++i) if (a->fires[i] == g_ring.at) there = TRUE;
         LeaveCriticalSection(&g_cs);
+        if (g_ring.at != was) {   // a hard alarm's next time came with nobody at the first one: the same sound is that one's now
+            trace_end(g_ring.id, was, "moved");
+            alarm_trace(local_utc_ms(), "awake", g_ring.id, g_ring.at, "late=%d", trace_late(g_ring.at, now));
+            seen_done(g_ring.id, g_ring.at);
+            g_ring.told = -1;
+            g_ring.vol = FALSE;
+        }
         if (!on || !there) {
             ring_end();
+            trace_end(g_ring.id, g_ring.at, "elsewhere");
         } else if (!g_ring.hard && GetTickCount() - g_ring.since >= (g_ring.timer ? AL_TIMER_MS : AL_RING_MS)) {
             BOOL over;
             answer(g_ring.id, g_ring.at, "auto");
@@ -1760,10 +1894,12 @@ void alarm_step(void)
             over = !a || a->autos == 0;   // apply_done: it rang for the last time
             LeaveCriticalSection(&g_cs);
             ring_end();
+            trace_end(g_ring.id, g_ring.at, "auto");
             if (over) missed_card(g_ring.label, g_ring.timer, g_ring.at);
         } else {
             ring_sound();
             ring_card();
+            trace_sound();
         }
     }
     while (on) {   // one due time after another
@@ -1792,14 +1928,26 @@ void alarm_step(void)
         LeaveCriticalSection(&g_cs);
         if (!at) { g_hear = FALSE; break; }
         late = now - at;
+        seen_note(a.id, at, now);
         if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }   // an old list may show a ring as missed that was answered: ask first
-        if (a.hard && late > AL_HARD_LATE_MS) { pass(a.id, at); if (here && remember_missed(a.id, at)) missed_card(a.label, a.timer, at); continue; }
-        if (!a.hard && late > AL_MISSED_MS) { pass(a.id, at); continue; }
-        if (!here) { pass(a.id, at); app_log(L"alarm: left to the phone"); continue; }
+        if ((a.hard && late > AL_HARD_LATE_MS) || (!a.hard && late > AL_MISSED_MS)) {   // too late even to say so, but for a hard one
+            pass(a.id, at);
+            if (a.hard && here && remember_missed(a.id, at)) missed_card(a.label, a.timer, at);
+            trace_missed(a.id, at);
+            continue;
+        }
+        if (!here) {
+            pass(a.id, at);
+            seen_done(a.id, at);
+            alarm_trace(local_utc_ms(), "phone", a.id, at, NULL);
+            app_log(L"alarm: left to the phone");
+            continue;
+        }
         if (g_ring.on) break;   // it waits for this one to end
         if (!a.hard && late > AL_LATE_MS) missed(&a, at);
         else ring_start(&a, at);
     }
+    seen_gone(on);
     rouse(on && g_cfg.module_alarm_wake ? wake : 0);
     if (g_ring.on) wait = 1000;
     else if (next && next - now < (long long)wait) wait = next - now < 20 ? 20 : (DWORD)(next - now);
@@ -2019,6 +2167,7 @@ static void ring_answer(int which, int mins)
     timer = g_ring.timer;
     answer_mn(g_ring.id, g_ring.at, which == 1 ? "snooze" : "stop", which == 2, which == 1 ? mins : 0);
     ring_end();
+    trace_end(id, g_ring.at, which == 1 ? "snooze" : "stop");
     if (which == 1 || check_ahead(id)) { if (!timer) snooze_card(id); }   // it rings again: the card says when
     else if (!timer) after_stop_card(id);
     alarm_step();
@@ -2064,6 +2213,8 @@ static void core_start(void)
     g_drift = 0;
     g_misses = 0;
     g_hear = g_was_on = FALSE;
+    g_narmed_told = 0;
+    ZeroMemory(g_seen, sizeof(g_seen));
     alarms_load();
     g_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_inited = TRUE;
@@ -2109,7 +2260,7 @@ void alarm_start(void)
     core_start();
 }
 
-void alarm_guard_mode(void) { g_guard = TRUE; }
+void alarm_guard_mode(void) { g_guard = TRUE; alarm_trace_guard(); }
 void alarm_guard_set_balloon(void (*fn)(const WCHAR *title, const WCHAR *text)) { g_guard_balloon = fn; }
 
 // The next time anything rings on this PC, as the guard's tray icon says it.
@@ -2214,6 +2365,7 @@ int alarm_stop(DWORD until)
     alarm_stop_begin();
     if (g_tick) { KillTimer(NULL, g_tick); g_tick = 0; }
     ring_end();
+    if (was_ringing) trace_end(g_ring.id, g_ring.at, "quit");
     if (g_rouse) { CancelWaitableTimer(g_rouse); CloseHandle(g_rouse); g_rouse = NULL; g_rouse_at = 0; }
     g_inited = FALSE;
     stuck = join_threads(threads, names, 1, until, L"alarm");
@@ -2242,5 +2394,6 @@ int alarm_stop(DWORD until)
     // Only now: the saved list is what the guard reads once it has the mutex. A worker that did not join keeps the mutex (this process
     // ends and Windows lets go of it: the guard takes it over abandoned, from the list as last saved).
     if (!stuck && g_owner_open) { alarm_owner_close(&g_owner); g_owner_open = FALSE; }
+    alarm_trace_flush(500);   // last, and bounded: the guard already has the alarms
     return stuck;
 }

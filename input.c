@@ -6286,8 +6286,10 @@ static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         if (wp == PBT_APMSUSPEND) {
             tailmon_session_event(TP_EV_SUSPEND);   // first: the park is posted before the network goes
             suspend_input();
+            alarm_trace_power(FALSE);
         }
         else if (wp == PBT_APMRESUMESUSPEND || wp == PBT_APMRESUMEAUTOMATIC) {
+            if (wp == PBT_APMRESUMEAUTOMATIC) alarm_trace_power(TRUE);   // every wake sends this one, the other only with a person there
             resume_input();
             touchpad_came_back();
             tailmon_session_event(TP_EV_RESUME);
