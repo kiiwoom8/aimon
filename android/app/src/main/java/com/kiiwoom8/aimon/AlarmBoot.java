@@ -76,11 +76,12 @@ final class AlarmBoot {
 
     private static SharedPreferences.Editor edit(SharedPreferences p, SharedPreferences.Editor e) { return e != null ? e : p.edit(); }
 
-    /** after the unlock: what was kept while locked (what rang, the answers) goes into the account's cache; the answers are sent from there */
-    static synchronized void merge(Context c) {
-        if (locked(c)) return;
+    /** after the unlock: what was kept while locked (what rang, the answers, the quiet changes) goes into the account's cache; the answers are
+     *  sent from there. True when a waiting entry came in: the caller puts the outbox's changes onto the view it has (Alarms.replayOutbox). */
+    static synchronized boolean merge(Context c) {
+        if (locked(c)) return false;
         SharedPreferences boot = prefs(c);
-        if (!boot.getBoolean("dirty", false)) return;
+        if (!boot.getBoolean("dirty", false)) return false;
         boolean answers = false;
         try {
             SharedPreferences cache = Account.cache(c);
@@ -108,8 +109,9 @@ final class AlarmBoot {
             cache.edit().putString("alarmsHandled", trimmed.toString()).putString("alarmsOutbox", outbox.toString()).commit();
             boot.edit().putString("alarmsOutbox", "[]").putBoolean("dirty", false).commit();
         } catch (Exception e) {
-            return;   // kept as it is: the next schedule merges again
+            return false;   // kept as it is: the next schedule merges again
         }
         if (answers) Alarms.refreshAsync(c);   // the answers go to the server
+        return answers;
     }
 }

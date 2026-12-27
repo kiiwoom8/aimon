@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Tx.init(this);
+        AlarmShortcuts.publish(this);     // 알람 and 오늘 알람 끄기 on the launcher's long press (docs/ALARM_QUIET.md 24)
         Reports.install(this);            // opt-in crash reports (Reports.java): queued here, sent only while the account says on
         Reports.sendLater(this, 20000);
         pendingOverlay = state != null && state.getBoolean("overlay");

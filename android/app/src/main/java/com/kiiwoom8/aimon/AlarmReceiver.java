@@ -15,6 +15,7 @@ public class AlarmReceiver extends BroadcastReceiver {
     static final String UPCOMING = "com.kiiwoom8.aimon.ALARM_UPCOMING", SKIP = "com.kiiwoom8.aimon.ALARM_SKIP", UNSKIP = "com.kiiwoom8.aimon.ALARM_UNSKIP";
     static final String OFF = "com.kiiwoom8.aimon.ALARM_OFF", ON = "com.kiiwoom8.aimon.ALARM_ON";   // 오늘 끄기 and its 되돌리기
     static final String STOP = "com.kiiwoom8.aimon.ALARM_STOP", SNOOZE = "com.kiiwoom8.aimon.ALARM_SNOOZE";
+    static final String SNZ_STOP = "com.kiiwoom8.aimon.ALARM_SNZ_STOP";   // 지금 끄기 on the notice of a waiting 다시 알림
 
     @Override
     public void onReceive(final Context c, Intent i) {
@@ -75,6 +76,10 @@ public class AlarmReceiver extends BroadcastReceiver {
                 }, "aimon-alarm-off").start();
                 break;
             }
+            case SNZ_STOP:
+                Tx.init(app);
+                Alarms.snoozeStop(app, i.getStringExtra("id"), i.getLongExtra("at", 0));
+                break;
             case STOP:
             case SNOOZE:
                 AlarmRing.answer(app, STOP.equals(a) ? "stop" : "snooze", i.getStringExtra("id"), i.getLongExtra("at", 0));

@@ -47,8 +47,8 @@ final class Alarms {
     static final String CHANNEL_MISSED = "alarm_missed", CHANNEL_UPCOMING = "alarm_upcoming2";
     private static final int MISSED_NOTE = 7410;
     private static final long UNSKIP_LATE_MS = 30000L;   // 되돌리기 only while the ring is further ahead than this
-    private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451;   // clear of the missed cards (7410-7449)
-    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426, RC_UNSKIP = 7428, RC_OFF = 7429, RC_ON = 7430;
+    private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451, NOTE_SNOOZE = 7452;   // clear of the missed cards (7410-7449)
+    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426, RC_UNSKIP = 7428, RC_OFF = 7429, RC_ON = 7430, RC_SNZ_STOP = 7431;
     static final long NOTICE_EARLY_MS = 60000L;         // a wake this much before the notice time still shows it
     static final long NOTICE_LATE_MS = 30000L;          // a notice is not shown later than this before its ring
 
@@ -807,7 +807,10 @@ final class Alarms {
                 Intent skip = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SKIP).putExtra("id", f.item.id).putExtra("at", f.at)
                         .putExtra("device", Account.device(app))   // the account the notice was shown for
                         .setData(noticeData(f.item.id, f.at));   // one intent per alarm: a second notice must not take the first one's button
-                b.addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SKIP, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+                b.addAction(action(app, skipLabel(f.at, offsetOf(app), System.currentTimeMillis()), PendingIntent.getBroadcast(app, RC_SKIP, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+                long next = nextAfter(f.item.fires, f.at, 0);   // what rings next if this one is left out
+                if (next > 0) b.setStyle(new Notification.BigTextStyle().bigText(describe(f.item, f.at) + "\n"
+                        + Tx.t("AQ_UPC_NEXT", ClockAlarms.dayText(next, offsetOf(app), System.currentTimeMillis()), clock(next))));
             }
             if (offAllowed(cached(app), f.at, System.currentTimeMillis())) {   // 오늘 끄기: every alarm of the account stays quiet until 0:00
                 Intent off = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.OFF).putExtra("device", Account.device(app))
@@ -818,6 +821,52 @@ final class Alarms {
             nm.notify(f.item.id, NOTE_UPCOMING, b.build());   // the alarm's id is the tag: alarms at 7:00, 7:05 and 7:10 each keep their own notice
             shownAdd(app, f.item.id, f.at);
         } catch (RuntimeException ignored) { /* notifications are off */ }
+    }
+
+    /** the notice's button names the day it leaves out: 오늘만 끄기, 내일만 끄기, "수요일만 끄기" (the day of the ring on this phone's clock) */
+    static String skipLabel(long at, long offset, long localNow) {
+        String ringDay = dayKey(at - offset, 0);
+        if (ringDay.equals(dayKey(localNow, 0))) return Tx.t("AQ_JUST_TODAY");
+        if (ringDay.equals(dayKey(localNow, 1))) return Tx.t("AQ_JUST_TOMORROW");
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(at - offset);
+        String[] names = Tx.t("CK_DAYS").split(",");
+        int dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Monday = 0, as CK_DAYS lists them
+        return Tx.t("AQ_JUST_DAY", dow < names.length ? names[dow] : ringDay);
+    }
+
+    /** a waiting 다시 알림 (snooze) gets its own notice: "7:10에 다시 울려요" with 지금 끄기; it goes when the time has come or it is stopped */
+    private static void snoozeNotices(Context app, View v, long server) {
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            upcomingChannel(nm);
+            for (Item it : v.items) {
+                if (it.timer() || it.snooze <= server) { nm.cancel(it.id, NOTE_SNOOZE); continue; }
+                Intent stop = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SNZ_STOP).putExtra("id", it.id).putExtra("at", it.snooze)
+                        .putExtra("device", Account.device(app)).setData(noticeData(it.id, it.snooze));
+                Notification n = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
+                        .setContentTitle(Tx.t("AQ_SNZ_PENDING", clock(it.snooze)))
+                        .setContentText(title(it))
+                        .setCategory(Notification.CATEGORY_REMINDER)
+                        .setVisibility(Notification.VISIBILITY_PUBLIC)
+                        .setWhen(it.snooze - offsetOf(app))
+                        .setShowWhen(true)
+                        .setAutoCancel(true)
+                        .setOnlyAlertOnce(true)
+                        .setTimeoutAfter(Math.max(1000L, it.snooze - server))
+                        .setContentIntent(showIntent(app))
+                        .addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SNZ_STOP, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)))
+                        .build();
+                nm.notify(it.id, NOTE_SNOOZE, n);   // the alarm's id is the tag, as for its upcoming notice
+            }
+        } catch (RuntimeException ignored) { /* notifications are off */ }
+    }
+
+    /** 지금 끄기 on the waiting 다시 알림 notice (a receiver's thread): the snooze is stopped at its time, and its notice goes */
+    static void snoozeStop(Context c, String id, long at) {
+        final Context app = c.getApplicationContext();
+        complete(app, id, at, "stop");
+        try { app.getSystemService(NotificationManager.class).cancel(id, NOTE_SNOOZE); } catch (RuntimeException ignored) { /* notifications are off */ }
     }
 
     private static android.net.Uri noticeData(String id, long at) {
@@ -888,16 +937,16 @@ final class Alarms {
         SkipResult r = new SkipResult();
         try {
             if (id == null || id.isEmpty()) return r;
-            Account.Id owner = Account.ensure(app);
-            if (device != null && !device.isEmpty() && !device.equals(owner.device)) {   // another account is signed in since the notice came: its alarms are not ours to skip
-                shownDrop(app, id);
-                throw new IllegalStateException("stale");
+            if (!AlarmBoot.locked(app)) {   // before the first unlock no sign-in can be read: the change is kept for the outbox (AlarmBoot.merge)
+                Account.Id owner = Account.ensure(app);
+                if (device != null && !device.isEmpty() && !device.equals(owner.device)) {   // another account is signed in since the notice came: its alarms are not ours to skip
+                    shownDrop(app, id);
+                    throw new IllegalStateException("stale");
+                }
             }
             View before = cached(app);
             Item was = before == null ? null : before.find(id);
-            JSONObject v = call(app, owner, "alarmSet", skipArg(id, at), 8000);
-            store(app, owner, v);
-            if (v.has("stored") && !v.optBoolean("stored", true)) throw new IllegalStateException("stale");
+            if (!quiet(app, "alarmSet", skipArg(id, at))) throw new IllegalStateException("stale");   // the kept view has no such ring ahead: nothing is sent
             View now = cached(app);
             Item it = now == null ? null : now.find(id);
             shownDrop(app, id);
@@ -947,13 +996,12 @@ final class Alarms {
         boolean retry = false;
         try {
             if (id == null || id.isEmpty()) return;
-            Account.Id owner = Account.ensure(app);
-            if (device != null && !device.isEmpty() && !device.equals(owner.device)) throw new IllegalStateException("stale");
+            if (!AlarmBoot.locked(app)) {
+                Account.Id owner = Account.ensure(app);
+                if (device != null && !device.isEmpty() && !device.equals(owner.device)) throw new IllegalStateException("stale");
+            }
             if (at - (System.currentTimeMillis() + offsetOf(app)) <= UNSKIP_LATE_MS) throw new IllegalStateException("late");
-            JSONObject arg = new JSONObject().put("req", Notes.newRequest()).put("id", id).put("tz", java.util.TimeZone.getDefault().getID())
-                    .put("patch", once ? new JSONObject().put("on", 1) : new JSONObject().put("skipNext", 0));
-            JSONObject v = call(app, owner, "alarmSet", arg, 8000);
-            store(app, owner, v);
+            if (!quiet(app, "alarmSet", unskipArg(id, once))) throw new IllegalStateException("stale");   // no such change on the kept view: nothing is sent
             View now = cached(app);
             Item it = now == null ? null : now.find(id);
             if (it == null || (once ? !it.on : it.skip != 0)) throw new IllegalStateException("stale");
@@ -973,6 +1021,7 @@ final class Alarms {
     /** what 오늘 끄기 (or its 되돌리기) came to: `ok`, the words for the answer notification and the pet card */
     static final class OffResult {
         boolean ok;
+        long until;   // the server ms the window ends (0 = none)
         String title = "", text = "";
     }
 
@@ -983,32 +1032,46 @@ final class Alarms {
         final Context app = c.getApplicationContext();
         OffResult r = new OffResult();
         try {
-            Account.Id owner = Account.ensure(app);
-            if (device != null && !device.isEmpty() && !device.equals(owner.device)) throw new IllegalStateException("stale");   // another account since the notice came
-            JSONObject v = call(app, owner, "alarmOff", offArg(on), 8000);
-            store(app, owner, v);
-            if (v.has("stored") && !v.optBoolean("stored", true)) throw new IllegalStateException("stale");
+            if (!AlarmBoot.locked(app)) {   // (locked: see skipNotice)
+                Account.Id owner = Account.ensure(app);
+                if (device != null && !device.isEmpty() && !device.equals(owner.device)) throw new IllegalStateException("stale");   // another account since the notice came
+            }
+            if (!quiet(app, "alarmOff", offArg(on))) throw new IllegalStateException("old");   // no view yet, or the window is over: nothing is sent
+            long localNow = System.currentTimeMillis();
             View now = cached(app);
-            long until = offUntil(now, System.currentTimeMillis());
-            if (on && until == 0) throw new IllegalStateException("old");   // the server did not answer with the window: it does not know the call yet
+            long until = offUntil(now, localNow);
+            if (on && until == 0) throw new IllegalStateException("old");
             if (on) shownDrop(app, "");   // every notice of today goes down: the server dropped its rings
             r.ok = true;
+            r.until = on ? until : 0;
             r.title = on ? Tx.t("AL_OFF_DONE") : Tx.t("AL_OFF_UNDONE");
+            Fire nx = on && now != null ? nextAlarm(now, localNow) : null;   // the first ring after it, named in the answer
+            if (nx != null) r.text = Tx.t("AL_NEXT_RING", ClockAlarms.dayText(nx.at, now.offset, localNow), clock(nx.at));
         } catch (Exception e) {
             r.title = Tx.t("AL_OFF_FAILED");   // the notice stays, its button can be tried again
         }
-        postOff(app, r.title, r.ok && on);
+        long server = System.currentTimeMillis() + offsetOf(app);
+        // its 되돌리기 stays for as long as the alarms are off (at least 10 minutes)
+        long life = r.ok && on && r.until > server ? Math.max(10 * 60000L, r.until - server) : 10 * 60000L;
+        postOff(app, r.title, r.text, r.ok && on, life);
         schedule(app);
         return r;
     }
 
+    /** 오늘 끄기 when the alarms are on, 되돌리기 when they are off today: the quick settings tile and the launcher's 오늘 알람 끄기 */
+    static OffResult toggleToday(Context c) {
+        boolean off = offUntil(cached(c), System.currentTimeMillis()) > 0;
+        return offToday(c, !off, null);
+    }
+
     /** the answer notification of 오늘 끄기 (it takes the place of the one of 지금 끄기); `undo` adds 되돌리기 (the call with `on` 0) */
-    private static void postOff(Context app, String title, boolean undo) {
+    private static void postOff(Context app, String title, String text, boolean undo, long lifeMs) {
         try {
             NotificationManager nm = app.getSystemService(NotificationManager.class);
             upcomingChannel(nm);
             Notification.Builder b = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
-                    .setContentTitle(title).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(10 * 60000L);
+                    .setContentTitle(title).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(lifeMs);
+            if (text != null && !text.isEmpty()) b.setContentText(text);
             if (undo) {
                 Intent un = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.ON).putExtra("device", Account.device(app))
                         .setData(android.net.Uri.parse("aimon://alarm-on/today"));
@@ -1130,7 +1193,7 @@ final class Alarms {
         AlarmManager am = app.getSystemService(AlarmManager.class);
         if (am == null) return;
         final boolean locked = AlarmBoot.locked(app);   // before the first unlock after a reboot: the copy of AlarmBoot, no network
-        if (!locked) AlarmBoot.merge(app);
+        if (!locked && AlarmBoot.merge(app)) replayOutbox(app);   // the answers and quiet changes kept while locked go onto the view just read
         if (!moduleOn(app)) {
             am.cancel(fireIntent(app, "", 0));
             am.cancel(refreshIntent(app));
@@ -1207,6 +1270,7 @@ final class Alarms {
         } catch (RuntimeException e) {
             android.util.Log.w("Aimon", "alarm refresh not set: " + e.getMessage());
         }
+        if (!locked && v != null) snoozeNotices(app, v, localNow + v.offset);
         if (locked) return;   // the copy has nothing to publish: the first schedule after the unlock does it
         AlarmBoot.save(app);
         long seq = v == null || !armed ? 0 : v.seq;   // the web page's 폰에 예약됨: AlarmManager is set for what the server holds (0: it is not)
@@ -1469,15 +1533,18 @@ final class Alarms {
             NotificationManager nm = app.getSystemService(NotificationManager.class);
             NotificationChannel ch = new NotificationChannel(CHANNEL_MISSED, Tx.t("AL_CH_MISSED"), NotificationManager.IMPORTANCE_DEFAULT);
             nm.createNotificationChannel(ch);
-            Notification n = new Notification.Builder(app, CHANNEL_MISSED)
+            Notification.Builder nb = new Notification.Builder(app, CHANNEL_MISSED)
                     .setSmallIcon(R.drawable.ic_tailmon)
                     .setContentTitle(Tx.t("AL_MISSED"))
                     .setContentText(describe(it, at))
                     .setWhen(at - offsetOf(app))
                     .setShowWhen(true)
                     .setAutoCancel(true)
-                    .setContentIntent(showIntent(app))
-                    .build();
+                    .setContentIntent(showIntent(app));
+            long next = nextAfter(it.fires, at, 0);   // the ring after the missed one is named too
+            if (next > 0) nb.setStyle(new Notification.BigTextStyle().bigText(describe(it, at) + "\n"
+                    + Tx.t("AL_NEXT_RING", ClockAlarms.dayText(next, offsetOf(app), System.currentTimeMillis()), clock(next))));
+            Notification n = nb.build();
             nm.notify(MISSED_NOTE + (int) (Math.abs(at / 60000L) % 40), n);
         } catch (RuntimeException ignored) { /* notifications are off: the server still hears it was missed */ }
     }
