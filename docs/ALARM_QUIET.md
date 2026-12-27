@@ -22,7 +22,8 @@ contract between the server, the phone, the PC and the web page, and the list of
 - `skipAt` is the ring the user saw (the first of `fires` that is ahead and is no 다시 알림). The ring moved on: `stored:false, reason:'stale'`, nothing changed.
 - A date is always the first day it rings again; words say "1/4 (월)부터 다시 울려요", never "until 1/4". 3일 = today + 3, 1주 = today + 7, 내일까지 = today + 2; at most 92 days ahead.
 - `alarmOff {on:1}` without `to` (오늘 끄기) never shortens a longer window that is open; the answer then names that window's end. A named `to` does.
-- An alarm added or switched on while all alarms are off stays silent too. Its save notice and its row say so (`AQ_OFF_BAR`, with 다시 켜기).
+- An alarm added or switched on while all alarms are off stays silent too. Its save notice says so (`AQ_OFF_BAR`, with 다시 켜기) and so does its row
+  (the line only: 다시 켜기 turns every alarm on, so it stands once, on the bar above the list, never on a row).
 - `fires` always holds the next 16 rings after every quiet window, so a device that is offline when a window ends still rings.
 - A skip or a pause never moves the account's time zone. A new time, new days or a switch on ends a skip and a pause.
 - Snooze: `alarmDone {act:'snooze', mins:5|10|15|30}`; no `mins` = the alarm's own. A waiting 다시 알림 is turned off with `alarmDone {at:<snooze>, act:'stop'}`.
