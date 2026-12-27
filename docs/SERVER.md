@@ -919,6 +919,7 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
   the ring or the first ring of its 다시 알림 chain. Three `auto` in a row snooze, the fourth gives up. Only a device that rang (or would have, 10-60 minutes late) sends `auto` / `missed`.
 - **Who rings** (`dev` `auto`): a phone always; a PC when it is in use (input within 10 minutes, not locked), or the account has no phone, or `armed` < `rev` (the phone has not heard of it).
 - **Plain words** (`alarmParse_`): Korean, English, Japanese. A length of time alone = a timer. With no am / pm: once = the next time the clock shows it; repeating or with a date = 5-11 in the morning, 12 and 1-4 in the afternoon.
+- **Quiet changes** (2026-12-27; the contract is `docs/ALARM_QUIET.md`): one ring left out is `skipNext:1, skipAt:<ms>` (several may be left out, at most 16; the view lists them as `skips`, the nearest as `skip`); a pause of one alarm is `pauseTo:'YYYY-MM-DD'` (the first day it rings again; the view has `pause` and `base`, its rings without the pause; at most 92 days ahead); all alarms off is `alarmOff {on:1, to, tz}` (no `to` = today; it never shortens an open window; the view has `off`). Every quiet call may carry `w`, the press time in server ms, so a call sent late counts from its press. A skip outlives a pause, an all-off window and the 공휴일 switch. A new time, new days or a switch on ends a skip and a pause. A quiet change never moves `tz`. `fires` always holds the next 16 rings after every window. Snooze `alarmDone {act:'snooze', mins}`: 5, 10, 15 or 30 in the UI (the server takes 1-60). `pre` may be 0, 15, 30, 60 or 120.
 - **Holidays:** `ALARM_HOLIDAYS_` holds 2027 (우주항공청 2027년 월력요항, with substitute days); a year not in it rings every day. Add a year when its 월력요항 comes out (about June).
 - **On the PC** (`aimon_alarm.c`): the UI thread rings on its own timer; one worker calls. `<settings>.alarms` keeps the last view and the answers not sent yet, so alarms ring with
   no network and after a restart. Up to 10 minutes late it rings, up to 60 a card says 놓친 알람; a time seen over 20 s late first waits (15 s at most) for one read of the server. A ring
@@ -927,6 +928,7 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
 - **On the web page** (`server/alarms.html`): 알람 추가 (the editor with a new alarm, `alarmAdd {alarm}` at its 저장), the alarm list, and under it a stopwatch and a world clock card that read `clock` and send `clockSet` (the stopwatch with
   `baseSwRev`; laps are cumulative elapsed time). The 모듈 list has the row 밀어서 끄기 (`alarm_slide`, a missing value shows as on). Check: `tools/modules_web_test.py`.
 - Tests: `tools/alarms_test.mjs`; `mingw32-make alarm-test`.
+  Phone: `android/app/src/androidTest/java/com/kiiwoom8/aimon/AlarmQuietTest.java` (JUnit 4, `Alarms.quietView` on a fixed view; run locally with `bash tools/android_javac.sh --run-quiet`; CI runs it on an emulator).
 
 ### 달력 (the calendar tab of 메모, since 2026-12-11)
 

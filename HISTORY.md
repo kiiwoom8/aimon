@@ -1465,6 +1465,13 @@ Invariants stated in `common.h` and enforced by history:
   checker. The shutdown test includes `common.h` first so MinGW.org sees
   the same Unicode and Windows API declarations as the application.
 
+### Phase 34: quiet alarms, one ring, a day or every alarm (2026-12-27)
+
+- One order: turning an alarm off for today was too slow. The 30 improvements and their contract are `docs/ALARM_QUIET.md`: one ring left out, a pause of one alarm for days, all alarms off to a date, the same answers offline, the list of rings after a window.
+- Tests found the phone ring list doubling after a pause was taken back (32 rings for 16: `requiet` merged the rings made while paused with the kept list) and an empty list after a pause longer than the kept list (nothing rang until online). Both are fixed and have `AlarmQuietTest` cases.
+- A one-time alarm brought back while all alarms were off never rang again; it now rings once they are back (`e3bfb0c`).
+- The server counts a quiet call from its press (`w`), so one sent from an offline phone still silences the ring it was pressed for.
+
 ### Desktop secretary (2026-11-22)
 
 - An opt-in layered Win32 mascot uses local artwork and shortcuts from
@@ -8407,6 +8414,14 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
   shows an intent there; a wrong verdict must end by itself (a redirect lasts 10 s); what typing, a click or a text field ends must also leave the memory, or it comes straight back
   (2026-12-26, `autoalt.h`). The end of a page is not a failed scroll.
 
+- **A pause or an all-off window ends with the list it kept, not a merge of both.** Merging the rings made while paused with the
+  kept list gave 32 rings for 16 (`requiet`, `Alarms.java`; `pauseTakenBackRingsAgain`). When the kept list is all past, the rings
+  come from the time and the days (`regular`), not an empty list (`pauseLongerThanTheBaseListThenBackStillRings`).
+- **Every key used in code needs its row.** `Tx.t("AL_OFF_BAR")` in `ClockAlarms.java` had no row once the row was dropped;
+  `tools/i18n_test.mjs` reports it, so run it before a text change is pushed.
+- **A quiet call counts from its press (`w`).** Taken from the server's arrival time, a 끄기 sent late from an offline phone silences
+  the next ring instead of the one it was pressed for.
+
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
@@ -8525,6 +8540,11 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | The phone's 알람 sheet is one height whichever tab shows (`min(room, max(75 % of the screen, 420 dp))`); a tab's list fills it and scrolls inside, the controls under the list stay at the sheet's bottom | 2026-12-14 (Kim: "each tab ... has different height which is inconvenient in ux design in mobile") | The sheet wrapped the shown tab, so it grew and shrank at every tab change |
 | On the phone the 알람 tab's bottom button is 저장 while an alarm's row is open (it sends the typed name and closes the row; every change is already sent as it is made) and 알람 추가 otherwise; a file picker opened from the sheet does not end it | 2026-12-15 (Kim: "the bottom button should be save instead of add new alarm"; "i'm forced to go home screen") | 알람 추가 under an open alarm; the sheet ending under the file picker, which left an empty task |
 | The phone's alarm sound section is chosen on the waveform: two drag handles, `−0.1` / `+0.1` buttons per handle, play / 정지 with a playhead; rules in `AlarmToneRange` | 2026-12-15 (Kim: "i want to implement selecting custom section of a song") | Two typed `m:ss.d` fields and two 1000-step sliders (0.24 s a step on a 4-minute song; nobody could set a part with a thumb) |
+
+- **A skip outlives a pause, an all-off window and the 공휴일 switch.** 다시 켜기 brings back only what that window held. Taking back
+  a pause does not bring back a ring the user left out by hand (the skipped ring stays out; 시영 #61, 미나미 contract).
+- **A quiet change never moves the account's time zone.** A trip changes the local zone on the device only.
+- **Skips are a list, at most 16.** A seventeenth is refused as `stale`, never silently dropped.
 
 ## 7. Open threads
 
@@ -9044,6 +9064,17 @@ writes it into `document.title` can be read from outside the browser).
 program owns `Alt` + `=` / `-` as a hotkey and prints what its own hook and
 raw input see of Alt, `=` and `-` only. `tools/vim_post quit` quits the
 running vim mouse to replace `vim.exe`.
+
+### Add or change a quiet alarm state
+
+The states and their calls are the table in `docs/ALARM_QUIET.md`; change that first, then:
+
+1. `server/Alarms.js`: `alarmApply_` (the patch), `alarmDo_` (answers and `skipAt`), `alarmUntil_` / `alarmOffSet_` (windows and
+   dates). Test: `node tools/alarms_test.mjs`.
+2. `Alarms.java`: `quiet`, `quietLocal`, `quietView`, `requiet`. Test: `AlarmQuietTest.java` and `bash tools/android_javac.sh --run-quiet`.
+3. PC: `aimon_alarm.c` (the calls and the card), `aimon_clock.c` (the window). Test: `mingw32-make alarm-test alarm-owner-test alarm-sched-test`.
+4. Texts: `Tx.java` `AQ_*`, `aimon_text.h` `T_AQ_*` and `server/i18n.html`. Test: `node tools/i18n_test.mjs`.
+5. Web: `server/alarms.html`. Test: `tools/modules_web_test.py`.
 
 ### Bump the version or change the icon
 
