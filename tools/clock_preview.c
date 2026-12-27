@@ -192,7 +192,7 @@ static BOOL click_hit(int kind, const char *id, int d)
         const Hit *h = &g_h[i];
         if (h->k != kind) continue;
         if (id && !(h->i < g_nrows && strcmp(g_rows[h->i].id, id) == 0)) continue;
-        if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK || kind == H_NEWDAY || kind == H_NEWSTEP || kind == H_PICKDAY) && h->d != d) continue;
+        if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK || kind == H_NEWDAY || kind == H_NEWSTEP || kind == H_PICKDAY || kind == H_PRESET) && h->d != d) continue;
         if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND && h->k != H_TAB && h->k != H_QUICK && h->k != H_SWMAIN && h->k != H_SWSIDE &&
             h->k != H_HEAD && h->k != H_PICKDAY) continue;
         click_at((h->r.left + h->r.right) / 2, (h->r.top + h->r.bottom) / 2);
@@ -242,7 +242,52 @@ static void json_check(const ClJob *j, const char *want)
 
 // What the next menu answers (0 = closed without a choice): a real menu would wait for a person.
 static UINT g_pick_cmd;
-static UINT pick_menu(HMENU m) { (void)m; return g_pick_cmd; }
+static char g_menu_ids[80];   // what that menu offered: each choice's number, "+" for a menu of days inside it
+static UINT pick_menu(HMENU m)
+{
+    int i, n = GetMenuItemCount(m);
+    g_menu_ids[0] = 0;
+    for (i = 0; i < n; ++i) {
+        UINT id = GetMenuItemID(m, i);
+        char one[16];
+        if (!id) continue;   // a line, or the question itself
+        if (id == (UINT)-1) snprintf(one, sizeof(one), "+ ");
+        else snprintf(one, sizeof(one), "%u ", id);
+        if (strlen(g_menu_ids) + strlen(one) < sizeof(g_menu_ids)) strcat(g_menu_ids, one);
+    }
+    return g_pick_cmd;
+}
+
+static BOOL menu_offered(const UINT *ids, int n, BOOL days)
+{
+    char want[80] = "";
+    int i;
+    for (i = 0; i < n; ++i) {
+        char one[16];
+        snprintf(one, sizeof(one), "%u ", ids[i]);
+        strcat(want, one);
+        if (!i && days) strcat(want, "+ ");
+    }
+    if (strcmp(want, g_menu_ids) == 0) return TRUE;
+    printf("   menu offered %s, wanted %s\n", g_menu_ids, want);
+    return FALSE;
+}
+
+// A right click in the middle of the first control of a kind
+static BOOL right_click(int kind, const char *id)
+{
+    int i;
+    for (i = 0; i < g_nh; ++i) {
+        POINT p;
+        if (g_h[i].k != kind || (id && !(g_h[i].i < g_nrows && strcmp(g_rows[g_h[i].i].id, id) == 0))) continue;
+        p.x = (g_h[i].r.left + g_h[i].r.right) / 2;
+        p.y = (g_h[i].r.top + g_h[i].r.bottom) / 2;
+        ClientToScreen(g_win, &p);
+        SendMessageW(g_win, WM_CONTEXTMENU, (WPARAM)g_win, MAKELPARAM((short)p.x, (short)p.y));
+        return TRUE;
+    }
+    return FALSE;
+}
 
 static void behaviour(void)
 {
@@ -292,6 +337,27 @@ static void behaviour(void)
     j = last_job();
     CHECK(j.mask == PM_SNZ && j.p.snz == 10, "snooze goes 5 -> 10");
     clear_jobs();
+    {   // the day presets and 공휴일에는 울리지 않기
+        static const int DAYS[] = {127, 31, 96};
+        int k;
+        for (k = 0; k < 3; ++k) {
+            char want[32];
+            CHECK(click_hit(H_PRESET, "a0000001", DAYS[k]), "매일 / 평일 / 주말 are on the layout");
+            j = last_job();
+            snprintf(want, sizeof(want), "{\"days\":%d}", DAYS[k]);
+            CHECK(j.mask == PM_DAYS && row_of("a0000001")->days == DAYS[k], "a preset sets its days");
+            json_check(&j, want);
+        }
+        clear_jobs();
+        g_scroll = 120;   // it sits under the fold of the opened row
+        relayout();
+        CHECK(click_hit(H_HOL, "a0000001", 0), "the holiday switch is on the layout");
+        j = last_job();
+        CHECK(j.mask == PM_HOL && row_of("a0000001")->hol == 1, "holidays 0 -> 1");
+        json_check(&j, "{\"hol\":1}");
+        g_scroll = 0;
+        clear_jobs();
+    }
 
     // the time: typed over, "7:05" -> "07:05"; a bad one says so and queues nothing
     CHECK(click_hit(H_TIME, "a0000001", 0), "time click");
@@ -605,6 +671,23 @@ static void behaviour(void)
 
         g_pick_cmd = 0;
         CHECK(click_hit(H_SW, "a0000001", 0) && njobs() == 0 && row_of("a0000001")->on == 1, "a menu closed without a choice changes nothing");
+        {   // the question of the switch, and the menu of a right click with every choice
+            static const UINT ASK[] = {MI_JUST, MI_ALWAYS}, ALL[] = {MI_JUST, MI_ALWAYS, MI_COPY, MI_DEL};
+            CHECK(menu_offered(ASK, 2, TRUE), "the switch asks: just this day, some days, keep it off");
+            g_pick_cmd = MI_JUST;
+            CHECK(click_hit(H_SW, "a0000001", 0), "the switch again");
+            j = last_job();
+            CHECK(njobs() == 1 && j.mask == PM_SKIP && j.skip_at == 1780003000000LL && row_of("a0000001")->on == 1, "just this day leaves out one ring, never the alarm");
+            toast_end();
+            clear_jobs();
+            g_pick_cmd = 0;
+            CHECK(right_click(H_ROW, "a0000001") && menu_offered(ALL, 4, TRUE) && njobs() == 0, "a right click offers every choice, 복사 and 삭제");
+            g_pick_cmd = MI_COPY;
+            CHECK(right_click(H_ROW, "a0000001"), "복사");
+            j = last_job();
+            CHECK(njobs() == 1 && j.op == CJ_ADD && j.copy && strcmp(j.p.t, "07:30") == 0 && j.p.days == 31 && !j.p.nskips && !j.p.pause, "a copy has the time and the days, with nothing left out");
+            clear_jobs();
+        }
         g_pick_cmd = MI_D_PICK;
         CHECK(click_hit(H_SW, "a0000001", 0) && g_pick.on && njobs() == 0, "날짜 고르기 opens the days and changes nothing yet");
         save(L"light-100-pick");
