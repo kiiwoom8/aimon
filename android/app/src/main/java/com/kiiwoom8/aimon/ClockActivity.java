@@ -263,6 +263,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
                 if (why != null && alarms != null && !ended) alarms.addFailed(why);
                 if (why == null) sayRing(null, hhmm, before);
+                if (why == null && alarms != null && !ended) alarms.noticeAllOff("");   // decision 6: a new alarm while all alarms are off
             });
         } catch (Exception ignored) { /* plain values */ }
     }
@@ -293,6 +294,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             send(new Op("set", item.id, "", patch, item.timer()), "alarmSet", a, why -> {
                 failedItem(item, why);
                 if (why == null && (patch.has("t") || patch.has("days") || patch.optInt("on") == 1)) sayRing(item.id, null, null);
+                if (why == null && !item.on && patch.optInt("on") == 1 && alarms != null && !ended) alarms.noticeAllOff(item.id);
             });
         } catch (Exception ignored) { /* plain values */ }
     }
@@ -333,6 +335,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
                 if (why != null && alarms != null && !ended) alarms.addFailed(why);
                 if (why == null) sayRing(null, hhmm, before);
+                if (why == null && alarms != null && !ended) alarms.noticeAllOff("");   // decision 6: a new alarm while all alarms are off
             });
         } catch (Exception ignored) { /* plain values */ }
     }
