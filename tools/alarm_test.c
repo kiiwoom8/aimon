@@ -956,6 +956,21 @@ int main(void)
             free(send_done(&tj, wy, sizeof(wy)));
             CHECK(strstr(t_last_off, "\"on\":1") && strstr(t_last_off, "\"to\":\"") && strstr(t_last_off, "\"w\":"));
             CHECK(job_effect(&tj, "{\"stored\":false,\"reason\":\"stale\"}") == 0 && g_skip_stale == 2);
+            {   // the same date whatever this PC's clock is off by (the server's ms are UTC)
+                static const long long OFF[] = {80, 2000, -2000};
+                long long keep = g_off;
+                char want[64] = "";
+                const char *p = strstr(t_last_off, "\"to\":\"");
+                int k;
+                if (p) snprintf(want, sizeof(want), "%.17s", p);
+                for (k = 0; k < 3; ++k) {
+                    g_off = OFF[k];
+                    t_last_off[0] = 0;
+                    free(send_done(&tj, wy, sizeof(wy)));
+                    CHECK(want[0] && strstr(t_last_off, want));
+                }
+                g_off = keep;
+            }
             g_skip_stale = 0;
             g_njobs = 0;
             g_today_off = 0;

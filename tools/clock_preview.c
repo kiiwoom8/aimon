@@ -622,6 +622,25 @@ static void behaviour(void)
         CHECK(j.mask == PM_PAUSE && !j.pause_to[0], "...rings again");
         clear_jobs();
 
+        {   // a server time is UTC whatever this PC's clock is off by: the day never slips at 0:00
+            static const long long OFF[] = {0, 80, 2000, -2000};
+            long long keep = g_off;
+            SYSTEMTIME st;
+            ClItem w;
+            int k;
+            for (k = 0; k < 4; ++k) {
+                char got[12] = "";
+                g_off = OFF[k];
+                ZeroMemory(&st, sizeof(st));
+                if (local_of(day_start("2027-01-03"), &st)) date_text(day_of(&st), got);
+                CHECK(strcmp(got, "2027-01-03") == 0 && st.wHour == 0, "0:00 of a day stays that day");
+            }
+            g_off = keep;
+            ZeroMemory(&w, sizeof(w));
+            w.base[0] = 100; w.base[1] = 200; w.base[2] = 300; w.fires[0] = 900;
+            CHECK(ring_after(&w, 250) == 900, "the server's next ring wins over the short list without the windows");
+        }
+
         SendMessageW(g_win, WM_KEYDOWN, VK_TAB, 0);
         CHECK(g_kbd && njobs() == 0, "Tab puts a focus ring on a control and presses nothing");
         save(L"light-100-focus");

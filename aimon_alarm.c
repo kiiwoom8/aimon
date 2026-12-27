@@ -462,12 +462,8 @@ static BOOL ring_date(long long at, char *out, size_t cch)
     SYSTEMTIME utc, loc;
     FILETIME ft;
     ULARGE_INTEGER u;
-    long long off;
 
-    EnterCriticalSection(&g_cs);
-    off = g_off;
-    LeaveCriticalSection(&g_cs);
-    u.QuadPart = (unsigned long long)(at - off) * 10000ULL + 116444736000000000ULL;
+    u.QuadPart = (unsigned long long)at * 10000ULL + 116444736000000000ULL;   // server ms are UTC: no g_off
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
     if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(NULL, &utc, &loc)) return FALSE;
@@ -961,9 +957,8 @@ static long long next_midnight(void)
     SYSTEMTIME utc, loc, mid;
     FILETIME ft;
     ULARGE_INTEGER u;
-    long long at, off;
 
-    u.QuadPart = (unsigned long long)local_utc_ms() * 10000ULL + 116444736000000000ULL;
+    u.QuadPart = (unsigned long long)server_now() * 10000ULL + 116444736000000000ULL;
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
     if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(NULL, &utc, &loc)) return 0;
@@ -977,11 +972,7 @@ static long long next_midnight(void)
     if (!FileTimeToSystemTime(&ft, &loc) || !TzSpecificLocalTimeToSystemTime(NULL, &loc, &mid) || !SystemTimeToFileTime(&mid, &ft)) return 0;
     u.LowPart = ft.dwLowDateTime;
     u.HighPart = ft.dwHighDateTime;
-    at = (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
-    EnterCriticalSection(&g_cs);
-    off = g_off;
-    LeaveCriticalSection(&g_cs);
-    return at + off;
+    return (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
 }
 
 // 오늘 끄기 (on) / 다시 켜기 (!on) of every alarm: queued like any answer, so it survives no network and a restart.
@@ -1038,7 +1029,7 @@ static void clock_text(long long at, WCHAR *out, int cch)
     ULARGE_INTEGER u;
     out[0] = 0;
     EnterCriticalSection(&g_cs);
-    u.QuadPart = (unsigned long long)(at - g_off) * 10000ULL + 116444736000000000ULL;   // the time on this PC's clock
+    u.QuadPart = (unsigned long long)at * 10000ULL + 116444736000000000ULL;   // server ms are UTC
     LeaveCriticalSection(&g_cs);
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
@@ -1352,13 +1343,13 @@ static void day_text(long long at, WCHAR *out, int cch)
     int k;
     out[0] = 0;
     EnterCriticalSection(&g_cs);
-    u.QuadPart = (unsigned long long)(at - g_off) * 10000ULL + 116444736000000000ULL;
+    u.QuadPart = (unsigned long long)at * 10000ULL + 116444736000000000ULL;
     LeaveCriticalSection(&g_cs);
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
     if (!FileTimeToLocalFileTime(&ft, &lft) || !FileTimeToSystemTime(&lft, &st)) return;
     EnterCriticalSection(&g_cs);
-    u.QuadPart = (unsigned long long)(now - g_off) * 10000ULL + 116444736000000000ULL;
+    u.QuadPart = (unsigned long long)now * 10000ULL + 116444736000000000ULL;
     LeaveCriticalSection(&g_cs);
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
@@ -1881,7 +1872,7 @@ BOOL alarm_next_text(WCHAR *out, int cch)
         for (k = 0; k < g_al[i].nf; ++k)
             if (g_al[i].fires[k] > now) { if (!best || g_al[i].fires[k] < best) best = g_al[i].fires[k]; break; }
     }
-    u.QuadPart = (unsigned long long)(best - g_off) * 10000ULL + 116444736000000000ULL;
+    u.QuadPart = (unsigned long long)best * 10000ULL + 116444736000000000ULL;
     LeaveCriticalSection(&g_cs);
     if (!best) return FALSE;
     ft.dwLowDateTime = u.LowPart;

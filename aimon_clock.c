@@ -1328,17 +1328,14 @@ static long long server_now(void)
 // ---------------------------------------------------------------------------
 // Days and times as this PC names them
 
-// A server time on this PC's clock
+// A server time as this PC names it. The server's milliseconds are UTC: g_off (how far this PC's clock is off) must not be taken
+// from them, or an exact 0:00 reads as 23:59 of the day before on a PC a little behind.
 static BOOL local_of(long long at, SYSTEMTIME *loc)
 {
     SYSTEMTIME utc;
     FILETIME ft;
     ULARGE_INTEGER u;
-    long long off;
-    EnterCriticalSection(&g_cs);
-    off = g_off;
-    LeaveCriticalSection(&g_cs);
-    u.QuadPart = (unsigned long long)(at - off) * 10000ULL + 116444736000000000ULL;
+    u.QuadPart = (unsigned long long)at * 10000ULL + 116444736000000000ULL;
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
     return FileTimeToSystemTime(&ft, &utc) && SystemTimeToTzSpecificLocalTime(NULL, &utc, loc);
@@ -1385,7 +1382,6 @@ static long long day_start(const char *date)
     SYSTEMTIME loc, utc;
     FILETIME ft;
     ULARGE_INTEGER u;
-    long long off;
     int y = 0, m = 0, d = 0;
     if (sscanf(date, "%d-%d-%d", &y, &m, &d) != 3) return 0;
     ZeroMemory(&loc, sizeof(loc));
@@ -1395,10 +1391,7 @@ static long long day_start(const char *date)
     if (!TzSpecificLocalTimeToSystemTime(NULL, &loc, &utc) || !SystemTimeToFileTime(&utc, &ft)) return 0;
     u.LowPart = ft.dwLowDateTime;
     u.HighPart = ft.dwHighDateTime;
-    EnterCriticalSection(&g_cs);
-    off = g_off;
-    LeaveCriticalSection(&g_cs);
-    return (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL) + off;
+    return (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
 }
 
 // The k-th name of a comma-separated list
@@ -1456,9 +1449,9 @@ static long long next_regular_ring(const ClItem *a, long long now)
 // The first ring once a pause or all-off ends at `end` (0 = none known)
 static long long ring_after(const ClItem *a, long long end)
 {
-    const long long *l = a->base[0] ? a->base : a->fires;
     int k;
-    for (k = 0; k < 3; ++k) if (l[k] >= end && l[k]) return l[k];
+    for (k = 0; k < 3; ++k) if (a->fires[k] && a->fires[k] >= end) return a->fires[k];
+    for (k = 0; k < 3; ++k) if (a->base[k] && a->base[k] >= end) return a->base[k];   // (base is short: a long pause is past all of it)
     return 0;
 }
 
@@ -1562,7 +1555,7 @@ static void toast_text(WCHAR *out, int cch)
     const ClItem *a = NULL;
     WCHAR day[32], hm[16], t[16];
     long long at = 0, now = server_now(), off = alarm_off_until();
-    int i, k;
+    int i;
     out[0] = 0;
     for (i = 0; i < g_nrows; ++i) if (strcmp(g_rows[i].id, g_toast.id) == 0) a = &g_rows[i];
     if (a && !MultiByteToWideChar(CP_UTF8, 0, a->t, -1, t, 16)) t[0] = 0;
@@ -1596,9 +1589,9 @@ static void toast_text(WCHAR *out, int cch)
         for (i = 0; i < g_nrows; ++i) {
             const ClItem *b = &g_rows[i];
             if (b->timer || !b->on) continue;
-            for (k = 0; k < 3; ++k) {
-                long long f = b->base[k] ? b->base[k] : b->fires[k];
-                if (f >= off && f && (!at || f < at)) { at = f; break; }
+            {
+                long long f = ring_after(b, off);
+                if (f && (!at || f < at)) at = f;
             }
         }
         if (at) when_fmt(T_AQ_OFF_BAR, at, out, cch);
@@ -2873,10 +2866,31 @@ static void draw_pick(GpGraphics *g, GpSolidFill *br)
         r = R(S(12) + i * cw, S(56) + ST(68), S(12) + (i + 1) * cw, S(56) + ST(94));
         ptext(g, br, f_small_b, sf_center, day_letter(i), r, i >= 5 ? P.bad : P.ink2);
     }
+    {   // the month's days that cannot be picked (gone by, or past the 92), so the sheet reads as a calendar
+        SYSTEMTIME first = s, at;
+        long long d0, d;
+        first.wYear = (WORD)(s.wYear + m / 12);
+        first.wMonth = (WORD)(m % 12 + 1);
+        first.wDay = 1;
+        d0 = day_of(&first);
+        day_date(d0, &first);
+        for (d = 0; d < 31; ++d) {
+            int cell = (first.wDayOfWeek + 6) % 7 + (int)d, x = S(12) + (cell % 7) * cw, y0 = S(56) + ST(100) + (cell / 7) * ST(40);
+            day_date(d0 + d, &at);
+            if (at.wMonth != first.wMonth) break;
+            if (d0 + d > today && d0 + d <= today + CL_PAUSE_DAYS) continue;
+            _snwprintf(name, 16, L"%d", (int)at.wDay);
+            r = R(x + S(2), y0, x + cw - S(2), y0 + ST(36));
+            ptext(g, br, f_small, sf_center, name, r, P.ink3);
+        }
+    }
     for (i = 0; i < g_nh; ++i) {
         const Hit *h = &g_h[i];
-        if (h->k == H_PICKPREV || h->k == H_PICKNEXT) draw_chip(g, br, h->r, h->k == H_PICKPREV ? L"\u2039" : L"\u203A", is_hot(h), FALSE, FALSE);
-        else if (h->k == H_PICKDAY) {
+        if (h->k == H_PICKPREV || h->k == H_PICKNEXT) {
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_CTRL), is_hot(h) ? P.press : P.surface2);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_CTRL), 1, P.ink);
+            ptext(g, br, f_time, sf_center, h->k == H_PICKPREV ? L"\u2039" : L"\u203A", h->r, P.ink);
+        } else if (h->k == H_PICKDAY) {
             BOOL mark = today + h->d == g_pick.day;
             day_date(today + h->d, &s);
             _snwprintf(name, 16, L"%d", (int)s.wDay);
@@ -2897,7 +2911,7 @@ static const Hit *focus_hit(void)
     if (!g_kbd) return NULL;
     for (i = 0; i < g_nh; ++i) {
         const Hit *h = &g_h[i];
-        if (h->k != g_focus_k || h->d != g_focus_d) continue;
+        if (h->k != g_focus_k || (h->d != g_focus_d && h->k != H_QUIET && h->k != H_HEAD)) continue;   // (their d is what they say now)
         if (g_focus_id[0] ? h->i < g_nrows && strcmp(g_rows[h->i].id, g_focus_id) == 0 : h->i == g_focus_i) return h;
     }
     return NULL;
@@ -4200,7 +4214,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
-        if (wp == VK_RETURN && g_tab == TAB_ALARM && !(lp & (1L << 30))) { if (g_new_on) new_save(); else new_open(); return 0; }   // not while the key repeats
+        if (wp == VK_RETURN && g_tab == TAB_ALARM && !(lp & (1L << 30)) && (g_new_on || !g_kbd)) { if (g_new_on) new_save(); else new_open(); return 0; }   // not while the key repeats
         if (g_tab == TAB_SW) {   // Space starts / stops, L laps, R resets
             if (wp == VK_SPACE) { sw_press(g_swv.on ? SWA_STOP : SWA_START); return 0; }
             if (wp == 'L' && g_swv.on) { sw_press(SWA_LAP); return 0; }
