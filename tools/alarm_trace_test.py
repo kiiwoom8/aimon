@@ -1,0 +1,237 @@
+"""tools/alarm_trace.py, the morning-after reader of the alarm trail: a made clock, made lines, no alarm, sound or sleep.
+
+    python -X utf8 tools/alarm_trace_test.py
+
+A line: <ms UTC> <local time> <src> <step> <id or -> <fire ms or 0> <detail>, tab separated, LF."""
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import alarm_trace  # noqa: E402
+
+FIRE = 1_800_000_000_000
+LATER = FIRE + 3_600_000   # "the morning after"
+MIN = 60_000
+
+
+def line(ms, step, detail="-", src="aimon", aid="a1", fire=FIRE):
+    local = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ms / 1000))
+    return "\t".join([str(ms), local, src, step, aid, str(fire), detail]) + "\n"
+
+
+def normal():
+    """An alarm that rang and was stopped, one line a step."""
+    return {
+        "armed": line(FIRE - 8 * 60 * MIN, "armed", "task=ok wake=1"),
+        "awake": line(FIRE + 200, "awake", "late=200"),
+        "sound": line(FIRE + 400, "sound", "ok=1 kind=tone"),
+        "volume": line(FIRE + 600, "volume", "pct=60 mute=0"),
+        "end": line(FIRE + 30_000, "end", "act=stop"),
+    }
+
+
+def other(ms, step, detail="-", src="me"):
+    return line(ms, step, detail, src=src, aid="-", fire=0)
+
+
+class Reader(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "alarm-trace.log")
+
+    def write(self, lines, path=None):
+        with open(path or self.path, "wb") as f:
+            f.write("".join(lines).encode("utf-8"))
+
+    def blocks(self, lines, now=LATER):
+        self.write(lines)
+        return alarm_trace.report(alarm_trace.read(self.path), now)
+
+    def verdict(self, lines, now=LATER):
+        got = self.blocks(lines, now)
+        self.assertEqual([(b["id"], int(b["fire"])) for b in got], [("a1", FIRE)], got)
+        return got[0]["verdict"]
+
+    def text(self, lines, now=LATER):
+        """What the person reads."""
+        self.write(lines)
+        r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(HERE, "alarm_trace.py"), "--file", self.path,
+                            "--now", str(now), "--days", "1"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_a_normal_alarm_is_ok_and_shows_every_step(self):
+        lines = list(normal().values())
+        self.assertEqual(self.verdict(lines), "ok")
+        out = self.text(lines)
+        for step in normal():
+            self.assertIn(step, out)
+
+    def test_snooze_and_stopped_elsewhere_are_ok(self):
+        for act in ("snooze", "elsewhere"):
+            n = normal()
+            n["end"] = line(FIRE + 30_000, "end", "act=" + act)
+            self.assertEqual(self.verdict(list(n.values())), "ok", act)
+
+    def test_every_step_removed_in_turn_shows(self):
+        full = self.text(list(normal().values()))
+        for gone in normal():
+            n = normal()
+            del n[gone]
+            with self.subTest(gone=gone):
+                out = self.text(list(n.values()))
+                self.assertNotEqual(out, full)
+                if gone != "armed":   # (a missing armed line is said in words, which hold "armed")
+                    self.assertNotIn(gone, out)
+
+    def test_no_sound_line_or_a_failed_sound(self):
+        n = normal()
+        del n["sound"], n["volume"], n["end"]
+        self.assertEqual(self.verdict(list(n.values())), "no-sound")
+        n = normal()
+        n["sound"] = line(FIRE + 400, "sound", "ok=0 kind=default")
+        self.assertEqual(self.verdict(list(n.values())), "no-sound")
+
+    def test_a_sound_that_worked_on_a_second_try_counts(self):
+        n = normal()
+        n["failed"] = line(FIRE + 300, "sound", "ok=0 kind=tone")
+        self.assertEqual(self.verdict(list(n.values())), "ok")
+
+    def test_no_end_only_after_the_ring_is_over(self):
+        n = normal()
+        del n["end"]
+        self.assertEqual(self.verdict(list(n.values()), now=FIRE + 30 * MIN), "no-end")
+        self.assertNotEqual(self.verdict(list(n.values()), now=FIRE + 1 * MIN), "no-end")
+
+    def test_auto_and_missed_are_unanswered(self):
+        for act in ("auto", "missed"):
+            n = normal()
+            n["end"] = line(FIRE + 3 * MIN, "end", "act=" + act)
+            self.assertEqual(self.verdict(list(n.values())), "unanswered", act)
+
+    def test_muted_and_zero_volume(self):
+        for detail in ("pct=60 mute=1", "pct=0 mute=0"):
+            n = normal()
+            n["volume"] = line(FIRE + 600, "volume", detail)
+            self.assertEqual(self.verdict(list(n.values())), "muted", detail)
+
+    def test_late(self):
+        n = normal()
+        n["awake"] = line(FIRE + 9 * MIN, "awake", "late=%d" % (9 * MIN))
+        n["sound"] = line(FIRE + 9 * MIN + 200, "sound", "ok=1 kind=tone")
+        n["volume"] = line(FIRE + 9 * MIN + 400, "volume", "pct=60 mute=0")
+        n["end"] = line(FIRE + 9 * MIN + 30_000, "end", "act=stop")
+        self.assertEqual(self.verdict(list(n.values())), "late")
+
+    def test_not_due_yet_is_waiting(self):
+        self.assertEqual(self.verdict([normal()["armed"]], now=FIRE - MIN), "waiting")
+
+    def test_armed_and_nothing_after_is_no_awake(self):
+        self.assertEqual(self.verdict([normal()["armed"]]), "no-awake")
+
+    def test_no_awake_names_the_power_off_before_it(self):
+        for step, detail in (("poweroff", "sec=60"), ("shutdown", "-"), ("suspend", "-")):
+            with self.subTest(step=step):
+                lines = [normal()["armed"], other(FIRE - 60 * MIN, step, detail)]
+                self.assertEqual(self.verdict(lines), "no-awake")
+                self.assertIn(step, self.text(lines))
+
+    def test_disarmed_is_off_and_left_to_the_phone_is_phone(self):
+        lines = [normal()["armed"], line(FIRE - 60 * MIN, "disarmed", "why=list")]
+        self.assertEqual(self.verdict(lines), "off")
+        lines = [normal()["armed"], line(FIRE, "phone")]
+        self.assertEqual(self.verdict(lines), "phone")
+
+    def test_a_failed_task_is_shown_beside_the_verdict(self):
+        n = normal()
+        n["armed"] = line(FIRE - 60 * MIN, "armed", "task=failed wake=1")
+        self.assertIn("failed", self.text(list(n.values())))
+
+    def test_a_rung_alarm_with_no_armed_line_says_so(self):
+        n = normal()
+        del n["armed"]
+        self.assertIn("armed", self.text(list(n.values())))
+
+    def test_gone_from_the_list_before_it_rang_is_not_ok(self):
+        lines = [normal()["armed"], normal()["awake"], line(FIRE + 20_000, "end", "act=dropped")]
+        self.assertNotIn(self.verdict(lines), ("ok", "waiting", "off"))
+        self.assertIn("dropped", self.text(lines))
+
+    def test_too_late_to_ring_is_not_ok(self):
+        lines = [normal()["armed"], line(FIRE + 90 * MIN, "awake", "late=%d" % (90 * MIN)),
+                 line(FIRE + 90 * MIN + 5, "end", "act=missed late=%d" % (90 * MIN))]
+        self.assertIn(self.verdict(lines, now=FIRE + 3 * 3_600_000), ("late", "unanswered", "no-sound"))
+
+    def test_quit_while_ringing_is_cut_unless_it_rang_again(self):
+        n = normal()
+        n["end"] = line(FIRE + 30_000, "end", "act=quit")
+        self.assertEqual(self.verdict(list(n.values())), "cut")
+        more = list(n.values()) + [line(FIRE + 40_000, "sound", "ok=1 kind=tone", src="guard"),
+                                   line(FIRE + 60_000, "end", "act=stop", src="guard")]   # the last end counts
+        self.assertEqual(self.verdict(more), "ok")
+
+    def test_an_alarm_that_waited_for_another_is_not_late(self):
+        n = normal()
+        n["awake"] = line(FIRE + 70_000, "awake", "late=70000 busy=1")
+        n["sound"] = line(FIRE + 3 * MIN, "sound", "ok=1 kind=tone")
+        n["volume"] = line(FIRE + 3 * MIN + 200, "volume", "pct=60 mute=0")
+        n["end"] = line(FIRE + 4 * MIN, "end", "act=stop")
+        self.assertEqual(self.verdict(list(n.values())), "ok")
+
+    def test_a_hard_alarm_still_ringing_is_not_no_end(self):
+        n = normal()
+        del n["end"]
+        n["sound"] = line(FIRE + 400, "sound", "ok=1 kind=tone hard=1")
+        self.assertEqual(self.verdict(list(n.values()), now=FIRE + 30 * MIN), "ringing")
+
+    def test_a_hard_alarm_moved_to_a_newer_fire_is_no_failure(self):
+        n = normal()
+        n["sound"] = line(FIRE + 400, "sound", "ok=1 kind=tone hard=1")
+        n["end"] = line(FIRE + 5 * MIN, "end", "act=moved")
+        later = FIRE + 5 * MIN
+        lines = list(n.values()) + [line(later, "sound", "ok=1 kind=tone hard=1", fire=later),
+                                    line(later + 30_000, "end", "act=stop", fire=later)]
+        got = {int(b["fire"]): b["verdict"] for b in self.blocks(lines)}
+        self.assertIn(got[FIRE], ("ok", "moved"))
+        self.assertEqual(got[later], "ok")
+
+    def test_lines_out_of_time_order(self):
+        """Writers are separate processes and threads: the ms field orders the lines, not their place in the file."""
+        n = normal()
+        self.assertEqual(self.verdict(list(reversed(list(n.values())))), "ok")
+        n["end"] = line(FIRE + 30_000, "end", "act=stop")
+        early = line(FIRE + 10_000, "end", "act=quit")   # written after the stop, happened before it
+        self.assertEqual(self.verdict(list(n.values()) + [early]), "ok")
+
+    def test_two_alarms_are_two_blocks(self):
+        lines = list(normal().values()) + [line(FIRE - MIN, "armed", "task=ok wake=1", aid="b2", fire=FIRE + 5 * MIN)]
+        got = {b["id"]: b["verdict"] for b in self.blocks(lines)}
+        self.assertEqual(got, {"a1": "ok", "b2": "no-awake"})
+
+    def test_torn_and_broken_lines_are_skipped(self):
+        n = list(normal().values())
+        lines = n[:2] + ["garbage\n", "\t\t\n", "x\ty\taimon\tend\ta1\t%d\tact=stop\n" % FIRE] + n[2:]
+        lines.append(line(FIRE + 40_000, "end", "act=missed")[:25])   # the write was cut short
+        self.assertEqual(self.verdict(lines), "ok")
+
+    def test_the_rotated_file_is_read_first(self):
+        n = normal()
+        self.write([n.pop("armed"), n.pop("awake")], self.path + ".1")
+        self.assertEqual(self.verdict(list(n.values())), "ok")
+        self.assertEqual([r for r in alarm_trace.read(self.path)].__len__(), 5)
+
+    def test_no_file_is_nothing_not_an_error(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(list(alarm_trace.read(self.path)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
