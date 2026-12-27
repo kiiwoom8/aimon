@@ -8140,6 +8140,10 @@ cause could not be proven (the row now keeps `act`, `actw`, `actby`). Faults fou
   fails to write and `pipefail` reports it. The upload is done by then, but the page comparison and `server_test.py` have not run: run them.
 - Open: on one PC the self-update hung three times in a row in `install_and_restart`'s first `MoveFileExW` (its UI thread, 18:13-18:25),
   and the guard gave up, so Aimon stayed off there until a new build was put in by hand. The rename belongs on a worker thread.
+- 잠결 끄기 방지 on a real phone, first run (2026-12-27 20:42, Android 1.204, read from both trails): rang on the minute at 80 %, stopped
+  after 23 s, no 깼어요 so it rang again 7 min after the stop, 깼어요 at the second check ended it. The PC had no internet at that
+  moment, did not know the answer and rang once more at 20:56: right, a device that cannot ask rings. Still not run: a night of Doze,
+  a reboot before the ring, silent mode, a killed app.
 
 ### Build and toolchain
 
