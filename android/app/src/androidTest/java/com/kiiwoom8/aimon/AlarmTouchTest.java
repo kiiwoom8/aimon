@@ -225,6 +225,12 @@ public class AlarmTouchTest {
         }
     }
 
+    /** the real screen, beside the drawn pictures of UiShotsTest (the ui-shots artifact of the CI run) */
+    private void picture(UiDevice screen, String name) {
+        java.io.File dir = new java.io.File(ctx.getExternalFilesDir(null), "ui-shots");
+        if (dir.isDirectory() || dir.mkdirs()) screen.takeScreenshot(new java.io.File(dir, name + ".png"));
+    }
+
     /* 28, 3: a long press on a row offers every choice; just this day leaves one ring out, and the bar says what rings next and undoes it */
     @Test public void aLongPressOffersEveryChoiceAndTheBarUndoes() throws Exception {
         long first = dayAt(1, 7, 0), second = dayAt(2, 7, 0);
@@ -241,6 +247,7 @@ public class AlarmTouchTest {
             assertNotNull("the switch of the row", sw);
             android.graphics.Rect row = sw.getParent().getVisibleBounds();
             int x = row.left + row.width() / 6, y = row.centerY();   // on the time, left of the row's button and switch
+            picture(screen, "alarm-real-list");
             screen.swipe(x, y, x, y, 240);   // held 1.2 s
             assertNotNull("the row's menu", screen.wait(Until.findObject(By.res("android:id/text1")), 10000));
             List<UiObject2> choices = screen.findObjects(By.res("android:id/text1"));
@@ -251,13 +258,17 @@ public class AlarmTouchTest {
             assertEquals("nothing is sent yet", 0, Alarms.outbox(ctx).length());
 
             choices.get(0).click();
-            String bar = Tx.t("AQ_SKIP_BAR", time, ClockAlarms.dayText(second, 0, now), time);
+            String bar = Tx.t("AQ_SKIP_BAR", time, ClockAlarms.dayText(second, 0, now), time.replace(' ', '\u00a0'));   // clockOf keeps the time in one piece
             assertNotNull("the bar: " + bar, screen.wait(Until.findObject(By.text(bar)), 10000));
+            picture(screen, "alarm-real-bar");
             assertEquals(1, Alarms.outbox(ctx).length());
             assertFalse(has(Alarms.cached(ctx).find("menu00001").fires, first));
             assertTrue("the day after rings", has(Alarms.cached(ctx).find("menu00001").fires, second));
             screen.findObject(By.text(bar)).getParent().findObject(By.text(Tx.t("AL_UNDO"))).click();
             until("the ring is back", 10000, () -> has(Alarms.cached(ctx).find("menu00001").fires, first));
+            screen.click(x, y);   // the row opens: its editor
+            assertNotNull("the day presets", screen.wait(Until.findObject(By.text(Tx.t("CK_WEEKDAYS"))), 10000));
+            picture(screen, "alarm-real-editor");
         } finally {
             ins.removeMonitor(shown);
             if (a != null) ins.runOnMainSync(a::finish);

@@ -66,8 +66,15 @@ public class UiShotsTest {
         save(v, w, h, out);
     }
 
+    /** a centred one-line text scrolls to its words only before a real frame: without this its button is drawn empty */
+    private static void scrollTexts(View v) {
+        if (v instanceof android.widget.TextView) ((android.widget.TextView) v).onPreDraw();
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) scrollTexts(((android.view.ViewGroup) v).getChildAt(i));
+    }
+
     private static void save(View v, int w, int h, File out) throws Exception {
         v.layout(0, 0, w, h);
+        scrollTexts(v);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         v.draw(new Canvas(b));
         int first = b.getPixel(0, 0);
