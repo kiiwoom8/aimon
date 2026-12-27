@@ -2612,8 +2612,8 @@ public class TailmonService extends Service {
         final long at = f.at;
         final String device = Account.device(this);
         final Runnable openClock = () -> startActivity(new Intent(this, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), text, f.item.skip == 0 ? Tx.t("AL_SKIP") : Tx.t("AL_OPEN"),
-                f.item.skip == 0 ? () -> new Thread(() -> {
+        bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), text, !f.item.skipped(at) ? Tx.t("AL_SKIP") : Tx.t("AL_OPEN"),
+                !f.item.skipped(at) ? () -> new Thread(() -> {
                     final Alarms.SkipResult r;
                     try { r = Alarms.skipNotice(this, id, at, device); } catch (RuntimeException e) { return; }
                     main.post(() -> {

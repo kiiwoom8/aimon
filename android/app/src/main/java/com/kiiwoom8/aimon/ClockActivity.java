@@ -341,6 +341,10 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         if (ended) return;
         picking = true;   // the settings screen covers the sheet: onStop must not end it
         try { startActivityForResult(setting, SETTING); }
+        catch (android.content.ActivityNotFoundException e) {   // no such screen on this phone: the app's own settings page
+            try { startActivityForResult(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())), SETTING); }
+            catch (RuntimeException e2) { picking = false; }
+        }
         catch (RuntimeException e) { picking = false; }
     }
 

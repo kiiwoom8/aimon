@@ -54,6 +54,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private long offUntil;                    // the alarms are off until this server ms (0 = not off)
 
     private List<Alarms.Item> items;          // null = not read yet
+    private final java.util.Set<String> offNew = new java.util.HashSet<>();   // the alarms switched on or saved while all alarms were off
     private List<String> adding = new ArrayList<>();   // the times sent and not answered: shown as rows that wait
     private long offset;
     private boolean loadFailed;
@@ -210,7 +211,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         r.addView(words, ui.weight(1));
         if (next != null) {
             final Alarms.Item it = next.item;
-            TextView off = action(it.days == 0 ? Tx.t("CK_UNSTOPPED_STOP") : justLabel(next.at, offset, now), true, v -> skipNext(it));
+            final long ringAt = next.at;   // the ring the label names: a tap leaves out this one, not whatever is next by then
+            TextView off = action(it.days == 0 ? Tx.t("CK_UNSTOPPED_STOP") : justLabel(next.at, offset, now), true, v -> skipNext(it, ringAt));
             off.setContentDescription(off.getText() + " " + timeText(getContext(), it.t) + " " + it.label);
             r.addView(off, side());
         }
@@ -272,6 +274,11 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         android.app.AlarmManager am = c.getSystemService(android.app.AlarmManager.class);
         if (Build.VERSION.SDK_INT >= 31 && am != null && !am.canScheduleExactAlarms()) bits |= 2;
         if (Build.VERSION.SDK_INT >= 34 && nm != null && !nm.canUseFullScreenIntent()) bits |= 4;
+        if (nm != null) {
+            android.app.NotificationChannel ch = nm.getNotificationChannel(AlarmRing.CHANNEL);
+            android.app.NotificationChannelGroup g = ch == null || ch.getGroup() == null ? null : nm.getNotificationChannelGroup(ch.getGroup());
+            if (ch != null && (ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE || (g != null && g.isBlocked()))) bits |= 8;
+        }
         return bits;
     }
 
@@ -285,6 +292,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if ((bits & 1) != 0) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg));
         if ((bits & 2) != 0) warning(Tx.t("AQ_WARN_EXACT"), new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri));
         if ((bits & 4) != 0) warning(Tx.t("AQ_WARN_FULL"), new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, uri));
+        if ((bits & 9) == 8) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmRing.CHANNEL));
     }
 
     private void warning(String words, Intent setting) {
@@ -328,15 +336,16 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         StringBuilder s = new StringBuilder();
         long now = System.currentTimeMillis();
         s.append(offUntil).append('|').append(loadFailed).append('|').append(openId).append('|').append(deleting == null ? "" : deleting.id).append('|').append(adding)
-                .append('|').append(blocked());
+                .append('|').append(blocked()).append('|').append(Alarms.dayKey(now, 0));
         if (items == null) return s.append("|null").toString();
         for (Alarms.Item it : items) {
             s.append('|').append(it.id).append(',').append(it.t).append(',').append(it.days).append(',').append(it.on).append(',').append(it.label)
-                    .append(',').append(it.hard).append(',').append(it.live).append(',').append(it.pre).append(',').append(it.snz).append(',').append(it.skip)
-                    .append(',').append(it.hol).append(',').append(it.pause).append(',').append(it.skip > now + offset).append(',').append(paused(it, now))
+                    .append(',').append(it.hard).append(',').append(it.live).append(',').append(it.pre).append(',').append(it.snz)
+                    .append(',').append(it.hol).append(',').append(it.pause).append(',').append(paused(it, now))
                     .append(',').append(Alarms.nextRing(it, offset, now))
                     .append(',').append(it.tone == null ? "" : it.tone.key + "@" + it.tone.start + "@" + it.tone.end + "@" + it.tone.name);
             for (long f : it.fires) s.append(',').append(f);
+            for (long k : it.skips) s.append(',').append('s').append(k);
         }
         return s.toString();
     }
@@ -413,6 +422,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             closeEditor();
             newTime = hhmm;
             listener.addAlarm(hhmm);
+            noticeAllOff("");
             return;
         }
         Alarms.Item it = find(openId);
@@ -445,7 +455,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             // a new time or new days for an alarm that is off are meant to ring (the web page does the same)
             if (!it.on && (p.has("t") || p.has("days")) && !p.has("on")) p.put("on", 1);
         } catch (org.json.JSONException ignored) { /* plain values */ }
+        boolean wakes = !it.on && p.optInt("on", 0) == 1;
         listener.patch(it.copy(), p);
+        if (wakes) noticeAllOff(it.id);
     }
 
     private void toggleOpen(Alarms.Item it) {
@@ -519,19 +531,21 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     /* ------------------------------------------------------------ turning off for a while (docs/ALARM_QUIET.md) */
 
     /** one quiet change: false (with the reason shown) when the list as it is cannot take it */
-    private boolean quiet(String fn, JSONObject arg) {
+    private boolean quiet(String fn, JSONObject arg, String stale) {
         failed("");
         if (arg != null && listener.quiet(fn, arg)) return true;
-        failed(Tx.t("AL_SKIP_STALE"));
+        failed(Tx.t(stale));
         return false;
     }
 
     /** the bar after a quiet change: what was done, and 되돌리기 */
-    private void offered(String words, Runnable back) {
+    private void offered(String words, Runnable back) { offered(words, Tx.t("AL_UNDO"), back); }
+
+    private void offered(String words, String label, Runnable back) {
         flushDelete();
         hideBar();
         quietUndo = back;
-        showBar(words, Tx.t("AL_UNDO"), QUIET_UNDO_MS);
+        showBar(words, label, QUIET_UNDO_MS);
     }
 
     /** the alarm as the phone holds it after a quiet change (the row may be drawn a moment later) */
@@ -541,25 +555,25 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     }
 
     /** 오늘만 끄기: the next ring of a repeating alarm is left out; a one-time alarm is switched off */
-    private void skipNext(Alarms.Item it) {
-        long now = System.currentTimeMillis(), at = Alarms.nextRegular(it, offset, now);
-        if (at == 0) { quiet("alarmSet", null); return; }
+    private void skipNext(Alarms.Item it, long at) {
+        long now = System.currentTimeMillis();
+        if (at == 0) { quiet("alarmSet", null, "AL_SKIP_STALE"); return; }
         final String id = it.id;
         final boolean once = it.days == 0;
         try {
-            if (!quiet("alarmSet", Alarms.skipArg(id, at))) return;
+            if (!quiet("alarmSet", Alarms.skipArg(id, at), "AL_SKIP_STALE")) return;
         } catch (org.json.JSONException e) { return; }
-        Alarms.Item after = it.copy();
-        after.skip = at;
-        long next = once ? 0 : Alarms.nextRegular(after, offset, now);
+        Alarms.Item after = kept(id);   // the kept view holds the ring left out now
+        long next = once || after == null ? 0 : Alarms.nextRegular(after, offset, now);
         String words = once ? Tx.t("AL_SKIPPED_ONCE")
                 : next == 0 ? Tx.t("AL_SKIPPED", timeText(getContext(), it.t))
                 : Tx.t("AQ_SKIP_BAR", timeText(getContext(), it.t), dayText(next, offset, now), clockOf(next));
-        offered(words, () -> unskip(id, once));
+        offered(words, () -> unskip(id, at));
     }
 
-    private void unskip(String id, boolean once) {
-        try { quiet("alarmSet", Alarms.unskipArg(id, once)); } catch (org.json.JSONException ignored) { /* plain values */ }
+    /** 되돌리기 of the ring at `at` that was left out */
+    private void unskip(String id, long at) {
+        try { quiet("alarmSet", Alarms.unskipArg(id, at), "AL_CHANGE_STALE"); } catch (org.json.JSONException ignored) { /* plain values */ }
     }
 
     /** 기간 정해 끄기 (`to` = the first day it rings again) or 다시 켜기 ("") of one repeating alarm */
@@ -568,12 +582,12 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         final long now = System.currentTimeMillis();
         final String was = it.pause > now + offset ? Alarms.dayKey(it.pause - offset, 0) : "";
         try {
-            if (!quiet("alarmSet", Alarms.pauseArg(id, to))) return;
+            if (!quiet("alarmSet", Alarms.pauseArg(id, to), "AL_CHANGE_STALE")) return;
         } catch (org.json.JSONException e) { return; }
         Alarms.Item after = kept(id);
         long next = after == null ? 0 : Alarms.nextRing(after, offset, now);
         Runnable back = () -> {
-            try { quiet("alarmSet", Alarms.pauseArg(id, was)); } catch (org.json.JSONException ignored) { /* plain values */ }
+            try { quiet("alarmSet", Alarms.pauseArg(id, was), "AL_CHANGE_STALE"); } catch (org.json.JSONException ignored) { /* plain values */ }
         };
         if (to.isEmpty()) {
             if (!was.isEmpty() && next > 0) offered(Tx.t("AQ_NEXT_IS", dayText(next, offset, now), clockOf(next)), back);
@@ -589,15 +603,15 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         final long now = System.currentTimeMillis();
         final String was = offUntil > now + offset ? Alarms.dayKey(offUntil - offset, 0) : "";
         try {
-            if (!quiet("alarmOff", Alarms.offArg(to))) return;
+            if (!quiet("alarmOff", Alarms.offArg(to), "AL_CHANGE_STALE")) return;
         } catch (org.json.JSONException e) { return; }
-        if (to.isEmpty()) { if (quietUndo != null) hideBar(); return; }   // a deletion's bar stays
+        if (to.isEmpty()) { offNew.clear(); if (quietUndo != null) hideBar(); return; }   // a deletion's bar stays
         Alarms.View v = Alarms.cached(getContext());
         Alarms.Fire next = v == null ? null : Alarms.nextAlarm(v, now);
         String words = next != null ? Tx.t("AQ_OFF_BAR", dayText(next.at, offset, now), clockOf(next.at))
                 : Tx.t("AQ_OFF_BAR_DAY", dayText(Alarms.dayStart(to, offset), offset, now));
         offered(words, () -> {
-            try { quiet("alarmOff", Alarms.offArg(was)); } catch (org.json.JSONException ignored) { /* plain values */ }
+            try { quiet("alarmOff", Alarms.offArg(was), "AL_CHANGE_STALE"); } catch (org.json.JSONException ignored) { /* plain values */ }
         });
     }
 
@@ -630,17 +644,39 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         d.show();
     }
 
+    /** the nearest ring left out that is still ahead (0 = none) */
+    private long leftOutAt(Alarms.Item it, long now) {
+        for (long k : it.skips) if (k > now + offset) return k;
+        return 0;
+    }
+
+    /** the switch of one alarm as a quiet change (works offline); switched on while all alarms are off, it says so */
+    private void setOn(Alarms.Item it, boolean on) {
+        boolean done = false;
+        try { done = quiet("alarmSet", Alarms.onArg(it.id, on), "AL_CHANGE_STALE"); } catch (org.json.JSONException ignored) { /* plain values */ }
+        if (done && on) noticeAllOff(it.id);
+    }
+
+    /** decision 6: an alarm switched on or saved while all alarms are off says so, with 다시 켜기 (the bar; the row too) */
+    private void noticeAllOff(String id) {
+        long now = System.currentTimeMillis();
+        if (offUntil <= now + offset) return;
+        if (!id.isEmpty()) offNew.add(id);
+        Alarms.View v = Alarms.cached(getContext());
+        offered(offText(v == null ? null : Alarms.nextAlarm(v, now), now), Tx.t("AL_OFF_BACK"), () -> allOff(""));
+    }
+
     /** the switch of a row: a repeating alarm that is on asks how long, a paused one comes back, the rest just switch */
     private void switched(Alarms.Item it) {
         seenId = it.id;
         if (paused(it, System.currentTimeMillis())) { pause(it, ""); return; }
-        if (!it.on || it.days == 0) { patch(it, kv("on", it.on ? 0 : 1)); return; }
+        if (!it.on || it.days == 0) { setOn(it, !it.on); return; }
         List<String> words = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         long now = System.currentTimeMillis(), at = Alarms.nextRegular(it, offset, now);
-        if (at > 0 && offUntil == 0 && it.skip <= now + offset) { words.add(justLabel(at, offset, now)); acts.add(() -> skipNext(it)); }
+        if (at > 0 && offUntil == 0) { words.add(justLabel(at, offset, now)); acts.add(() -> skipNext(it, at)); }
         words.add(Tx.t("AQ_ASK_DAYS")); acts.add(() -> pickDays(Tx.t("AQ_ASK_DAYS"), false, to -> pause(it, to)));
-        words.add(Tx.t("AQ_ASK_ALWAYS")); acts.add(() -> patch(it, kv("on", 0)));
+        words.add(Tx.t("AQ_ASK_ALWAYS")); acts.add(() -> setOn(it, false));
         new AlertDialog.Builder(getContext()).setTitle(Tx.t("AQ_ASK"))
                 .setItems(words.toArray(new String[0]), (d, k) -> acts.get(k).run()).show();
     }
@@ -651,13 +687,16 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         List<String> words = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         long now = System.currentTimeMillis(), at = Alarms.nextRegular(it, offset, now);
-        boolean repeats = it.days != 0, skipped = it.on && repeats && it.skip > now + offset, paused = paused(it, now);
-        if (it.on && repeats && !paused && !skipped && offUntil == 0 && at > 0) { words.add(justLabel(at, offset, now)); acts.add(() -> skipNext(it)); }
-        if (skipped) { words.add(Tx.t("AL_UNDO")); acts.add(() -> unskip(it.id, false)); }
+        boolean repeats = it.days != 0, paused = paused(it, now);
+        long nearest = leftOutAt(it, now);
+        if (it.on && repeats && !paused && offUntil == 0 && at > 0) { words.add(justLabel(at, offset, now)); acts.add(() -> skipNext(it, at)); }
+        if (nearest > 0) { words.add(Tx.t("AL_UNDO")); acts.add(() -> unskip(it.id, nearest)); }
         if (it.on && repeats) { words.add(Tx.t("AQ_ASK_DAYS")); acts.add(() -> pickDays(Tx.t("AQ_ASK_DAYS"), false, to -> pause(it, to))); }
         if (paused) { words.add(Tx.t("AL_OFF_BACK")); acts.add(() -> pause(it, "")); }
-        if (it.on) { words.add(repeats ? Tx.t("AQ_ASK_ALWAYS") : Tx.t("CK_UNSTOPPED_STOP")); acts.add(() -> patch(it, kv("on", 0))); }
-        else { words.add(Tx.t("AL_OFF_BACK")); acts.add(() -> patch(it, kv("on", 1))); }
+        if (it.on && repeats) { words.add(Tx.t("AQ_ASK_ALWAYS")); acts.add(() -> setOn(it, false)); }
+        else if (it.on && at > 0) { words.add(Tx.t("CK_UNSTOPPED_STOP")); acts.add(() -> skipNext(it, at)); }   // one-time: 끄기 leaves its ring out, 되돌리기 takes it back
+        else if (it.on) { words.add(Tx.t("CK_UNSTOPPED_STOP")); acts.add(() -> setOn(it, false)); }
+        else { words.add(Tx.t("AL_OFF_BACK")); acts.add(() -> setOn(it, true)); }
         words.add(Tx.t("AQ_COPY")); acts.add(() -> listener.copyAlarm(it.copy()));
         words.add(Tx.t("NT_DELETE")); acts.add(() -> delete(it));
         String title = timeText(getContext(), it.t) + (it.label.isEmpty() ? "" : " " + it.label);
@@ -802,22 +841,31 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             top.addView(lb, ui.weight(1));
         }
         body.addView(top);
-        boolean paused = paused(it, now), skipped = it.on && it.days != 0 && it.skip > now + off;
+        boolean paused = paused(it, now);
         TextView sub = ui.text(sub(it, off, now), 12.5f, it.on && !paused ? t.acc : t.ink3, false);
         sub.setSingleLine(false);
         sub.setMaxLines(2);
         sub.setPadding(0, ui.px(3), 0, 0);
         body.addView(sub);
-        if (skipped) {   // the ring left out, struck through, with the next one and 되돌리기 until its time passes
-            String gone = dayText(it.skip, off, now) + " " + clockOf(it.skip);
+        if (it.on && it.days != 0) {   // every ring left out and still ahead, struck through, nearest first; 되돌리기 until its time passes
             long next = Alarms.nextRegular(it, off, now);
-            android.text.SpannableStringBuilder words = new android.text.SpannableStringBuilder(gone);
-            words.setSpan(new android.text.style.StrikethroughSpan(), 0, gone.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            if (next > 0) words.append("  ").append(Tx.t("AQ_NEXT_IS", dayText(next, off, now), clockOf(next)));
-            TextView info = ui.note("", t.ink2);
-            info.setText(words);
-            info.setContentDescription(Tx.t("AL_NEXT_OFF") + ". " + words);
-            body.addView(stated(info, Tx.t("AL_UNDO"), v -> unskip(it.id, false)));
+            boolean nearest = true;
+            for (long gone : it.skips) {
+                if (gone <= now + off) continue;
+                String goneText = dayText(gone, off, now) + " " + clockOf(gone);
+                android.text.SpannableStringBuilder words = new android.text.SpannableStringBuilder(goneText);
+                words.setSpan(new android.text.style.StrikethroughSpan(), 0, goneText.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (nearest && next > 0) words.append("  ").append(Tx.t("AQ_NEXT_IS", dayText(next, off, now), clockOf(next)));
+                nearest = false;
+                TextView info = ui.note("", t.ink2);
+                info.setText(words);
+                info.setContentDescription(Tx.t("AL_NEXT_OFF") + ". " + words);
+                body.addView(stated(info, Tx.t("AL_UNDO"), v -> unskip(it.id, gone)));
+            }
+        }
+        if (offNew.contains(it.id) && offUntil > now + off) {   // decision 6: switched on or saved while all alarms are off
+            Alarms.View av = Alarms.cached(c);
+            body.addView(stated(ui.note(offText(av == null ? null : Alarms.nextAlarm(av, now), now), t.ink2), Tx.t("AL_OFF_BACK"), v -> allOff("")));
         }
         if (paused) {
             long next = Alarms.nextRing(it, off, now);
@@ -835,9 +883,9 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             body.addView(stop, bp);
         }
         r.addView(body, ui.weight(1));
-        long at = it.on && it.days != 0 && !paused && !skipped && offUntil == 0 ? Alarms.nextRegular(it, off, now) : 0;
+        long at = it.on && it.days != 0 && !paused && offUntil == 0 ? Alarms.nextRegular(it, off, now) : 0;
         if (at > 0) {   // one touch: just the next ring
-            TextView just = action(justLabel(at, off, now), false, v -> { seenId = it.id; skipNext(it); });
+            TextView just = action(justLabel(at, off, now), false, v -> { seenId = it.id; skipNext(it, at); });
             just.setContentDescription(just.getText() + " " + timeText(c, it.t) + " " + it.label);
             just.setMaxWidth(ui.px(112));
             LinearLayout.LayoutParams jp = side();
@@ -1145,7 +1193,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     static String ringsIn(Alarms.Item it, long offset, long localNow) {
         long now = localNow + offset, next = 0;
         if (it.on && !it.timer())   // not nextAfter: its SAME_MS would pass over a ring a few seconds away
-            for (long f : it.fires) if (f > now && f != it.skip && (next == 0 || f < next)) next = f;
+            for (long f : it.fires) if (f > now && !it.skipped(f) && (next == 0 || f < next)) next = f;
         if (next == 0 || next < it.off) return null;
         return timeLeft(next - now);
     }
