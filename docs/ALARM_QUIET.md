@@ -41,35 +41,35 @@ and the open list is redrawn at once, offline too; the call waits in the outbox.
 
 Who: S server, P phone, C PC, W web page. Texts are the rows `AQ_*` (phone), `T_AQ_*` (PC) and the same Korean in `i18n.html`.
 
-| # | Improvement | Where |
-|---|---|---|
-| 1 | One touch on a repeating alarm's row turns off just its next ring | P C W |
-| 2 | The button names the real day: 오늘만 / 내일만 / 수요일만 끄기 | P C W |
-| 3 | An undo bar at once, saying what rings next | P C W |
-| 4 | The row shows the ring left out struck through, the next ring and 되돌리기 until that time passes | P C W |
-| 5 | Switching a repeating alarm off asks: just this day / some days / keep it off | P C W |
-| 6 | One alarm off for 3 days, a week or until a picked date; it comes back by itself | S P C W |
-| 7 | A paused row says from which day and time it rings again, with 다시 켜기 (its switch does the same) | P C W |
-| 8 | All alarms off for today, through tomorrow, 3 days, a week or until a date | S P C W |
-| 9 | The all-off bar names the first ring after it | P C W |
-| 10 | A headline at the top: the next alarm and the time left | P C W |
-| 11 | 끄기 on the headline turns off just that ring | P C W |
-| 12 | Every one of these works offline on the phone and is sent later | P |
-| 13 | A long pause never empties the ring list: the ring after it is always set | S P |
-| 14 | The notice before a ring: a button that names the day, and what rings next if it is used | P C |
-| 15 | The notice can come 2 hours before | S P C W |
-| 16 | The answer to 오늘 끄기 names the first ring after it, and its 되돌리기 stays until the alarms are back | P C |
-| 17 | While 다시 알림 waits: a notice "7:10에 다시 울려요" with 지금 끄기 | P C |
-| 18 | The 놓친 알람 notice names the next ring | P |
-| 19 | 다시 알림 for 5, 10, 15 or 30 minutes, picked at the ring | S P C W |
-| 20 | After 끄기, one touch turns off today's other alarms too | P C |
-| 21 | After 끄기 it says when the next alarm rings | P C |
-| 22 | The volume key is 다시 알림 on the ringing screen (not a hard alarm) | P |
-| 23 | A quick-settings tile: today's alarms off / back on | P |
-| 24 | Long press on the app icon: 알람, 오늘 알람 끄기 | P |
-| 25 | A warning bar when the phone cannot ring (notifications, exact time, lock screen), one touch to the setting | P |
-| 26 | Day presets 매일 / 평일 / 주말 | P C W |
-| 27 | 공휴일에는 울리지 않기 in the phone's and the PC's editor (the web page had it) | P C |
-| 28 | Long press or right click on a row: a menu with every choice, 복사 and 삭제 | P C W |
-| 29 | Every new control is read out by a screen reader, reached by keyboard on PC and web, and at least 48 dp on the phone | P C W |
-| 30 | On a trip, turning one ring off no longer moves every alarm to the local time zone | S |
+| # | Improvement | Where | Checked by (on alarm30 at 76cb019) |
+|---|---|---|---|
+| 1 | One touch on a repeating alarm's row turns off just its next ring | P C W | server `alarms_test` skip; phone `skipOneRing`; PC `alarm_test` skip |
+| 2 | The button names the real day: 오늘만 / 내일만 / 수요일만 끄기 | P C W | open: button text not tested |
+| 3 | An undo bar at once, saying what rings next | P C W | partial: PC unskip check only |
+| 4 | The row shows the ring left out struck through, the next ring and 되돌리기 until that time passes | P C W | open |
+| 5 | Switching a repeating alarm off asks: just this day / some days / keep it off | P C W | open |
+| 6 | One alarm off for 3 days, a week or until a picked date; it comes back by itself | S P C W | server pause checks; phone `pauseHoldsRingsUntilTheDay` |
+| 7 | A paused row says from which day and time it rings again, with 다시 켜기 (its switch does the same) | P C W | partial: server pause checks; the row text not tested |
+| 8 | All alarms off for today, through tomorrow, 3 days, a week or until a date | S P C W | server all-off checks; phone `allOffThenBackOn`, `offWithNoDateEndsAtMidnight`; PC `alarm_test` offday |
+| 9 | The all-off bar names the first ring after it | P C W | open |
+| 10 | A headline at the top: the next alarm and the time left | P C W | open |
+| 11 | 끄기 on the headline turns off just that ring | P C W | open |
+| 12 | Every one of these works offline on the phone and is sent later | P | phone `offlineQuietChangeKeepsTheRingAfter` |
+| 13 | A long pause never empties the ring list: the ring after it is always set | S P | phone `pauseLongerThanTheBaseListThenBackStillRings` |
+| 14 | The notice before a ring: a button that names the day, and what rings next if it is used | P C | open |
+| 15 | The notice can come 2 hours before | S P C W | open: 2 h option not tested |
+| 16 | The answer to 오늘 끄기 names the first ring after it, and its 되돌리기 stays until the alarms are back | P C | partial: PC skip answer only |
+| 17 | While 다시 알림 waits: a notice "7:10에 다시 울려요" with 지금 끄기 | P C | open |
+| 18 | The 놓친 알람 notice names the next ring | P | open |
+| 19 | 다시 알림 for 5, 10, 15 or 30 minutes, picked at the ring | S P C W | server `mins` checks |
+| 20 | After 끄기, one touch turns off today's other alarms too | P C | open |
+| 21 | After 끄기 it says when the next alarm rings | P C | open |
+| 22 | The volume key is 다시 알림 on the ringing screen (not a hard alarm) | P | open |
+| 23 | A quick-settings tile: today's alarms off / back on | P | open |
+| 24 | Long press on the app icon: 알람, 오늘 알람 끄기 | P | open |
+| 25 | A warning bar when the phone cannot ring (notifications, exact time, lock screen), one touch to the setting | P | open |
+| 26 | Day presets 매일 / 평일 / 주말 | P C W | open |
+| 27 | 공휴일에는 울리지 않기 in the phone's and the PC's editor (the web page had it) | P C | open: editor not tested |
+| 28 | Long press or right click on a row: a menu with every choice, 복사 and 삭제 | P C W | open |
+| 29 | Every new control is read out by a screen reader, reached by keyboard on PC and web, and at least 48 dp on the phone | P C W | open |
+| 30 | On a trip, turning one ring off no longer moves every alarm to the local time zone | S | server zone checks (midnight/zones section); phone none |
