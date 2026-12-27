@@ -691,6 +691,19 @@ static void behaviour(void)
             clear_jobs();
             feed();
             rows_rebuild();
+            g_off += 146400000LL;   // an hour before the one-time alarm that is off (a0000002)
+            g_scroll = 0;
+            relayout();
+            CHECK(click_hit(H_BACK, "a0000002", 0), "a one-time alarm that is off before its time today is listed");
+            {
+                Head hd;
+                head_info(&hd);
+                CHECK(row_of("a0000002")->on == 1 && row_of("a0000002")->fires[0] == 1780150000000LL && hd.at == 1780150000000LL, "back on, its ring is the next one before the server answers");
+            }
+            g_off = keep;
+            clear_jobs();
+            feed();
+            rows_rebuild();
             relayout();
         }
 

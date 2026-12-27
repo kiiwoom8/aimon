@@ -199,6 +199,11 @@ def muted_today(browser):
     pg.clock.set_system_time(datetime.datetime(2026, 3, 11, 7, 31))
     pg.wait_for_timeout(1500)   # the page looks once a second (its timer is from before the fake clock)
     check(not vis(pg, '#alarmShelf'), 'the next day, past its time: the list is empty')
+    at = pg.evaluate("var x = Date.now() + 3600000; __alarms = [{id: 'a00000009', kind: 'alarm', label: '약', on: 0, t: '08:31', days: 0, at: x, dev: 'auto', rise: 1, hol: 0, skip: 0, snz: 5, rev: 1}]; alLoad(); x")
+    pg.wait_for_selector(shelf + 'li')
+    pg.click(shelf + '[data-al-unskip]')
+    d = calls(pg, 'alarmSet')[-1]['args'][0]
+    check(d['patch'] == {'skipNext': 0, 'skipAt': at} and not vis(pg, '#alarmShelf'), 'a one-time alarm off before its time today is listed and comes back: %s' % d)
     ctx.close()
 
 

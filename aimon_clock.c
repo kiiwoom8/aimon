@@ -552,7 +552,10 @@ static void apply_patch(ClItem *a, const ClJob *j)
             if (a->skips[i] && (!j->skip_at || a->skips[i] == j->skip_at) && a->skips[i] >= a->pause) time_put(a->fires, 3, a->skips[i]);
         if (j->skip_at) time_drop(a->skips, CL_SKIPS, j->skip_at);
         else memset(a->skips, 0, sizeof(a->skips));
-        if (!a->days) a->on = 1;
+        if (!a->days) {
+            a->on = 1;
+            if (a->at > j->w) time_put(a->fires, 3, a->at);   // the server sends an off one-time alarm with no skips and no fires
+        }
     }
     if (j->mask & (PM_SKIP | PM_UNSKIP)) {
         a->nskips = time_count(a->skips, CL_SKIPS);
@@ -2068,14 +2071,21 @@ static void layout(void)
     L.shelf = R(0, 0, 0, 0);
     if (g_tab == TAB_ALARM && !g_new_on && !alarm_off_until()) {   // 오늘 꺼 둔 알람, first in the list (all off has its own 다시 켜기 above)
         long long now = server_now(), at[CL_SKIPS];
-        int k, n, rows = 0, top = y;
+        struct { long long at; int i, k; } ring[CL_MAX * 2];
+        int j, k, n, rows = 0, top = y;
         for (i = 0; i < g_nrows; ++i) {
             n = muted_today(&g_rows[i], now, at);
-            for (k = 0; k < n; ++k, ++rows) {
-                int ry = top + ST(32) + rows * ST(44);
-                hit_add(H_BACK, i, k, R(L.W - side - S(8) - ST(132), ry + ST(4), L.W - side - S(8), ry + ST(40)));
-                g_h[g_nh - 1].at = at[k];
+            for (k = 0; k < n && rows < CL_MAX * 2; ++k, ++rows) {   // by ring time, as the phone and the web page
+                for (j = rows; j > 0 && ring[j - 1].at > at[k]; --j) ring[j] = ring[j - 1];
+                ring[j].at = at[k];
+                ring[j].i = i;
+                ring[j].k = k;
             }
+        }
+        for (j = 0; j < rows; ++j) {
+            int ry = top + ST(32) + j * ST(44);
+            hit_add(H_BACK, ring[j].i, ring[j].k, R(L.W - side - S(8) - ST(132), ry + ST(4), L.W - side - S(8), ry + ST(40)));
+            g_h[g_nh - 1].at = ring[j].at;
         }
         if (rows) {
             L.shelf = R(side, top, L.W - side, top + ST(36) + rows * ST(44));

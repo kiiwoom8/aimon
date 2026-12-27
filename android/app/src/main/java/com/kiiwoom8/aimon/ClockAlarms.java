@@ -275,7 +275,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             String words = f.item.label.isEmpty() ? clockOf(at) : clockOf(at) + " · " + f.item.label;
             LinearLayout r = hrow();
             r.addView(ui.note(words, ui.t.ink), ui.weight(1));
-            TextView back = action(Tx.t("AL_OFF_BACK"), false, v -> unskip(id, at));
+            TextView back = action(Tx.t("AL_OFF_BACK"), false, v -> {
+                if (quietUndo != null) hideBar();   // its 되돌리기 is done by this; a deletion's bar stays
+                unskip(id, at);
+            });
             back.setContentDescription(Tx.t("AL_OFF_BACK") + " " + words);
             r.addView(back, side());
             shelf.addView(r);

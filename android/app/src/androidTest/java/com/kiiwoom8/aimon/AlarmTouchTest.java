@@ -178,6 +178,16 @@ public class AlarmTouchTest {
             page.setItems(again.items, new ArrayList<>(), again.offset + 86400000L);   // the server clock a day on
             assertTrue("the next day: empty", texts(s[0], Tx.t("AQ_SHELF")).isEmpty());
         });
+        // a one-time alarm as the server sends it off: no skips, no rings, only its time
+        store(alarm("b", "00:00", 0, 0).put("on", 0).put("at", ring));
+        ins.runOnMainSync(() -> {
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = page(s, new ArrayList<>());
+            Alarms.View v = Alarms.cached(ctx);
+            page.setItems(v.items, new ArrayList<>(), v.offset);
+            texts(s[0], Tx.t("AL_OFF_BACK")).get(0).performClick();
+            assertTrue("the one-time alarm rings today again", has(Alarms.cached(ctx).find("b").fires, ring));
+        });
     }
 
     /* 11: 끄기 on the headline leaves out that one ring: the alarm's later rings and the other alarm stay */

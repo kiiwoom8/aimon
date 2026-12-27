@@ -891,7 +891,7 @@ $('alarmCard').addEventListener('click', function (e) {
   else if (d.alCancel) alEndEdit();
   else if (d.alReload) { al.readAt = 0; alLoad(); alDraw(true); }
   else if (d.alSkip) { b.disabled = true; alSkip(d.alId, Number(d.alSkip)); }
-  else if (d.alUnskip) { b.disabled = true; alSet(d.alId, { skipNext: 0, skipAt: Number(d.alUnskip) }); }
+  else if (d.alUnskip) { b.disabled = true; if (!al.del && $('msg').classList.contains('undo')) say(''); alSet(d.alId, { skipNext: 0, skipAt: Number(d.alUnskip) }); }
   else if (d.alBack) { b.disabled = true; alBack(d.alBack); }
   else if (d.alAll) { if (Number(d.alAll)) alAsk('all'); else { b.disabled = true; alAllOff(0); } }
   else if (d.alDone) {
