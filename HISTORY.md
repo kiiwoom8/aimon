@@ -6572,7 +6572,8 @@ a section of a song.
 - **Seen on the way:** 일 끝나면 끄기 does not look at the alarms, so it can power the PC off with one ahead. Not changed; the trail
   names it (`poweroff`).
 - **Rule:** `alarm_trace()` does no file work in the call (the hook's thread and a ring call it), and its failure is silent.
-- **Limits:** this PC only, not the phone. The line of a sleep may be written after the wake, or never if the PC loses power asleep.
+- **Limits:** this PC only, not the phone. An `auto` alarm that a phone has too is the phone's while the PC is away: the verdict is
+  `phone`, not a miss, and whether the phone rang is not known here. The line of a sleep may be written after the wake, or never if the PC loses power asleep.
 - **Not run:** a real alarm, a real sleep, or a muted speaker.
 
 ## 4. Complete commit log (non-merge, oldest first)

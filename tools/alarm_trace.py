@@ -20,7 +20,7 @@ GOES = {"poweroff": "일 끝나면 끄기 started the shutdown countdown", "shut
 SAYS = {
     "waiting": "its time has not come, or came just now",
     "off": "it was taken off the list before its time",
-    "phone": "left to the phone (this trail does not see the phone)",
+    "phone": "the phone's to ring, not this PC's; this trail cannot say whether the phone did",
     "no-awake": "armed, but Aimon did not run on this PC at its time",
     "dropped": "due here, then gone from the list before it rang",
     "late": "this PC saw it more than a minute late",
@@ -83,6 +83,12 @@ def _went(rows, fire):
     return why
 
 
+def _phones(steps):
+    """The alarm was a phone's when nobody is at this PC (`auto` with a phone that has it), by the last `armed` line."""
+    armed = [s["detail"] for s in steps if s["step"] == "armed"]
+    return bool(armed) and (armed[-1].get("dev") == "phone" or armed[-1].get("dev") == "auto" and armed[-1].get("phone") == "1")
+
+
 def _verdict(steps, fire, now):
     by = {}
     for i, s in enumerate(steps):
@@ -95,8 +101,11 @@ def _verdict(steps, fire, now):
     if not awake and not ends and "sound" not in by and "phone" not in by:
         if steps[-1]["step"] == "disarmed":
             return "off"
-        return "waiting" if now < fire + 2 * MIN else "no-awake"
-    if "phone" in by and not sounds:
+        if now < fire + 2 * MIN:
+            return "waiting"
+        return "phone" if _phones(steps) else "no-awake"
+    away = not awake or _num(awake, "late") > MIN and not _num(awake, "busy")   # back only after the phone's turn
+    if not sounds and "sound" not in by and ("phone" in by or away and _phones(steps)):
         return "phone"
     if act == "dropped":
         return "dropped"
@@ -155,10 +164,13 @@ def report(rows, now):
             notes.append("the Windows wake-up task failed to set: a PC without Aimon running would not ring")
         if armed and armed[-1]["detail"].get("wake") == "0":
             notes.append("waking the PC for alarms was off")
-        if verdict in ("no-awake", "late"):
+        if verdict == "phone" and not any(s["step"] == "phone" for s in steps):
+            notes.append("Aimon did not see its time here, or saw it over a minute late: a PC that is away leaves it to the phone")
+        if verdict in ("no-awake", "late") or verdict == "phone" and not any(s["step"] == "phone" for s in steps):
             why = _went(rows, fire)
             notes.append(f"before it: {_at(why['ms'])} {why['step']}, {GOES[why['step']]}" if why
-                         else "no line says the PC went off or to sleep before it")
+                         else "no line says the PC went off or to sleep before it (no proof that it was awake: with Modern Standby Windows"
+                         " may not tell programs of a sleep)")
             nxt = next((r for r in rows if r["ms"] > fire), None)
             if nxt and verdict == "no-awake":
                 notes.append(f"the first line after it: {_at(nxt['ms'])} {nxt['step']}")

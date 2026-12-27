@@ -106,8 +106,8 @@ static long long g_rouse_at;
 static BYTE *g_wav;
 
 // The morning-after trail (aimon_alarm_trace.c)
-static struct { char id[16]; long long at; } g_seen[8];   // UI thread: due times seen whose fate is open (at 0 = free)
-typedef struct { char id[16]; long long at; BOOL ok, wake; } Armed;
+static struct { char id[16]; long long at; BOOL phone; } g_seen[8];   // UI thread: due times seen whose fate is open (at 0 = free); phone = the trail says it is the phone's
+typedef struct { char id[16]; long long at; BOOL ok, wake, phone; char dev[8]; } Armed;   // phone = a phone has the alarm too (`alone`)
 static Armed g_armed_told[AL_MAX * 2];    // worker: the times the trail says are armed
 static int g_narmed_told;
 
@@ -635,6 +635,8 @@ static BOOL work_pending(BOOL ringing)
     return FALSE;
 }
 
+static BOOL alone(const Alarm *a);
+
 static BOOL has_fire(const Alarm *a, long long at)
 {
     int k;
@@ -669,19 +671,24 @@ static void trace_armed(BOOL ok, BOOL wake)
         lstrcpynA(want[n].id, g_al[i].id, sizeof(want[n].id));
         want[n].at = g_al[i].fires[k];
         want[n].ok = ok;
-        want[n++].wake = wake;
+        want[n].wake = wake;
+        want[n].phone = !alone(&g_al[i]);
+        lstrcpynA(want[n].dev, g_al[i].dev, sizeof(want[n].dev));
+        ++n;
     }
     LeaveCriticalSection(&g_cs);
     for (i = 0; i < ngone; ++i) alarm_trace(now, "disarmed", gone[i].id, gone[i].at, "why=list");
     for (i = 0; i < n; ++i) {
         for (k = 0; k < g_narmed_told; ++k) if (g_armed_told[k].at == want[i].at && strcmp(g_armed_told[k].id, want[i].id) == 0) break;
-        if (k < g_narmed_told && g_armed_told[k].ok == ok && g_armed_told[k].wake == wake) continue;
+        if (k < g_narmed_told && g_armed_told[k].ok == ok && g_armed_told[k].wake == wake &&
+            g_armed_told[k].phone == want[i].phone && strcmp(g_armed_told[k].dev, want[i].dev) == 0) continue;
         if (k == g_narmed_told) {
             if (k == AL_MAX * 2) { memmove(g_armed_told, g_armed_told + 1, sizeof(g_armed_told[0]) * (size_t)--k); }
             else ++g_narmed_told;
         }
         g_armed_told[k] = want[i];
-        alarm_trace(now, "armed", want[i].id, want[i].at, "task=%s wake=%d", ok ? "ok" : "failed", wake ? 1 : 0);
+        alarm_trace(now, "armed", want[i].id, want[i].at, "task=%s wake=%d dev=%s phone=%d", ok ? "ok" : "failed", wake ? 1 : 0,
+                    want[i].dev, want[i].phone ? 1 : 0);
     }
 }
 
@@ -1195,14 +1202,28 @@ static void seen_note(const char *id, long long at, long long now)
     if (slot < 0) return;
     lstrcpynA(g_seen[slot].id, id, sizeof(g_seen[slot].id));
     g_seen[slot].at = at;
+    g_seen[slot].phone = FALSE;
     alarm_trace(local_utc_ms(), "awake", id, at, g_ring.on ? "late=%d busy=1" : "late=%d", trace_late(at, now));
 }
 
-// Its fate is known: it rings, was missed or is the phone's.
-static void seen_done(const char *id, long long at)
+// Not this PC's to ring: written at first sight, before this PC asks the server, so that neither the wait nor how late the PC came
+// back reads as a miss here.
+static void seen_phone(const char *id, long long at)
 {
     int i;
-    for (i = 0; i < 8; ++i) if (g_seen[i].at == at && strcmp(g_seen[i].id, id) == 0) g_seen[i].at = 0;
+    for (i = 0; i < 8; ++i) if (g_seen[i].at == at && !g_seen[i].phone && strcmp(g_seen[i].id, id) == 0) {
+        g_seen[i].phone = TRUE;
+        alarm_trace(local_utc_ms(), "phone", id, at, NULL);
+    }
+}
+
+// Its fate is known: it rings, was missed or is the phone's. TRUE = the trail said it is the phone's.
+static BOOL seen_done(const char *id, long long at)
+{
+    BOOL phone = FALSE;
+    int i;
+    for (i = 0; i < 8; ++i) if (g_seen[i].at == at && strcmp(g_seen[i].id, id) == 0) { phone = g_seen[i].phone; g_seen[i].at = 0; }
+    return phone;
 }
 
 // Seen due, then gone before it rang: ended, changed or switched off while this PC asked the server or another alarm rang.
@@ -1218,14 +1239,14 @@ static void seen_gone(BOOL on)
         there = a && has_fire(a, g_seen[i].at) && !was_passed(a->id, g_seen[i].at);
         LeaveCriticalSection(&g_cs);
         if (there) continue;
-        trace_end(g_seen[i].id, g_seen[i].at, "dropped");
+        if (!g_seen[i].phone) trace_end(g_seen[i].id, g_seen[i].at, "dropped");
         g_seen[i].at = 0;
     }
 }
 
 static void trace_missed(const char *id, long long at)
 {
-    seen_done(id, at);
+    if (seen_done(id, at)) return;
     alarm_trace(local_utc_ms(), "end", id, at, "act=missed late=%d", trace_late(at, server_now()));
 }
 
@@ -1859,8 +1880,8 @@ void alarm_step(void)
         if (g_drift) alarm_wake();
         g_drift = drift;
     }
-    if (on && !g_was_on) alarm_wake();
     if (on != g_was_on) { InterlockedExchange(&g_dirty, 1); if (g_ev) SetEvent(g_ev); }   // the worker saves and sets the Task Scheduler backstop (removed while the module is off)
+    if (on && !g_was_on) alarm_wake();   // after g_dirty: the worker's trail has the saved list first, so a time that left it meanwhile gets its `disarmed`
     g_was_on = on;
     now = server_now();
 
@@ -1929,6 +1950,7 @@ void alarm_step(void)
         if (!at) { g_hear = FALSE; break; }
         late = now - at;
         seen_note(a.id, at, now);
+        if (!here) seen_phone(a.id, at);
         if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }   // an old list may show a ring as missed that was answered: ask first
         if ((a.hard && late > AL_HARD_LATE_MS) || (!a.hard && late > AL_MISSED_MS)) {   // too late even to say so, but for a hard one
             pass(a.id, at);
@@ -1939,7 +1961,6 @@ void alarm_step(void)
         if (!here) {
             pass(a.id, at);
             seen_done(a.id, at);
-            alarm_trace(local_utc_ms(), "phone", a.id, at, NULL);
             app_log(L"alarm: left to the phone");
             continue;
         }
