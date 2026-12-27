@@ -340,4 +340,52 @@ public class AlarmQuietTest {
         assertEquals(d(15), first(item(v, "a")));
         assertEquals(16, count(item(v, "a")));
     }
+
+    /* 25-27 (Minami #165, 시영 #152): the button shows the ring it names; a press after that ring is stale and tomorrow's ring stays */
+    @Test public void skipPressedAfterItsRingIsStaleAndTomorrowStays() throws Exception {
+        long drawn = at(2026, 12, 15, 6, 59), press = at(2026, 12, 15, 7, 0) + 5 * 1000L, ring = at(2026, 12, 15, 7, 0);
+        JSONObject v = view(daily("a", "07:00", rings("07:00", ring, 16)));
+        assertFalse("a press 5 s after the ring leaves the ring out: stale", change(v, "alarmSet", skip("a", ring), press));
+        assertEquals("the view is untouched", ring, first(item(v, "a")));
+        assertEquals(16, count(item(v, "a")));
+        assertEquals("tomorrow's ring is still on the list", d(16), item(v, "a").optJSONArray("fires").optLong(1));
+        assertEquals(0, item(v, "a").optLong("skip"));
+        assertTrue("drawn before the ring, pressed before it: it leaves out only that ring", change(v, "alarmSet", skip("a", ring), drawn));
+        assertEquals(d(16), first(item(v, "a")));
+        assertEquals(ring, item(v, "a").optLong("skip"));
+    }
+
+    /* the same stale press on a row whose ring is already past for another alarm: the other alarm's rings do not move */
+    @Test public void stalePressLeavesTheOtherAlarmAlone() throws Exception {
+        long press = at(2026, 12, 15, 7, 0) + 5 * 1000L;
+        JSONObject v = view(daily("a", "07:00", rings("07:00", at(2026, 12, 15, 7, 0), 16)),
+                daily("b", "08:00", rings("08:00", at(2026, 12, 15, 8, 0), 16)));
+        assertFalse(change(v, "alarmSet", skip("a", at(2026, 12, 15, 7, 0)), press));
+        assertEquals(at(2026, 12, 15, 8, 0), first(item(v, "b")));
+        assertEquals(16, count(item(v, "b")));
+        assertEquals(0, item(v, "b").optLong("skip"));
+    }
+
+    /* 28: a new alarm saved while all alarms are off is left out with the rest (the server does this on save; here the
+       same all-off call is applied again over the list that has the new alarm) */
+    @Test public void newAlarmWhileAllOffRingsAfterTheOff() throws Exception {
+        long now = at(2026, 12, 14, 23, 50);
+        JSONObject v = daily7();
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-20"), now));
+        v.optJSONArray("items").put(daily("n", "08:00", rings("08:00", at(2026, 12, 15, 0, 0), 16)));
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-20"), now));
+        assertEquals("the new alarm waits for the off to end", at(2026, 12, 20, 8, 0), first(item(v, "n")));
+        assertEquals(at(2026, 12, 20, 7, 0), first(item(v, "a")));
+    }
+
+    /* 28 (cont.): all alarms back on (다시 켜기) lets the new alarm ring from its next ring */
+    @Test public void newAlarmAfterAllOffComesBackWithTheRest() throws Exception {
+        long now = at(2026, 12, 14, 23, 50);
+        JSONObject v = daily7();
+        assertTrue(change(v, "alarmOff", alarmOff(true, "2026-12-20"), now));
+        v.optJSONArray("items").put(daily("n", "08:00", rings("08:00", at(2026, 12, 15, 0, 0), 16)));
+        assertTrue(change(v, "alarmOff", alarmOff(false, null), now));
+        assertEquals(at(2026, 12, 15, 8, 0), first(item(v, "n")));
+        assertEquals(d(15), first(item(v, "a")));
+    }
 }
