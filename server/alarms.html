@@ -2,8 +2,30 @@
   /* 알람 (모듈 → 알람; docs/SERVER.md "알람", "The web page") */
   .al-add input { flex:1; min-width:0; }
   .al-hint { min-height:20px; margin:6px 2px var(--sp-2); }
-  .al-off { display:flex; align-items:center; justify-content:flex-end; gap:var(--sp-2); min-height:36px; margin:0 0 10px; }
+  .al-head, .al-off { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--sp-2); min-height:36px; margin:0 0 10px; }
+  .al-head[hidden], .al-off[hidden] { display:none; }
+  .al-head { padding:var(--sp-3); border-radius:var(--r-md); background:var(--surface-2); }
+  .al-head .al-head-t { flex:1 1 12em; min-width:0; overflow-wrap:anywhere; }
+  .al-head strong { display:block; font-size:var(--fs-title); font-variant-numeric:tabular-nums; }
+  .al-head .al-left { color:var(--ink-2); font-size:var(--fs-sm); }
   .al-off .al-off-t { flex:1; min-width:0; color:var(--ink-2); font-size:var(--fs-sm); overflow-wrap:anywhere; }
+  .al-q { display:flex; flex-wrap:wrap; gap:var(--sp-2); align-items:center; flex-basis:100%; }
+  .al-q s { color:var(--ink-3); font-variant-numeric:tabular-nums; }
+  .al-q .al-note { color:var(--ink-2); font-size:var(--fs-sm); min-width:0; overflow-wrap:anywhere; }
+  #alDlg .menu button { min-height:48px; flex-wrap:wrap; font:inherit; border:0; border-radius:var(--r-sm); background:none; color:inherit; cursor:pointer; width:100%; }
+  #alDlg .menu .al-when { color:var(--ink-2); font-size:var(--fs-sm); }
+  #alDlg input[type="date"] { width:100%; min-height:48px; }
+  @media (max-width:759px), (pointer:coarse) { .al-tap, .al-row .icon { min-height:48px; min-width:48px; } }
+  .al-row { -webkit-touch-callout:none; }
+  .al-main { user-select:none; -webkit-user-select:none; }
+  .al-q.al-snz { display:grid; grid-template-columns:repeat(auto-fit, minmax(48px, 1fr)); }
+  .al-snz .al-note { grid-column:1 / -1; }
+  .al-snz .btn { min-width:0; padding:0 2px; white-space:nowrap; }
+  #alDlg .menu button[data-al-pick="picked"] { justify-content:center; margin-top:var(--sp-2); background:var(--acc); color:var(--acc-ink); font-weight:700; }
+  /* a long undo text takes the width it needs, not half a phone */
+  #msg.undo { width:max-content; max-width:calc(100vw - 32px); }
+  .al-presets { display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-bottom:var(--sp-2); }
+  .al-presets button[aria-pressed="true"] { background:var(--acc); color:var(--acc-ink); }
   .al-new { display:flex; width:100%; margin:0 0 10px; justify-content:center; }
   .al-quick { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
   .al-list { list-style:none; margin:14px 0 0; padding:0; }
@@ -117,23 +139,68 @@ function alSub(i, now) {
   else if (i.kind === 'timer') parts.push(i.on && f ? t('타이머 {n}', { n: alMins(i.mins || 0) }) : t('타이머'));
   else {
     if (i.days) parts.push(alDays(i.days) + (i.hol ? ' · ' + t('공휴일 빼고') : ''));
-    if (i.on && f) { if (!i.days || i.skip > now || i.hol) parts.push(alDay(f, now)); parts.push(alUntil(f, now)); }
+    if (i.on && f) { if (!i.days || i.skip > now || i.hol || alPaused(i, now) || alOffUntil(now)) parts.push(alDay(f, now)); parts.push(alUntil(f, now)); }
     else if (!i.days) parts.push(t('한 번'));
   }
   return parts.join(' · ');
 }
 
-/* 오늘 끄기: view.off is the ms the account's alarms stay silent until (the next 0:00 of the zone it was switched off in), 0 = on; timers ring */
+/* view.off / i.pause are the ms until which all alarms / this one stay silent (0 = they ring); timers always ring */
 function alOffUntil(now) { var o = al.v ? Number(al.v.off) || 0 : 0; return o > now ? o : 0; }
+function alPaused(i, now) { return i.pause > now ? i.pause : 0; }
+/* the next ring that is no 다시 알림: the one a 끄기 before the ring turns off */
+function alRegular(i, now) { return (i.fires || []).filter(function (f) { return f > now && f !== i.snooze; })[0] || 0; }
+function alHm(ms) { var d = new Date(ms); return al2(d.getHours()) + ':' + al2(d.getMinutes()); }
+/* the earliest next ring of all alarms */
+function alFirst(now) {
+  return alItems().filter(function (i) { return i.on && i.kind !== 'timer'; }).map(function (i) { return alRegular(i, now); })
+    .filter(Boolean).sort(function (a, b) { return a - b; })[0] || 0;
+}
+/* the button that turns off one ring names its real day */
+function alOffName(f, now) {
+  var day = alDay(f, now);
+  if (day === t('오늘')) return t('오늘만 끄기');
+  if (day === t('내일')) return t('내일만 끄기');
+  return t('{d}만 끄기', { d: f - now < 6 * 86400000 ? alDayName((new Date(f).getDay() + 6) % 7, 'long') : day });
+}
+function alOffText(now) {
+  var f = alFirst(now);
+  return f ? t('모든 알람이 꺼져 있어요 · {d} {t}부터 울려요', { d: alDay(f, now), t: alHm(f) }) : t('모든 알람이 꺼져 있어요 · {d}에 다시 켜져요', { d: alDay(alOffUntil(now), now) });
+}
+function alBtn(cls, attrs, text) { return '<button type="button" class="btn sm al-tap ' + cls + '" ' + attrs + '>' + esc(text) + '</button>'; }
+/* above 알람 추가: the next alarm with its 끄기, then all alarms off / back on */
+function alBox(id, cls) {
+  var bar = $(id);
+  if (!bar) { bar = document.createElement('div'); bar.id = id; bar.className = cls; $('alarmNew').parentNode.insertBefore(bar, $('alarmNew')); }
+  return bar;
+}
+function alHead(now) {
+  var box = alBox('alarmHead', 'al-head'), first = null, at = 0;
+  alItems().forEach(function (i) {
+    var f = i.on && i.kind !== 'timer' && !alRinging(i, now) ? alNext(i, now) : 0;
+    if (f && (!at || f < at)) { at = f; first = i; }
+  });
+  var alarms = alItems().some(function (i) { return i.kind !== 'timer'; });
+  box.hidden = !alarms;
+  if (!alarms) { stableHtml('alarmHead', ''); return; }
+  var h;
+  if (!first) h = '<span class="al-head-t">' + esc(t('울릴 알람이 없어요')) + '</span>';
+  else {
+    var snooze = at === first.snooze, label = t('다음 알람 {d} {t}', { d: alDay(at, now), t: alHm(at) });
+    h = '<span class="al-head-t"><strong>' + esc(label) + '</strong><span class="al-left" id="alLeft"></span></span>';
+    if (!snooze) h += alBtn('', 'data-al-skip="' + at + '" data-al-id="' + esc(first.id) + '" aria-label="' + esc(alOffName(at, now) + ' · ' + alHm(at)) + '"', t('끄기'));
+    else if (!first.hard) h += alBtn('', 'data-al-done="stop" data-al-id="' + esc(first.id) + '" data-al-at="' + at + '"', t('끄기'));
+  }
+  stableHtml('alarmHead', h);
+  if (first) $('alLeft').textContent = alUntil(at, now) + (first.label ? ' · ' + first.label : '');
+}
 function alOffBar(now) {
-  var bar = $('alarmOff');
-  if (!bar) { bar = document.createElement('div'); bar.id = 'alarmOff'; bar.className = 'al-off'; $('alarmNew').parentNode.insertBefore(bar, $('alarmNew')); }
-  bar.hidden = !al.v;
+  var bar = alBox('alarmOff', 'al-off'), alarms = alItems().some(function (i) { return i.kind !== 'timer'; });
+  bar.hidden = !al.v || (!alarms && !alOffUntil(now));
   if (!al.v) return;
-  var off = alOffUntil(now), html = off
-    ? '<span class="al-off-t" role="status">' + esc(t('오늘은 알람이 꺼져 있어요 · 0:00에 다시 켜져요')) + '</span><button type="button" class="btn sm" data-al-off="0">' + esc(t('다시 켜기')) + '</button>'
-    : '<button type="button" class="btn sm ghost" data-al-off="1">' + esc(t('오늘 끄기')) + '</button>';
-  if (bar._rendered !== html) { bar._rendered = html; bar.innerHTML = html; }
+  stableHtml('alarmOff', alOffUntil(now)
+    ? '<span class="al-off-t" role="status">' + esc(alOffText(now)) + '</span>' + alBtn('', 'data-al-all="0"', t('다시 켜기'))
+    : alBtn('ghost', 'data-al-all="1"', t('모든 알람 끄기')));
 }
 function alReq(key) { return al.reqs[key] || (al.reqs[key] = requestId()); }
 function alView(v) {
@@ -172,12 +239,127 @@ function alPhone() { try { if (window.AimonApp && typeof AimonApp.alarmsChanged 
 function alFix() {
   var box = $('alarmList');
   box._rendered = null;
-  if ($('alarmOff')) $('alarmOff')._rendered = null;   // its button is enabled again
+  ['alarmHead', 'alarmOff'].forEach(function (id) { if ($(id)) $(id)._rendered = null; });   // their buttons are enabled again
   Array.prototype.forEach.call(box.querySelectorAll('li[data-al]'), function (li) { li._rendered = null; });   // a row drawn the same as before still gets a fresh switch (the open editor keeps the other rows drawn one by one)
   alDraw();
 }
-function alSet(id, patch, text, after) {
-  alCall('alarmSet', 'set ' + id + JSON.stringify(patch), { id: id, patch: patch }, function () { if (text) say(text); if (after) after(); });
+/* a quiet change (끄기 / 다시 켜기). w is when it was pressed: the server counts from it, and the last press wins across devices.
+   A change the alarm has moved past is not made (stored false): say so and show the list as it is, never send it again. */
+function alQuiet(fn, key, o, after) {
+  o.w = alNow(); o.tz = AL_TZ;
+  alCall(fn, key, o, function (v) {
+    if (v.stored === false) { alFix(); say(t('알람이 그 사이 바뀌어서 저장하지 않았어요')); }
+    else if (after) after();
+  });
+}
+function alSet(id, patch, after) { alQuiet('alarmSet', 'set ' + id + JSON.stringify(patch), { id: id, patch: patch }, after); }
+/* one ring off: the undo bar says what rings next (a one-time alarm goes off; its undo is the same skipNext 0) */
+function alSkip(id, at) {
+  var before = alFind(id);
+  if (!before) return;
+  var once = !before.days, clock = before.t;
+  alSet(id, { skipNext: 1, skipAt: at }, function () {
+    var i = alFind(id), now = alNow(), next = i && i.on ? alRegular(i, now) : 0;
+    sayUndo(next ? t('{t} 알람을 껐어요 · 다음은 {d} {u}', { t: clock, d: alDay(next, now), u: alHm(next) }) : t('{t} 알람을 껐어요', { t: clock }),
+      function () { alSet(id, once ? { skipNext: 0 } : { skipNext: 0, skipAt: at }); });
+  });
+}
+function alPause(id, to) {
+  alSet(id, { pauseTo: to }, function () {
+    var i = alFind(id), now = alNow(), f = i ? alRegular(i, now) : 0;
+    if (f) sayUndo(t('알람을 껐어요 · {d} {t}부터 다시 울려요', { d: alDay(f, now), t: alHm(f) }), function () { alSet(id, { pauseTo: '' }); });
+  });
+}
+/* the switch turned off for good, or an alarm that has no day to skip */
+function alKeepOff(id) {
+  var i = alFind(id);
+  if (!i) return;
+  if (!i.days && i.kind !== 'timer' && i.at > alNow()) { alSkip(id, i.at); return; }
+  alSet(id, { on: 0 }, i.kind === 'timer' ? null : function () { sayUndo(t('{t} 알람을 껐어요', { t: i.t }), function () { alSet(id, { on: 1 }); }); });
+}
+function alBack(id) {
+  var i = alFind(id), now = alNow();
+  if (!i) return;
+  var patch = i.on && alPaused(i, now) ? { pauseTo: '' } : { on: 1 };
+  alSet(id, patch, function () {
+    if (alOffUntil(alNow())) say(alOffText(alNow()));   // it stays silent with all the others: say so
+    else alSayRing(id);
+    alSeen(id);
+  });
+}
+/* all alarms: to '' = today only (which never shortens a longer window) */
+function alAllOff(on, to) {
+  var o = { on: on };
+  if (to) o.to = to;
+  alQuiet('alarmOff', 'off ' + on + (to || ''), o, function () {
+    if (!on) say(t('알람이 다시 켜졌어요'));
+    else if (alOffUntil(alNow())) sayUndo(alOffText(alNow()), function () { alAllOff(0); });
+  });
+}
+function alCopy(id) {
+  var i = alFind(id), a = {};
+  if (!i) return;
+  (i.kind === 'timer' ? ['kind', 'mins', 'label', 'dev', 'rise', 'snz', 'tone'] : ['t', 'days', 'label', 'dev', 'rise', 'hol', 'snz', 'hard', 'pre', 'tone'])
+    .forEach(function (k) { if (i[k] !== undefined && i[k] !== null) a[k] = i[k]; });
+  if (i.kind !== 'timer' && !i.days && i.at > alNow()) a.at = i.at;
+  alAdd('copy ' + id, { alarm: a });
+}
+/* the choices: a row's menu, the question its switch asks, how long one alarm or all of them stay off */
+function alPlus(days) { var d = new Date(alNow()); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + days); return alDate(d.getTime()); }
+function alDateWords(key) { return t('{d}부터 다시 울려요', { d: alDay(new Date(key + 'T12:00:00').getTime(), alNow()) }); }
+function alDialog() {
+  var d = $('alDlg');
+  if (d) return d;
+  d = document.createElement('dialog');
+  d.id = 'alDlg';
+  d.setAttribute('aria-labelledby', 'alDlgTitle');
+  document.body.appendChild(d);
+  d.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (e.target === d) { d.close(); return; }
+    if (!b) return;
+    var k = b.dataset.alPick, id = d.dataset.id, at = Number(b.dataset.at);
+    if (k === 'days') { alAsk('days', id); return; }
+    if (k === 'date') { $('alDlgDate').hidden = false; b.setAttribute('aria-expanded', 'true'); $('alDlgDay').focus(); return; }
+    var to = k === 'to' ? b.dataset.to : k === 'picked' ? $('alDlgDay').value : '';
+    if (k === 'picked' && !(to >= $('alDlgDay').min && to <= $('alDlgDay').max)) { $('alDlgDay').focus(); return; }
+    d.close();
+    if (k === 'skip') alSkip(id, at);
+    else if (k === 'today') alAllOff(1, '');
+    else if (k === 'to' || k === 'picked') { if (d.dataset.mode === 'all') alAllOff(1, to); else alPause(id, to); }
+    else if (k === 'off') alKeepOff(id);
+    else if (k === 'on') alBack(id);
+    else if (k === 'edit') alEdit(id);
+    else if (k === 'copy') alCopy(id);
+    else if (k === 'del') alDelete(id);
+  });
+  d.addEventListener('change', function (e) { if (e.target.id === 'alDlgDay' && e.target.value) $('alDlgWords').textContent = alDateWords(e.target.value); });
+  return d;
+}
+/* mode: 'menu' (long press, right click, its button), 'ask' (the switch), 'days' (one alarm), 'all' */
+function alAsk(mode, id) {
+  var d = alDialog(), now = alNow(), i = id ? alFind(id) : null;
+  if (id && !i) return;
+  d.dataset.id = id || ''; d.dataset.mode = mode;
+  var item = function (pick, text, when, attrs) { return '<button type="button" data-al-pick="' + pick + '" ' + (attrs || '') + '><span>' + esc(text) + '</span>' + (when ? '<span class="al-when">' + esc(when) + '</span>' : '') + '</button>'; };
+  var h = '', title = mode === 'all' ? t('모든 알람 끄기') : mode === 'menu' ? (i.label || (i.kind === 'timer' ? t('타이머') : i.t)) : t('얼마나 꺼 둘까요?');
+  if (mode === 'days' || mode === 'all') {
+    var tomorrow = alPlus(1);
+    if (mode === 'all') h += item('today', t('오늘'), alDateWords(tomorrow)) + item('to', t('내일까지'), alDateWords(alPlus(2)), 'data-to="' + alPlus(2) + '"');
+    h += item('to', t('3일'), alDateWords(alPlus(3)), 'data-to="' + alPlus(3) + '"') + item('to', t('1주'), alDateWords(alPlus(7)), 'data-to="' + alPlus(7) + '"') +
+      item('date', t('날짜 고르기'), '', 'aria-expanded="false"') +
+      '<div id="alDlgDate" hidden><label for="alDlgDay">' + esc(t('다시 울릴 첫날을 골라요')) + '</label><input type="date" id="alDlgDay" min="' + tomorrow + '" max="' + alPlus(92) + '" value="' + tomorrow + '">' +
+      '<span class="al-when" id="alDlgWords" role="status">' + esc(alDateWords(tomorrow)) + '</span>' + item('picked', t('끄기')) + '</div>';
+  } else {
+    var live = i.on && !alPaused(i, now), f = live && i.days && i.kind !== 'timer' ? alRegular(i, now) : 0;
+    if (f) h += item('skip', alOffName(f, now), alDay(f, now) + ' ' + alHm(f), 'data-at="' + f + '"');
+    if (live && i.days && i.kind !== 'timer') h += item('days', t('기간 정해 끄기'));
+    if (live) h += item('off', i.days && i.kind !== 'timer' ? t('계속 끄기') : t('끄기'));
+    else if (mode === 'menu') h += item('on', t('다시 켜기'));
+    if (mode === 'menu') h += '<hr>' + item('edit', t('{name} 고치기', { name: title })) + item('copy', t('복사')) + item('del', t('삭제'));
+  }
+  d.innerHTML = '<h3 id="alDlgTitle">' + esc(title) + '</h3><div class="menu">' + h + '</div><div class="btns">' + alBtn('ghost', 'data-al-pick="close"', mode === 'menu' ? t('닫기') : t('취소')) + '</div>';
+  if (!d.open) d.showModal();
 }
 
 /* the page is open (web.html modShow) */
@@ -193,10 +375,11 @@ function alShow(on) {
 }
 function alClear() {
   if (al.del) { clearTimeout(al.del.timer); al.del = null; }
+  if ($('alDlg') && $('alDlg').open) $('alDlg').close();
   al.v = null; al.reqs = {}; al.lost = {}; al.gone = {}; al.editing = ''; al.form = null; al.shown = false; al.loading = al.adding = false;
   if (typeof ckClear === 'function') ckClear();
   $('alarmHint').hidden = true;
-  if ($('alarmOff')) { $('alarmOff').hidden = true; $('alarmOff')._rendered = null; }
+  ['alarmHead', 'alarmOff'].forEach(function (id) { if ($(id)) { $(id).hidden = true; $(id).innerHTML = ''; $(id)._rendered = null; } });
   $('alarmList').innerHTML = ''; $('alarmList')._rendered = null;
 }
 function alDraw(force) {
@@ -220,6 +403,7 @@ function alDraw(force) {
     chip.className = 'chip' + (ok ? ' acc' : '');
     chip.innerHTML = icon(ok ? 'mobile_friendly' : 'phonelink_erase') + esc(ok ? t('폰에 예약됨') : t('폰이 아직 받지 못했어요'));
   }
+  alHead(now);
   alOffBar(now);
 }
 function alList(items, now) {
@@ -251,17 +435,33 @@ function alRows(items, now) {
 }
 function alRow(i, now) {
   var id = esc(i.id), ring = alRinging(i, now), name = i.label || (i.kind === 'timer' ? t('타이머') : i.t);
-  var h = '<div class="al-row' + (i.on ? '' : ' off') + '"><button type="button" class="al-main" data-al-edit="' + id + '" aria-label="' + esc(t('{name} 고치기', { name: name })) + '">' +
+  var pause = i.on ? alPaused(i, now) : 0, on = i.on && !pause, data = 'data-al-id="' + id + '"';
+  var h = '<div class="al-row' + (on ? '' : ' off') + '"><button type="button" class="al-main" data-al-edit="' + id + '" aria-label="' + esc(t('{name} 고치기', { name: name })) + '">' +
     '<span class="al-time" data-al-big="' + id + '">' + esc(alBig(i, now)) + '</span>' + (i.label ? '<span class="al-label">' + esc(i.label) + '</span>' : '') +
     '<span class="al-sub" data-al-sub="' + id + '">' + esc(alSub(i, now)) + '</span></button>' +
-    '<button type="button" class="btn sm ghost icon" data-al-del="' + id + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>' +
-    '<label class="sw"><input type="checkbox" data-al-on="' + id + '" aria-label="' + esc(name) + '"' + (i.on ? ' checked' : '') + '><span></span></label></div>';
-  if (ring) h += '<div class="al-acts"><button type="button" class="btn sm p" data-al-done="stop" data-al-id="' + id + '" data-al-at="' + ring + '">' + esc(t('끄기')) + '</button>' +
-    '<button type="button" class="btn sm" data-al-done="snooze" data-al-id="' + id + '" data-al-at="' + ring + '">' + esc(t('{n}분 뒤 다시', { n: i.snz || 5 })) + '</button></div>';
-  else if (i.on && i.days && i.kind !== 'timer') h += '<div class="al-acts">' + (i.skip > now
-    ? '<span class="chip">' + icon('event_busy') + esc(t('다음 한 번 건너뜀')) + '</span><button type="button" class="btn sm ghost" data-al-skip="0" data-al-id="' + id + '">' + esc(t('건너뛰기 취소')) + '</button>'
-    : '<button type="button" class="btn sm ghost" style="margin-left:-11px" data-al-skip="1" data-al-id="' + id + '">' + icon('skip_next') + esc(t('다음 한 번 건너뛰기')) + '</button>') + '</div>';
-  return h;
+    '<button type="button" class="btn sm ghost icon" data-al-menu="' + id + '" aria-haspopup="dialog" aria-label="' + esc(t('알람 메뉴') + ' · ' + name) + '" title="' + esc(t('알람 메뉴')) + '">' + icon('more_vert') + '</button>' +
+    '<label class="sw"><input type="checkbox" data-al-on="' + id + '" aria-label="' + esc(name) + '"' + (on ? ' checked' : '') + '><span></span></label></div>';
+  if (ring) {
+    var mins = [5, 10, 15, 30];
+    if (mins.indexOf(i.snz || 5) < 0) mins.push(i.snz);
+    return h + '<div class="al-acts">' + alBtn('p', 'data-al-done="stop" ' + data + ' data-al-at="' + ring + '"', t('끄기')) +
+      '<span class="al-q al-snz" role="group" aria-label="' + esc(t('다시 알림')) + '"><span class="al-note">' + esc(t('다시 알림')) + '</span>' + mins.sort(function (a, b) { return a - b; }).map(function (n) {
+        return alBtn(n === (i.snz || 5) ? 'on' : 'ghost', 'data-al-done="snooze" ' + data + ' data-al-at="' + ring + '" data-al-mins="' + n + '" aria-label="' + esc(t('{n}분 뒤 다시', { n: n })) + '"', t('{n}분', { n: n })); }).join('') + '</span></div>';
+  }
+  if (i.kind === 'timer' || !i.on) return h;
+  var q = '';
+  if (i.snooze > now) q += '<div class="al-q"><span class="al-note">' + esc(t('{t}에 다시 울려요', { t: alHm(i.snooze) })) + '</span>' +
+    (i.hard ? '' : alBtn('ghost', 'data-al-done="stop" ' + data + ' data-al-at="' + i.snooze + '"', t('끄기'))) + '</div>';
+  (i.skips || []).filter(function (x) { return x > now; }).forEach(function (x) {
+    var when = alDay(x, now) + ' ' + alHm(x);
+    q += '<div class="al-q"><s>' + esc(when) + '</s>' + alBtn('ghost', 'data-al-unskip="' + x + '" ' + data + ' aria-label="' + esc(t('되돌리기') + ' · ' + when) + '"', t('되돌리기')) + '</div>';
+  });
+  var f = alRegular(i, now);
+  if (alOffUntil(now)) q += '<div class="al-q"><span class="al-note">' + esc(f ? t('모든 알람이 꺼져 있어요 · {d} {t}부터 울려요', { d: alDay(f, now), t: alHm(f) }) : t('모든 알람이 꺼져 있어요 · {d}에 다시 켜져요', { d: alDay(alOffUntil(now), now) })) +
+    '</span>' + alBtn('ghost', 'data-al-all="0"', t('다시 켜기')) + '</div>';
+  else if (pause) q += '<div class="al-q"><span class="al-note">' + esc(t('{d}부터 다시 울려요', { d: f ? alDay(f, now) + ' ' + alHm(f) : alDay(pause, now) })) + '</span>' + alBtn('ghost', 'data-al-back="' + id + '"', t('다시 켜기')) + '</div>';
+  else if (i.days && f) q += '<div class="al-q">' + alBtn('ghost', 'data-al-skip="' + f + '" ' + data, alOffName(f, now)) + '</div>';
+  return h + (q ? '<div class="al-acts">' + q + '</div>' : '');
 }
 /* the editor: of an alarm, a timer, or (i null) a new alarm */
 function alEditHtml(i) {
@@ -272,7 +472,8 @@ function alEditHtml(i) {
   else {
     h += '<div class="al-two"><label class="field">' + esc(t('시각')) + '<input type="time" id="alTime" required value="' + esc(f.t) + '"></label>' +
       '<label class="field" id="alDateBox"' + (f.days ? ' hidden' : '') + '>' + esc(t('날짜')) + '<input type="date" id="alDate" value="' + esc(f.date) + '" min="' + alDate(Date.now()) + '"></label></div>' +
-      '<div class="field"><span>' + esc(t('반복 (고르지 않으면 한 번)')) + '</span><div class="al-days" role="group" aria-label="' + esc(t('반복')) + '">' + [0, 1, 2, 3, 4, 5, 6].map(function (n) {
+      '<div class="field"><span>' + esc(t('반복 (고르지 않으면 한 번)')) + '</span><div class="al-presets">' + [[127, t('매일')], [31, t('평일')], [96, t('주말')]].map(function (p) {
+        return alBtn('', 'data-al-preset="' + p[0] + '" aria-pressed="' + (f.days === p[0]) + '"', p[1]); }).join('') + '</div><div class="al-days" role="group" aria-label="' + esc(t('반복')) + '">' + [0, 1, 2, 3, 4, 5, 6].map(function (n) {
         return '<button type="button" data-al-day="' + n + '" aria-pressed="' + !!(f.days >> n & 1) + '" aria-label="' + esc(alDayName(n, 'long')) + '">' + esc(alDayName(n)) + '</button>'; }).join('') + '</div></div>';
   }
   h += '<label class="field">' + esc(t('이름 (선택)')) + '<input type="text" id="alLabel" maxlength="60" value="' + esc(f.label) + '"></label>' +
@@ -280,7 +481,7 @@ function alEditHtml(i) {
     '<label class="field">' + esc(t('다시 알림')) + '<select id="alSnz">' + [5, 10, 15, 20, 30].concat([5, 10, 15, 20, 30].indexOf(f.snz) < 0 ? [f.snz] : []).map(function (n) { return opt(n, t('{n}분 뒤', { n: n }), f.snz); }).join('') + '</select></label></div>' +
     '<label class="al-opt"><span>' + esc(t('소리를 점점 크게')) + '</span><span class="sw"><input type="checkbox" id="alRise"' + (f.rise ? ' checked' : '') + '><span></span></span></label>';
   if (f.kind !== 'timer') h += '<div class="al-two"><label class="field">' + esc(t('알람 방식')) + '<select id="alHard">' + opt(0, t('일반'), f.hard) + opt(1, t('끌 때까지 울리기'), f.hard) + opt(2, t('문제 풀고 끌기'), f.hard) + '</select></label>' +
-    '<label class="field">' + esc(t('미리 알림')) + '<select id="alPre">' + opt(0, t('끄기'), f.pre) + [15, 30, 60].map(function (n) { return opt(n, t('{n}분 전에', { n: n }), f.pre); }).join('') + '</select></label></div>';
+    '<label class="field">' + esc(t('미리 알림')) + '<select id="alPre">' + opt(0, t('끄기'), f.pre) + [15, 30, 60].map(function (n) { return opt(n, t('{n}분 전에', { n: n }), f.pre); }).join('') + opt(120, t('2시간 전'), f.pre) + '</select></label></div>';
   if (f.kind !== 'timer') h += '<label class="al-opt" id="alHolBox"' + (f.days ? '' : ' hidden') + '><span>' + esc(t('공휴일에는 울리지 않기')) + '</span><span class="sw"><input type="checkbox" id="alHol"' + (f.hol ? ' checked' : '') + '><span></span></span></label>';
   h += '<details class="field al-tone" id="alToneBox"' + (f.tone ? ' open' : '') + '><summary>' + esc(t('알람 음악')) + '</summary>' +
     '<label class="field">' + esc(t('음악 파일')) + '<input type="file" id="alToneFile" accept=".mp3,.m4a,.aac,.wav,.flac"></label>' +
@@ -377,7 +578,9 @@ function alSave(then, leave) {
       if (then) then();
       else { alEndEdit(); alSeen(saved); }
     } else alDraw();
-    if (!ring || !alSayRing(saved)) say(t('저장했어요.'));
+    var got = alFind(saved);
+    if (ring && got && got.on && got.kind !== 'timer' && alOffUntil(alNow())) say(alOffText(alNow()));
+    else if (!ring || !alSayRing(saved)) say(t('저장했어요.'));
   }, fail = function () { al.adding = false; alBusy(false); };
   al.adding = true; alBusy(true);
   if (id === 'new') { patch.kind = 'alarm'; alCall('alarmAdd', 'new ' + JSON.stringify(patch), { alarm: patch, tz: AL_TZ }, done, fail); }
@@ -635,7 +838,7 @@ function alAdd(key, o) {
   if (al.adding) return;
   al.adding = true; o.tz = AL_TZ; alDraw();
   var end = function () { al.adding = false; alDraw(); };
-  alCall('alarmAdd', key, o, function () { end(); say(t('알람을 맞췄어요.')); }, end);
+  alCall('alarmAdd', key, o, function () { end(); say(o.alarm && o.alarm.kind !== 'timer' && alOffUntil(alNow()) ? alOffText(alNow()) : t('알람을 맞췄어요.')); }, end);
 }
 /* 알람 추가: the editor with a new alarm; nothing is made until its 저장 */
 $('alarmNew').addEventListener('click', function () { if (al.editing === 'new') alSave(alEndEdit); else alEdit('new'); });   // pressed again it closes, keeping a changed new alarm
@@ -650,30 +853,65 @@ $('alarmCard').addEventListener('click', function (e) {
   if (!b) return;
   var d = b.dataset;
   if (d.alEdit) alEdit(d.alEdit);
+  else if (d.alMenu) alAsk('menu', d.alMenu);
   else if (d.alDel) alDelete(d.alDel);
   else if (d.alCancel) alEndEdit();
   else if (d.alReload) { al.readAt = 0; alLoad(); alDraw(true); }
-  else if (d.alSkip) { b.disabled = true; alSet(d.alId, { skipNext: Number(d.alSkip) }); }
-  else if (d.alOff) {   // 오늘 끄기 / 다시 켜기 of every alarm (not the timers); the answer is the whole list, with off
-    var on = Number(d.alOff);
-    b.disabled = true;
-    alCall('alarmOff', 'off ' + on, { on: on, tz: AL_TZ }, function () { say(on ? t('오늘은 알람이 모두 꺼졌어요 · 0:00에 다시 울려요') : t('알람이 다시 켜졌어요')); });
+  else if (d.alSkip) { b.disabled = true; alSkip(d.alId, Number(d.alSkip)); }
+  else if (d.alUnskip) { b.disabled = true; alSet(d.alId, { skipNext: 0, skipAt: Number(d.alUnskip) }); }
+  else if (d.alBack) { b.disabled = true; alBack(d.alBack); }
+  else if (d.alAll) { if (Number(d.alAll)) alAsk('all'); else { b.disabled = true; alAllOff(0); } }
+  else if (d.alDone) {
+    var o = { id: d.alId, at: Number(d.alAt), act: d.alDone, w: alNow() };
+    if (d.alMins) o.mins = Number(d.alMins);
+    b.disabled = true; alCall('alarmDone', 'done ' + d.alId + d.alAt + d.alDone + (d.alMins || ''), o);
   }
-  else if (d.alDone) { b.disabled = true; alCall('alarmDone', 'done ' + d.alId + d.alAt + d.alDone, { id: d.alId, at: Number(d.alAt), act: d.alDone, w: alNow() }); }
   else if (d.alTonePreview) alTonePreview();
-  else if (d.alDay) {
-    b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
-    var any = !!$('alEdit').querySelector('[data-al-day][aria-pressed="true"]');
-    $('alDateBox').hidden = any; $('alHolBox').hidden = !any;
+  else if (d.alDay || d.alPreset) {
+    if (d.alDay) b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+    var days = 0;
+    Array.prototype.forEach.call($('alEdit').querySelectorAll('[data-al-day]'), function (x) {
+      var n = Number(x.dataset.alDay);
+      if (d.alPreset) x.setAttribute('aria-pressed', String(!!(Number(d.alPreset) >> n & 1)));
+      if (x.getAttribute('aria-pressed') === 'true') days |= 1 << n;
+    });
+    Array.prototype.forEach.call($('alEdit').querySelectorAll('[data-al-preset]'), function (x) { x.setAttribute('aria-pressed', String(Number(x.dataset.alPreset) === days)); });
+    $('alDateBox').hidden = !!days; $('alHolBox').hidden = !days;
   }
 });
 $('alarmCard').addEventListener('click', function (e) {   // 알람 음악 opened by hand: what came out of the fold is shown
   if (!e.target.closest('#alToneBox > summary')) return;
   setTimeout(function () { var box = $('alToneBox'); if (box && box.open) { alToneDraw(null); box.scrollIntoView({ block: 'nearest' }); } }, 0);
 });
+/* long press or right click (the menu key too) on a row: every choice. Where a long press sends no contextmenu (iOS), the timer does. */
+var alHold = { timer: null, x: 0, y: 0, done: false };
+function alRowId(el) { var row = el.closest && el.closest('.al-row'); return row ? row.parentNode.dataset.al : ''; }
+function alHoldEnd() { clearTimeout(alHold.timer); alHold.timer = null; }
+$('alarmCard').addEventListener('contextmenu', function (e) {
+  var id = alRowId(e.target);
+  if (!id) return;
+  e.preventDefault(); alHoldEnd();
+  if (!$('alDlg') || !$('alDlg').open) alAsk('menu', id);
+});
+$('alarmCard').addEventListener('pointerdown', function (e) {
+  alHold.done = false;
+  var id = e.pointerType === 'touch' && e.target.closest('.al-main') ? alRowId(e.target) : '';
+  if (!id) return;
+  alHold.x = e.clientX; alHold.y = e.clientY;
+  alHold.timer = setTimeout(function () { alHold.done = true; if (!$('alDlg') || !$('alDlg').open) alAsk('menu', id); }, 600);
+});
+$('alarmCard').addEventListener('pointermove', function (e) { if (alHold.timer && Math.abs(e.clientX - alHold.x) + Math.abs(e.clientY - alHold.y) > 10) alHoldEnd(); });
+$('alarmCard').addEventListener('pointerup', alHoldEnd);
+$('alarmCard').addEventListener('pointercancel', alHoldEnd);
+$('alarmCard').addEventListener('click', function (e) { if (alHold.done && e.target.closest('.al-main')) { e.stopPropagation(); e.preventDefault(); alHold.done = false; } }, true);
 $('alarmCard').addEventListener('change', function (e) {
   var id = e.target.dataset.alOn, tid = e.target.id;
-  if (id) { e.target.disabled = true; var on = e.target.checked ? 1 : 0; alSet(id, { on: on }, '', on ? function () { alSayRing(id); alSeen(id); } : null); }
+  if (id) {
+    var i = alFind(id);
+    if (e.target.checked) { e.target.disabled = true; alBack(id); }
+    else if (i && i.days && i.kind !== 'timer') { e.target.checked = true; alAsk('ask', id); }   // it stays on until an answer
+    else { e.target.disabled = true; alKeepOff(id); }
+  }
   else if (tid === 'alToneFile') { alToneFile(e.target.files && e.target.files[0]); e.target.value = ''; }
   else if (tid === 'alToneUsed') alToneUse(e.target.value);
   else if (tid === 'alToneStart' || tid === 'alToneEnd') {
@@ -705,8 +943,10 @@ setInterval(function () {
   if (!al.shown || document.hidden || !token || selectedView !== 'community') return;
   if (!al.loading && Date.now() - al.readAt > AL_READ) alLoad();
   if (!al.v) return;
-  var now = alNow(), ring = alItems().map(function (i) { return i.id + alRinging(i, now); }).join() + (alOffUntil(now) ? '|off' : '');   // 0:00 ends it
+  // a ring, the end of a pause, an off window or a left-out ring, and midnight (the day names) redraw the list
+  var now = alNow(), ring = alItems().map(function (i) { return [i.id, alRinging(i, now), alNext(i, now), alPaused(i, now), (i.skips || []).filter(function (x) { return x > now; }).length, i.snooze > now].join(':'); }).join() + (alOffUntil(now) ? '|off' : '') + alDate(now);
   if (al.ring !== ring) { al.ring = ring; alDraw(); }
+  else alHead(now);
   alItems().forEach(function (i) {
     var big = document.querySelector('[data-al-big="' + i.id + '"]'), sub = document.querySelector('[data-al-sub="' + i.id + '"]'), text;
     if (!big) return;

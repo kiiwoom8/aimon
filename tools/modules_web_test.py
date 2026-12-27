@@ -31,13 +31,26 @@ window.__armed = 4;
 var base = Date.now();
 window.__view = function () { return {now: Date.now(), seq: 5, tz: 'Asia/Seoul', phone: 1, armed: __armed,
   off: window.__offUntil || 0,
-  items: __alarms.map(function (i) { var o = Object.assign({}, i); o.fires = i.on && i.in !== undefined ? [base + i.in] : []; return o; })}; };
+  items: __alarms.map(function (i) { var o = Object.assign({}, i), skips = i.skips || [], until = Math.max(i.pause || 0, window.__offUntil || 0);
+    var all = i.on && i.in !== undefined ? (i.days ? [0, 1, 2, 3, 4, 5, 6, 7] : [0]).map(function (n) { return base + i.in + n * 86400000; }) : [];
+    o.fires = all.filter(function (f) { return skips.indexOf(f) < 0 && (f >= until || i.kind === 'timer'); }); o.skips = skips.slice(); o.skip = skips[0] || 0; return o; })}; };
+window.__midnight = function (key) { return new Date(key + 'T00:00:00').getTime(); };
+window.__tomorrow = function () { var d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); };
 window.call = function (fn, args, done, refused, lost) {
   __calls.push({fn: fn, args: JSON.parse(JSON.stringify(args))});
   var o = args[0];
   if (window.__lose) { if (lost) lost(); return; }
-  if (fn === 'alarmSet') { __alarms.forEach(function (i) { if (i.id === o.id) Object.assign(i, o.patch); }); }
-  if (fn === 'alarmOff') window.__offUntil = o.on ? Date.now() + 6 * 3600000 : 0;
+  if (window.__stale && (fn === 'alarmSet' || fn === 'alarmOff')) { var v = __view(); v.stored = false; v.reason = 'stale'; done(v); return; }
+  if (fn === 'alarmSet') { __alarms.forEach(function (i) {
+    if (i.id !== o.id) return;
+    var p = Object.assign({}, o.patch);
+    if (p.skipNext === 1) { if (i.days) i.skips = (i.skips || []).concat(p.skipAt); else i.on = 0; }
+    if (p.skipNext === 0) { i.skips = (i.skips || []).filter(function (x) { return p.skipAt && x !== p.skipAt; }); if (!i.days) i.on = 1; }
+    if (p.pauseTo !== undefined) i.pause = p.pauseTo ? __midnight(p.pauseTo) : 0;
+    delete p.skipNext; delete p.skipAt; delete p.pauseTo;
+    Object.assign(i, p);
+  }); }
+  if (fn === 'alarmOff') window.__offUntil = o.on ? (o.to ? __midnight(o.to) : __tomorrow()) : 0;
   if (fn === 'alarmDel') __alarms = __alarms.filter(function (i) { return i.id !== o.id; });
   if (fn === 'alarmAdd') __alarms.push(Object.assign({id: 'a' + __calls.length, kind: 'alarm', label: '', on: 1, t: '', days: 0, dev: 'auto', rise: 1, hol: 0, skip: 0, snz: 5, rev: 4, in: 60000}, o.alarm || {t: '07:30', label: o.text}));
   if (/^alarm/.test(fn)) done(__view());
@@ -200,22 +213,95 @@ def alarms(browser):
     pg.evaluate("delete window.AimonApp")
     check(calls(pg, 'alarmAdd')[-1]['args'][0]['alarm'] == {'kind': 'timer', 'mins': 25}, 'a quick timer')
     check(calls(pg, 'alarmAdd')[-1]['args'][0]['req'] != adds[0]['args'][0]['req'], 'a new request')
-    pg.click('[data-al-id=a00000001][data-al-skip="1"]')
-    check(calls(pg, 'alarmSet')[-1]['args'][0]['patch'] == {'skipNext': 1}, 'skip the next')
+    last_set = lambda: calls(pg, 'alarmSet')[-1]['args'][0]
+    pg.evaluate("__alarms = __alarms.slice(0, 3); alLoad()")   # without the added ones: the headline is a00000001
+    row = '[data-al=a00000001] '
+    # one touch turns off just the next ring; the button names its day, the undo bar says what rings next
+    first = pg.evaluate("alRegular(alFind('a00000001'), alNow())")
+    name = pg.evaluate("alOffName(%d, alNow())" % first)
+    check(name.endswith('끄기') and pg.inner_text(row + '[data-al-skip]') == name, 'the button names the day: %s' % name)
+    check(pg.inner_text('#alarmHead strong').startswith('다음 알람') and '뒤' in pg.inner_text('#alLeft'), 'the headline: ' + pg.inner_text('#alarmHead'))
+    pg.click(row + '[data-al-skip]')
+    d = last_set()
+    check(d['patch'] == {'skipNext': 1, 'skipAt': first} and d['w'] > 0 and d['req'], 'one ring off, with the press time: %s' % d)
+    check(pg.locator(row + 's').count() == 1 and pg.locator(row + '[data-al-unskip]').count() == 1, 'struck through with 되돌리기')
+    check('알람을 껐어요 · 다음은' in pg.inner_text('#msg'), 'the undo bar says what rings next: ' + pg.inner_text('#msg'))
+    pg.click('#undoBtn')
+    check(last_set()['patch'] == {'skipNext': 0, 'skipAt': first} and not pg.locator(row + 's').count(), 'undo takes back that ring only, never on:1')
+    # 끄기 on the headline, twice: two rings are left out and both are listed
+    pg.click('#alarmHead [data-al-skip]')
+    pg.click('#alarmHead [data-al-skip]')
+    check(pg.locator(row + 's').count() == 2, 'every left-out ring is listed')
+    pg.click(row + '[data-al-unskip] >> nth=0')
+    pg.click(row + '[data-al-unskip] >> nth=0')
+    check(pg.locator(row + 's').count() == 0, 'and taken back')
+    # a change the alarm has moved past: said, not sent again
+    pg.evaluate("__stale = true")
+    n = len(calls(pg, 'alarmSet'))
+    pg.click(row + '[data-al-skip]')
+    pg.wait_for_timeout(200)
+    check('저장하지 않았어요' in pg.inner_text('#msg') and len(calls(pg, 'alarmSet')) == n + 1 and pg.is_enabled(row + '[data-al-skip]'), 'stale: said once, the button is back')
+    pg.evaluate("__stale = false")
+    # the switch of a repeating alarm asks first
+    pg.click(row + '.sw')
+    check(vis(pg, '#alDlg') and pg.is_checked(row + '[data-al-on]') and len(calls(pg, 'alarmSet')) == n + 1, 'asked, nothing sent yet')
+    check([pg.locator('#alDlg [data-al-pick=%s]' % k).count() for k in ('skip', 'days', 'off', 'del')] == [1, 1, 1, 0], 'just this day / some days / keep it off')
+    pg.keyboard.press('Escape')
+    check(not vis(pg, '#alDlg') and len(calls(pg, 'alarmSet')) == n + 1, 'Esc: nothing changed')
+    # off for some days, the paused row, 다시 켜기 and its switch
+    pg.click(row + '.sw')
+    pg.click('#alDlg [data-al-pick=days]')
+    check('부터 다시 울려요' in pg.inner_text('#alDlg'), 'each choice says from which day it rings')
+    pg.click('#alDlg [data-al-pick=to] >> nth=0')
+    check(last_set()['patch'] == {'pauseTo': pg.evaluate("alPlus(3)")} and last_set()['tz'], 'three days: %s' % last_set())
+    check('부터 다시 울려요' in pg.inner_text(row + '.al-q') and not pg.is_checked(row + '[data-al-on]'), 'paused row: ' + pg.inner_text('[data-al=a00000001]'))
+    pg.click('#undoBtn')
+    check(last_set()['patch'] == {'pauseTo': ''} and pg.is_checked(row + '[data-al-on]'), 'undo of a pause')
+    pg.click(row + '.sw')
+    pg.click('#alDlg [data-al-pick=days]')
+    pg.click('#alDlg [data-al-pick=date]')
+    pg.fill('#alDlgDay', pg.evaluate("alPlus(10)"))
+    pg.click('#alDlg [data-al-pick=picked]')
+    check(last_set()['patch'] == {'pauseTo': pg.evaluate("alPlus(10)")}, 'until a picked day')
+    pg.click(row + '.sw')
+    check(last_set()['patch'] == {'pauseTo': ''}, "a paused alarm's switch turns it back on")
+    pg.click(row + '.sw')
+    pg.click('#alDlg [data-al-pick=off]')
+    check(last_set()['patch'] == {'on': 0}, 'keep it off')
+    pg.click('#undoBtn')
+    check(last_set()['patch'] == {'on': 1}, 'and its undo')
+    # the menu: right click on a row, or its button
+    pg.click(row + '.al-main', button='right')
+    check(vis(pg, '#alDlg') and all(pg.locator('#alDlg [data-al-pick=%s]' % k).count() == 1 for k in ('skip', 'days', 'off', 'edit', 'copy', 'del')), 'right click: every choice')
+    pg.click('#alDlg [data-al-pick=copy]')
+    a = calls(pg, 'alarmAdd')[-1]['args'][0]['alarm']
+    check(a['t'] == '07:30' and a['days'] == 31 and a['label'] == '기상', '복사: %s' % a)
+    pg.evaluate("__alarms.pop(); alLoad()")
     pg.click('[data-al=a00000003] .sw')
-    check(calls(pg, 'alarmSet')[-1]['args'][0]['patch'] == {'on': 1}, 'the switch')
-    # 오늘 끄기: one bar above the list; pressing it asks the server (zone and request id), the answer's off shows the line and 다시 켜기
-    check(pg.locator('#alarmOff [data-al-off="1"]').count() == 1 and pg.locator('#alarmOff [data-al-off="0"]').count() == 0, 'the off-for-today button')
-    pg.click('#alarmOff [data-al-off="1"]')
+    check(last_set()['patch'] == {'on': 1}, 'the switch')
+    # all alarms off: the choices, the bar with the first ring after, 다시 켜기 and undo
+    pg.click('#alarmOff [data-al-all="1"]')
+    pg.click('#alDlg [data-al-pick=today]')
     d = calls(pg, 'alarmOff')[-1]['args'][0]
-    check(d['on'] == 1 and d['tz'] and d['req'], 'off for today is one account call with the zone: %s' % d)
-    check(pg.locator('#alarmOff [data-al-off="0"]').count() == 1 and '0:00' in pg.inner_text('#alarmOff') and pg.locator('#alarmOff [data-al-off="1"]').count() == 0, 'while off: the line and 다시 켜기')
-    pg.click('#alarmOff [data-al-off="0"]')
-    check(calls(pg, 'alarmOff')[-1]['args'][0]['on'] == 0 and pg.locator('#alarmOff [data-al-off="1"]').count() == 1, 'turned on again: the button is back')
+    check(d['on'] == 1 and 'to' not in d and d['tz'] and d['req'] and d['w'] > 0, 'today only: one call without a date: %s' % d)
+    check('모든 알람이 꺼져 있어요' in pg.inner_text('#alarmOff') and '부터 울려요' in pg.inner_text('#alarmOff'), 'the bar names the first ring after: ' + pg.inner_text('#alarmOff'))
+    check(pg.locator(row + '[data-al-all="0"]').count() == 1, 'each row says it, with 다시 켜기')
+    pg.click('#undoBtn')
+    check(calls(pg, 'alarmOff')[-1]['args'][0]['on'] == 0 and vis(pg, '#alarmOff [data-al-all="1"]'), 'undo of all off')
+    pg.click('#alarmOff [data-al-all="1"]')
+    pg.click('#alDlg [data-al-pick=to] >> nth=2')
+    check(calls(pg, 'alarmOff')[-1]['args'][0]['to'] == pg.evaluate("alPlus(7)"), 'a week: %s' % calls(pg, 'alarmOff')[-1])
+    pg.click('#alarmOff [data-al-all="0"]')
+    check(calls(pg, 'alarmOff')[-1]['args'][0]['on'] == 0, '다시 켜기')
     pg.evaluate("__offUntil = Date.now() + 1500; alLoad()")
-    check(pg.locator('#alarmOff [data-al-off="0"]').count() == 1, 'the page shows an off made on another device')
-    pg.wait_for_timeout(2300)
-    check(pg.locator('#alarmOff [data-al-off="1"]').count() == 1, 'the day ends by itself: the button is back with no call')
+    check(pg.locator('#alarmOff [data-al-all="0"]').count() == 1, 'the page shows an off made on another device')
+    pg.wait_for_timeout(2800)   # the page looks once a second
+    check(pg.locator('#alarmOff [data-al-all="1"]').count() == 1, 'it ends by itself: the button is back with no call')
+    # the editor: day presets and the 2 hour notice
+    pg.click('[data-al-edit=a00000001]')
+    pg.click('[data-al-preset="96"]')
+    check(pg.locator('[data-al-day][aria-pressed="true"]').count() == 2 and pg.locator('#alPre option[value="120"]').count() == 1, '주말 and 2시간 전')
+    pg.keyboard.press('Escape')
     # the editor sends only what changed, keeps what is typed, Esc closes it and not the page
     pg.click('[data-al-edit=a00000001]')
     pg.fill('#alLabel', '출근')
@@ -261,11 +347,14 @@ def alarms(browser):
     a = calls(pg, 'alarmAdd')[-1]['args'][0]
     check(a['alarm']['t'] == '00:00' and a['alarm']['days'] == 0 and 'at' not in a['alarm'], 'a new alarm: %s' % a)
     # delete with 되돌리기
-    pg.click('[data-al=a00000001] .al-row [data-al-del]')
+    def delete(i):
+        pg.click('[data-al=%s] [data-al-menu]' % i)
+        pg.click('#alDlg [data-al-pick=del]')
+    delete('a00000001')
     check(not vis(pg, '[data-al=a00000001]') and not calls(pg, 'alarmDel'), 'deleted from the list, not yet on the server')
     pg.click('#undoBtn')
     check(vis(pg, '[data-al=a00000001]'), '되돌리기')
-    pg.click('[data-al=a00000001] .al-row [data-al-del]')
+    delete('a00000001')
     pg.evaluate("alDelNow()")
     check([c['args'][0]['id'] for c in calls(pg, 'alarmDel')] == ['a00000001'], 'then on the server')
     # 지현's review of 77cdd1c: a change that fails shows the truth, a lost add is not taken for a repeat later, an old answer loses
@@ -304,6 +393,10 @@ def alarms(browser):
     pg.evaluate("__alarms.forEach(function (i) { if (i.id !== 'a00000002') delete i.in; })")
     pg.evaluate("__alarms[0].in = -2000; base = Date.now(); alLoad()")
     pg.wait_for_timeout(1300)
+    check([pg.locator('[data-al-mins="%d"]' % n).count() for n in (5, 10, 15, 30)] == [1, 1, 1, 1], 'snooze lengths at the ring')
+    pg.click('[data-al-mins="15"]')
+    d = calls(pg, 'alarmDone')[-1]['args'][0]
+    check(d['act'] == 'snooze' and d['mins'] == 15, '15 minutes: %s' % d)
     pg.click('[data-al-done=stop]')
     d = calls(pg, 'alarmDone')[-1]['args'][0]
     check(d['act'] == 'stop' and d['at'] > 0 and d['id'] == 'a00000002', 'a ringing timer is stopped from the page')
@@ -433,13 +526,29 @@ def real(browser):
         check(i['days'] == 63 and i['snz'] == 10 and not vis(pg, '#alEdit'), 'real: edited: %s' % i)
         # skip the next one and take it back
         first = i['fires'][0]
-        pg.click('[data-al-skip="1"]')
+        pg.click('#alarmList [data-al-skip]')
         until("al.v.items[0].fires[0] > %d" % first)
-        check('다음 한 번 건너뜀' in pg.inner_text('#alarmList'), 'real: the next one skipped')
-        pg.click('[data-al-skip="0"]')
+        check(pg.locator('#alarmList s').count() == 1 and item()['skips'] == [first], 'real: the next one left out')
+        pg.click('#undoBtn')
         until("al.v.items[0].fires[0] === %d" % first)
+        # some days off and back
+        pg.click('#alarmList .sw')
+        pg.click('#alDlg [data-al-pick=days]')
+        pg.click('#alDlg [data-al-pick=to] >> nth=1')
+        until("al.v.items[0].pause > 0 && al.v.items[0].fires.length > 0")
+        check(item()['fires'][0] >= item()['pause'] and '부터 다시 울려요' in pg.inner_text('#alarmList'), 'real: paused for a week')
+        pg.click('#alarmList [data-al-back]')
+        until("!al.v.items[0].pause && al.v.items[0].fires[0] === %d" % first)
+        # all off and back
+        pg.click('#alarmOff [data-al-all="1"]')
+        pg.click('#alDlg [data-al-pick=to] >> nth=0')
+        until("al.v.off > 0")
+        check(item()['fires'][0] >= pg.evaluate("al.v.off") and '부터 울려요' in pg.inner_text('#alarmOff'), 'real: all alarms off')
+        pg.click('#alarmOff [data-al-all="0"]')
+        until("!al.v.off && al.v.items[0].fires[0] === %d" % first)
         # off and on
         pg.click('#alarmList .sw')
+        pg.click('#alDlg [data-al-pick=off]')
         until("al.v.items[0].on === 0 && !al.v.items[0].fires.length")
         pg.click('#alarmList .sw')
         until("al.v.items[0].on === 1 && al.v.items[0].fires.length > 0")
@@ -460,14 +569,16 @@ def real(browser):
         idle()
         tid = pg.evaluate("al.v.items.filter(function (i) { return i.kind === 'timer'; })[0].id")
         check(pg.inner_text('[data-al=%s] .al-time' % tid) in ('10:00', '9:59', '9:58'), 'real: the timer counts down: ' + pg.inner_text('[data-al=%s] .al-time' % tid))
-        pg.click('[data-al=%s] [data-al-del]' % tid)
+        pg.click('[data-al=%s] [data-al-menu]' % tid)
+        pg.click('#alDlg [data-al-pick=del]')
         check(not vis(pg, '[data-al=%s]' % tid), 'real: deleted from the list')
         pg.click('#undoBtn')
         check(vis(pg, '[data-al=%s]' % tid), 'real: 되돌리기')
         pg.evaluate("alLoad()")
         idle()
         check(pg.evaluate("!!alFind('%s')" % tid), 'real: an undone delete never reached the server')
-        pg.click('[data-al=%s] [data-al-del]' % tid)
+        pg.click('[data-al=%s] [data-al-menu]' % tid)
+        pg.click('#alDlg [data-al-pick=del]')
         until("al.v.items.length === 2 && !al.del")   # the undo time (6 s) goes by
         check(True, 'real: deleted on the server')
         # the module's switch keeps the alarms
