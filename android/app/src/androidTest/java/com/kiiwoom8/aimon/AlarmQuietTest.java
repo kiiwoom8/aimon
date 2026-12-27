@@ -388,4 +388,45 @@ public class AlarmQuietTest {
         assertEquals(at(2026, 12, 15, 8, 0), first(item(v, "n")));
         assertEquals(d(15), first(item(v, "a")));
     }
+
+    /* the phone list's words (rows 2, 10, 26), the same helpers the list draws with: the test reads the row in the language in use */
+    static String row(String id, Object... a) { return Tx.in(Tx.lang(), id).isEmpty() ? id : (a.length == 0 ? Tx.in(Tx.lang(), id) : String.format(java.util.Locale.ROOT, Tx.in(Tx.lang(), id), a)); }
+    static String[] weekdays() { return row("AQ_WEEKDAYS").split(","); }
+    static String[] dayNames() { return row("CK_DAYS").split(","); }
+    static int dowIndex(long ms) { Calendar c = Calendar.getInstance(); c.setTimeInMillis(ms); return (c.get(Calendar.DAY_OF_WEEK) + 5) % 7; }
+
+    /* row 2: the button names the day of the ring it turns off (오늘만 / 내일만 / 수요일만 끄기; a week or more: the date) */
+    @Test public void dayButtonNamesTheRing() throws Exception {
+        long now = at(2026, 12, 14, 23, 50);
+        assertEquals(row("AQ_JUST_TOMORROW"), ClockAlarms.justLabel(at(2026, 12, 15, 7, 0), 0, now));
+        assertEquals(row("AQ_JUST_TODAY"), ClockAlarms.justLabel(at(2026, 12, 14, 23, 59), 0, now));
+        long wed = at(2026, 12, 17, 7, 0);
+        assertEquals("a day within the week names the weekday", row("AQ_JUST_DAY", weekdays()[dowIndex(wed)]), ClockAlarms.justLabel(wed, 0, now));
+        long far = at(2026, 12, 22, 7, 0);
+        assertEquals("a week or more names the date", row("AQ_JUST_DAY", ClockAlarms.dayText(far, 0, now)), ClockAlarms.justLabel(far, 0, now));
+    }
+
+    /* row 26: the day presets read as their names, others as the picked days in order */
+    @Test public void presetsNameTheDays() throws Exception {
+        assertEquals(row("CK_EVERY_DAY"), ClockAlarms.daysText(127));
+        assertEquals(row("CK_WEEKDAYS"), ClockAlarms.daysText(31));
+        assertEquals(row("CK_WEEKENDS"), ClockAlarms.daysText(96));
+        assertEquals(dayNames()[0] + " " + dayNames()[2], ClockAlarms.daysText(1 | 4));
+        assertEquals("", ClockAlarms.daysText(0));
+    }
+
+    /* row 10: the time left in the headline counts past the rings left out, and is absent when it will not ring */
+    @Test public void headlineTimeLeftSkipsTheRingLeftOut() throws Exception {
+        long now = at(2026, 12, 14, 23, 50);
+        Alarms.Item it = new Alarms.Item();
+        it.id = "a"; it.on = true; it.days = 127; it.t = "07:00";
+        it.fires = rings("07:00", at(2026, 12, 15, 0, 0), 3);
+        it.skips = new long[] {at(2026, 12, 15, 7, 0)};
+        it.skip = at(2026, 12, 15, 7, 0);
+        // with a day in it the minutes are left out: "1 d 7 h"
+        String left = row("CK_DAY_N", 1) + " " + row("CK_HOUR", 7);
+        assertEquals(row("CK_RINGS_IN", left), ClockAlarms.ringsIn(it, 0, now));
+        it.on = false;
+        assertNull("off: no time left", ClockAlarms.ringsIn(it, 0, now));
+    }
 }
