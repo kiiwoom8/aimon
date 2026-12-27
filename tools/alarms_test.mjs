@@ -477,4 +477,73 @@ ov = off(1, ny, 'Asia/Seoul');
 eq([ov.off, ov.tz, item(ov, ov.items[0].id).fires[0]], [RealDate.UTC(2026, 11, 15, 15, 0), 'America/New_York',
   RealDate.UTC(2026, 11, 15, 16, 0)], 'Seoul\'s 0:00, the zone kept, 11:00 New York still the time');
 
+/* ======================================================================== 기간 정해 끄기 (pauseTo), several days of 오늘 끄기 (to), 다시 알림 length (mins) */
+const pauseAcc = account('pause', 'pause@example.com', ['pc', 'android']);
+const pSet = (id, patch, tz) => dev(pauseAcc.pc, 'alarmSet', { req: req(), id, patch, tz });
+const pOff = a => dev(pauseAcc.pc, 'alarmOff', Object.assign({ req: req() }, a));
+const pAdd = alarm => dev(pauseAcc.pc, 'alarmAdd', { req: req(), alarm }).id;
+setNow(kst(2026, 11, 2, 6, 0));   // a Monday, no holiday near
+const p7 = pAdd({ t: '07:00', days: 127 }), p8 = pAdd({ t: '08:00', days: 127 }), pHard = pAdd({ t: '06:30', days: 127, hard: 1 }), pOnce = pAdd({ at: kst(2026, 11, 3, 9) });
+let pv = pSet(p7, { pauseTo: '2026-11-05' });
+eq([item(pv, p7).pause, item(pv, p7).fires[0], item(pv, p7).fires.length], [kst(2026, 11, 5), kst(2026, 11, 5, 7), 16], 'three days off: it rings on the day named');
+eq(item(pv, p7).base.slice(0, 2), [kst(2026, 11, 2, 7), kst(2026, 11, 3, 7)], 'the rings it holds back are listed apart');
+eq([item(pv, p8).pause, item(pv, p8).fires[0], item(pv, p8).base === undefined], [0, kst(2026, 11, 2, 8), true], 'the other alarm is untouched');
+pv = pSet(p7, { pauseTo: '2026-12-31' });
+eq([item(pv, p7).fires[0], item(pv, p7).fires.length], [kst(2026, 12, 31, 7), 16], 'longer than the 16 listed rings: the rings after it are still listed');
+pv = pSet(p7, { pauseTo: '' });
+eq([item(pv, p7).pause, item(pv, p7).fires[0]], [0, kst(2026, 11, 2, 7)], '다시 켜기: today rings again');
+for (const bad of ['2026-11-31', 'x', 5, '2027-02-03', null]) refuses(() => pSet(p7, { pauseTo: bad }), /invalid_argument/, 'pauseTo ' + bad);
+refuses(() => pSet(pOnce, { pauseTo: '2026-11-05' }), /invalid_argument/, 'a one-time alarm is switched off instead');
+pv = pSet(p7, { pauseTo: '2026-11-02' });
+eq([pv.stored, pv.reason, item(pv, p7).pause], [false, 'stale', 0], 'a pause sent after its end changes nothing');
+// a pause ended after a ring it held back: that ring never comes back late, a hard one never goes live
+pSet(p7, { pauseTo: '2026-11-03' }); pSet(pHard, { pauseTo: '2026-11-03' });
+setNow(kst(2026, 11, 2, 7, 10));
+pSet(p7, { pauseTo: '' }); pv = pSet(pHard, { pauseTo: '' });
+eq([item(pv, p7).fires[0], item(pv, pHard).fires[0], item(pv, pHard).live], [kst(2026, 11, 3, 7), kst(2026, 11, 3, 6, 30), 0], 'left out stays left out');
+pSet(pHard, { pauseTo: '2026-11-04' });
+setNow(kst(2026, 11, 4, 0, 0));
+pv = dev(pauseAcc.pc, 'alarms');
+eq([item(pv, pHard).pause, item(pv, pHard).live, item(pv, pHard).fires[0]], [0, 0, kst(2026, 11, 4, 6, 30)], '0:00 of the day named ends it with no write');
+setNow(kst(2026, 11, 4, 6, 31));
+eq(item(dev(pauseAcc.pc, 'alarms'), pHard).live, kst(2026, 11, 4, 6, 30), 'and it rings that morning');
+dev(pauseAcc.pc, 'alarmDone', { req: req(), id: pHard, at: kst(2026, 11, 4, 6, 30), act: 'stop' });
+// a skip inside a pause goes with it; an edit of the time or a switch on ends a pause
+setNow(kst(2026, 11, 4, 12, 0));
+pSet(p7, { skipNext: 1, skipAt: kst(2026, 11, 5, 7) });
+pSet(p7, { pauseTo: '2026-11-08' });
+eq(item(pSet(p7, { pauseTo: '' }), p7).fires[0], kst(2026, 11, 5, 7), '다시 켜기 brings the skipped ring back too');
+pSet(p7, { pauseTo: '2026-11-08' });
+eq([item(pSet(p7, { t: '07:10' }), p7).pause, item(dev(pauseAcc.pc, 'alarms'), p7).fires[0]], [0, kst(2026, 11, 5, 7, 10)], 'a new time ends the pause');
+pSet(p7, { t: '07:00' });
+// a pause pressed on a trip counts the presser's days and moves no alarm
+pv = pSet(p7, { pauseTo: '2026-11-06' }, 'America/New_York');
+eq([pv.tz, item(pv, p7).pause], ['Asia/Seoul', RealDate.UTC(2026, 10, 6, 5, 0)], 'New York\'s 0:00, the zone kept');
+pSet(p7, { pauseTo: '' });
+// all alarms off for days
+pv = pOff({ on: 1, to: '2026-11-08' });
+eq([pv.off, item(pv, p8).fires[0], item(pv, p8).fires.length, item(pv, p8).base[0]], [kst(2026, 11, 8), kst(2026, 11, 8, 8), 16, kst(2026, 11, 5, 8)], 'off until the 8th');
+pv = pOff({ on: 1, to: '2026-11-06' });
+eq(pv.off, kst(2026, 11, 6), 'set again, shorter');
+pv = pSet(p8, { skipNext: 1, skipAt: kst(2026, 11, 6, 8) });
+eq([pv.stored !== false, item(pv, p8).skip, item(pv, p8).fires[0]], [true, kst(2026, 11, 6, 8), kst(2026, 11, 7, 8)], 'the first ring after it can be skipped');
+eq(pOff({ on: 0, w: kst(2026, 11, 4, 11) }).off, kst(2026, 11, 6), '다시 켜기 pressed before the window began (sent late) leaves it');
+pv = pOff({ on: 0, w: kst(2026, 11, 4, 12) });
+eq([pv.off, item(pv, p8).fires[0]], [0, kst(2026, 11, 5, 8)], 'back on');
+eq([pOff({ on: 1, to: '2026-11-04' }).reason, dev(pauseAcc.pc, 'alarms').off], ['stale', 0], 'an 오늘 끄기 sent a day late turns nothing off');
+for (const bad of ['', '2027-06-01', 7]) refuses(() => pOff({ on: 1, to: bad }), /invalid_argument/, 'to ' + bad);
+// the snooze length picked at the ring
+const mAt = kst(2026, 11, 5, 8);
+setNow(mAt + MIN);
+const snoozed = mins => dev(pauseAcc.pc, 'alarmDone', { req: req(), id: p8, at: mAt, act: 'snooze', mins, w: clock });
+eq(item(snoozed(15), p8).snooze, mAt + 16 * MIN, '15 minutes');
+dev(pauseAcc.pc, 'alarmDone', { req: req(), id: p8, at: mAt + 16 * MIN, act: 'stop' });
+eq(item(dev(pauseAcc.pc, 'alarms'), p8).fires[0], kst(2026, 11, 6, 8) === item(dev(pauseAcc.pc, 'alarms'), p8).skip ? kst(2026, 11, 7, 8) : kst(2026, 11, 6, 8), 'a stopped 다시 알림 leaves the next day');
+eq(item(pSet(p8, { pre: 120 }), p8).pre, 120, 'a notice two hours ahead');
+// the next day never goes missing: after every quiet change, undone, each daily alarm rings on every coming day
+for (const [doIt, undo] of [[{ skipNext: 1 }, { skipNext: 0 }], [{ pauseTo: '2026-11-20' }, { pauseTo: '' }]]) {
+  pSet(p7, doIt); pv = pSet(p7, undo);
+  eq(item(pv, p7).fires.slice(0, 5), [6, 7, 8, 9, 10].map(d => kst(2026, 11, d, 7)), 'undo ' + JSON.stringify(undo));
+}
+
 console.log('alarms test: ' + checks + ' checks passed');
