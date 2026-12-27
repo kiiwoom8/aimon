@@ -900,8 +900,8 @@ final class Alarms {
     }
 
     /** a waiting 다시 알림 (snooze) gets its own notice: "7:10에 다시 울려요" with 지금 끄기; it goes when the time has come, when it is
-     *  stopped, or when the phone will not ring it (오늘 끄기, a pause, a skip, the module off, a deleted alarm). A hard alarm (1 or 2) A hard alarm (1 or 2) gets no
-     *  button: its stop needs a mission (docs/ALARM_QUIET.md base point 7). */
+     *  stopped, or when the phone will not ring it (오늘 끄기, a pause, a skip, the module off, a deleted alarm). A hard alarm (1 or 2) gets no
+     *  button: stopping it takes the slide or the sums (docs/ALARM_QUIET.md). */
     private static void snoozeNotices(Context app, View v, long server) {
         try {
             NotificationManager nm = app.getSystemService(NotificationManager.class);
