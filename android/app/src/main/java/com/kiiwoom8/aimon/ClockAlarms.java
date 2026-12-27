@@ -51,8 +51,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private final LinearLayout offBar;        // the next alarm with 끄기, 오늘 끄기 / 모든 알람 끄기; while all are off: the line and 다시 켜기
     private TextView headline, headRest;      // the next alarm and the time left, redrawn by the clock tick
     private Runnable quietUndo;               // what the undo bar's 되돌리기 puts back (null = the deletion that waits)
-    private long offUntil;
-    int blockedForTest = -1;                  // tests and pictures only: the bits of blocked() to show                    // the alarms are off until this server ms (0 = not off)
+    private long offUntil;                    // the alarms are off until this server ms (0 = not off)
+    int blockedForTest = -1;                  // tests and pictures only: the bits of blocked() to show
 
     private List<Alarms.Item> items;          // null = not read yet
     private final java.util.Set<String> offNew = new java.util.HashSet<>();   // the alarms switched on or saved while all alarms were off
