@@ -1,0 +1,323 @@
+package com.kiiwoom8.aimon;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.provider.Settings;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.UiDevice;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.Assert.*;
+
+/* The alarm module's touches outside the list's rows (docs/ALARM_QUIET.md 11, 22-25), on the emulator with no network
+   (Alarms.offline): the headline's 끄기, a volume key at the ring, the quick settings tile, the launcher's shortcuts and the
+   warnings that the phone cannot ring. Each is judged by what it leaves in the outbox and the kept view. */
+@RunWith(AndroidJUnit4.class)
+public class AlarmTouchTest {
+    private static final String DEVICE = "alarmtouch";
+    private final Instrumentation ins = InstrumentationRegistry.getInstrumentation();
+    private Context ctx;
+    private String email, key, device;
+
+    private SharedPreferences identity() {
+        return ctx.getSharedPreferences("identity", Context.MODE_PRIVATE);
+    }
+
+    @Before public void signIn() {
+        ctx = ins.getTargetContext();
+        Tx.init(ctx);
+        SharedPreferences id = identity();
+        email = id.getString("email", "");
+        key = id.getString("key", "");
+        device = id.getString("device", "");
+        id.edit().putString("email", "alarm@test.invalid").putString("key", "test").putString("device", DEVICE).apply();
+        ctx.getSharedPreferences("cache-" + DEVICE, Context.MODE_PRIVATE).edit().clear().apply();
+        Alarms.offline = true;
+    }
+
+    @After public void restore() {
+        try {
+            if (AlarmRing.ringing()) {   // a test that failed while it rang must not leave the ring for the next one
+                final String id = AlarmRing.id();
+                final long at = AlarmRing.at();
+                ins.runOnMainSync(() -> AlarmRing.answer(ctx, "stop", id, at, true));
+            }
+            Account.cache(ctx).edit().putString("modules", "{\"alarm\":0}").apply();
+            Alarms.schedule(ctx);   // the module off cancels what the test set
+            ctx.getSystemService(NotificationManager.class).cancelAll();
+        } finally {
+            Alarms.offline = false;
+            ctx.getSharedPreferences("cache-" + DEVICE, Context.MODE_PRIVATE).edit().clear().apply();
+            identity().edit().putString("email", email).putString("key", key).putString("device", device).apply();
+        }
+    }
+
+    private static long dayAt(int plus, int h, int m) {
+        Calendar c = Calendar.getInstance();
+        c.add(Calendar.DAY_OF_MONTH, plus);
+        c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    private static JSONObject alarm(String id, String t, int days, int hard, long... fires) throws Exception {
+        JSONArray f = new JSONArray();
+        for (long x : fires) f.put(x);
+        return new JSONObject().put("id", id).put("kind", "alarm").put("label", "").put("on", 1).put("t", t).put("days", days)
+                .put("dev", "auto").put("rise", 0).put("snz", 5).put("autos", 0).put("hard", hard).put("fires", f);
+    }
+
+    private void store(JSONObject... items) throws Exception {
+        JSONArray a = new JSONArray();
+        for (JSONObject o : items) a.put(o);
+        assertTrue(Alarms.store(ctx, new JSONObject().put("now", System.currentTimeMillis()).put("seq", 1).put("items", a)));
+    }
+
+    private static boolean has(long[] all, long one) {
+        for (long x : all) if (x == one) return true;
+        return false;
+    }
+
+    private static void until(String what, long ms, BooleanSupplier done) {
+        long end = System.currentTimeMillis() + ms;
+        while (!done.getAsBoolean() && System.currentTimeMillis() < end) android.os.SystemClock.sleep(100);
+        assertTrue(what, done.getAsBoolean());
+    }
+
+    private static void texts(View v, String text, List<TextView> out) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        if (v instanceof TextView && text.equals(((TextView) v).getText().toString())) out.add((TextView) v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) texts(((ViewGroup) v).getChildAt(i), text, out);
+    }
+
+    private static List<TextView> texts(View root, String text) {
+        List<TextView> out = new ArrayList<>();
+        texts(root, text, out);
+        return out;
+    }
+
+    /** the alarm page as ClockActivity wires it: a quiet change goes to Alarms.quiet, a setting screen is only noted */
+    private ClockAlarms page(ClockSheet[] sheet, List<Intent> opened) {
+        ClockSheet.Listener listener = new ClockSheet.Listener() {
+            @Override public boolean quiet(String fn, JSONObject arg) { return Alarms.quiet(ctx, fn, arg); }
+            @Override public void openSetting(Intent setting) { opened.add(setting); }
+            @Override public void addAlarm(String hhmm) { }
+            @Override public void add(String text) { }
+            @Override public void patch(Alarms.Item item, JSONObject patch) { }
+            @Override public void delete(Alarms.Item item) { }
+            @Override public void pickTime(int m) { }
+            @Override public void addTimer(double minutes) { }
+            @Override public void stopwatch(String press) { }
+            @Override public void cities(List<String> cities) { }
+            @Override public void openWeb() { }
+            @Override public void closed() { }
+        };
+        sheet[0] = new ClockSheet(ctx, listener);
+        ClockAlarms page = new ClockAlarms(ctx, sheet[0], listener);
+        page.blockedForTest = 0;
+        sheet[0].addTab("alarm", Tx.t("CK_TAB_ALARM"), page);
+        sheet[0].showSaved("alarm");
+        return page;
+    }
+
+    /* 11: 끄기 on the headline leaves out that one ring: the alarm's later rings and the other alarm stay */
+    @Test public void theHeadlineButtonSkipsOnlyTheNextRing() throws Exception {
+        long first = dayAt(1, 7, 0), second = dayAt(2, 7, 0);
+        store(alarm("a", "07:00", 127, 0, first, second), alarm("b", "08:00", 127, 0, dayAt(1, 8, 0), dayAt(2, 8, 0)));
+        ins.runOnMainSync(() -> {
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = page(s, new ArrayList<>());
+            Alarms.View v = Alarms.cached(ctx);
+            page.setItems(v.items, new ArrayList<>(), v.offset);
+            List<TextView> just = texts(s[0], ClockAlarms.justLabel(first, v.offset, System.currentTimeMillis()));
+            assertEquals("the headline's button and one on each row", 3, just.size());
+            just.get(0).performClick();   // the top bar comes before the rows
+        });
+        JSONArray outbox = Alarms.outbox(ctx);
+        assertEquals(1, outbox.length());
+        assertEquals("alarmSet", outbox.getJSONObject(0).getString("fn"));
+        JSONObject arg = outbox.getJSONObject(0).getJSONObject("arg");
+        assertEquals("a", arg.getString("id"));
+        assertEquals(1, arg.getJSONObject("patch").getInt("skipNext"));
+        assertEquals(first, arg.getJSONObject("patch").getLong("skipAt"));
+        Alarms.View after = Alarms.cached(ctx);
+        assertFalse("that ring is gone", has(after.find("a").fires, first));
+        assertTrue("the next day's stays", has(after.find("a").fires, second));
+        assertTrue("the other alarm is untouched", has(after.find("b").fires, dayAt(1, 8, 0)));
+    }
+
+    /** the ring screen of the ring that goes now (the ring itself may have opened it already) */
+    private Activity ringScreen(Instrumentation.ActivityMonitor shown) {
+        until("it rings", 45000, AlarmRing::ringing);
+        ctx.startActivity(new Intent(ctx, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Activity a = ins.waitForMonitorWithTimeout(shown, 15000);
+        assertNotNull("the ring screen", a);
+        ins.waitForIdleSync();
+        return a;
+    }
+
+    private boolean press(Activity a, int code) {
+        boolean[] taken = new boolean[1];
+        ins.runOnMainSync(() -> taken[0] = a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code)));
+        return taken[0];
+    }
+
+    /* 22: a volume key at the ring is 다시 알림 */
+    @Test public void aVolumeKeySnoozes() throws Exception {
+        Instrumentation.ActivityMonitor shown = ins.addMonitor(AlarmActivity.class.getName(), null, false);
+        try {
+            store(alarm("vol000001", "00:00", 0, 0, System.currentTimeMillis() + 10000));
+            Alarms.schedule(ctx);
+            Activity a = ringScreen(shown);
+            assertTrue("the key is taken", press(a, KeyEvent.KEYCODE_VOLUME_DOWN));
+            until("the ring ends", 5000, () -> !AlarmRing.ringing());
+            JSONArray outbox = Alarms.outbox(ctx);
+            assertEquals(1, outbox.length());
+            assertEquals("snooze", outbox.getJSONObject(0).getString("act"));
+            assertEquals("vol000001", outbox.getJSONObject(0).getString("id"));
+        } finally {
+            ins.removeMonitor(shown);
+        }
+    }
+
+    /* 22: but not of a hard alarm: its keys do nothing */
+    @Test public void aVolumeKeyLeavesAHardAlarmRinging() throws Exception {
+        Instrumentation.ActivityMonitor shown = ins.addMonitor(AlarmActivity.class.getName(), null, false);
+        Activity a = null;
+        try {
+            store(alarm("vol000002", "07:00", 0, 1).put("live", System.currentTimeMillis() - 5000));
+            Alarms.schedule(ctx);
+            a = ringScreen(shown);
+            assertTrue("taken, so the volume does not change either", press(a, KeyEvent.KEYCODE_VOLUME_DOWN));
+            assertTrue(press(a, KeyEvent.KEYCODE_VOLUME_UP));
+            android.os.SystemClock.sleep(1500);
+            assertTrue("it rings on", AlarmRing.ringing());
+            assertEquals("nothing answered", 0, Alarms.outbox(ctx).length());
+        } finally {
+            ins.removeMonitor(shown);
+            if (a != null) ins.runOnMainSync(a::finish);
+        }
+    }
+
+    private boolean off() {
+        return Alarms.offUntil(Alarms.cached(ctx), System.currentTimeMillis()) > 0;
+    }
+
+    private void clickTile() {
+        ins.runOnMainSync(() -> {
+            AlarmTile tile = new AlarmTile() {{ attachBaseContext(ctx); }};   // not bound by the system: no Tile to draw, the click alone
+            tile.onClick();
+        });
+    }
+
+    /* 23: the quick settings tile turns today's alarms off, and on again */
+    @Test public void theTileTurnsTodayOffAndOn() throws Exception {
+        List<ResolveInfo> tiles = ctx.getPackageManager().queryIntentServices(
+                new Intent("android.service.quicksettings.action.QS_TILE").setPackage(ctx.getPackageName()), 0);
+        assertEquals("the tile is offered to the system", 1, tiles.size());
+        assertEquals(AlarmTile.class.getName(), tiles.get(0).serviceInfo.name);
+        assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE", tiles.get(0).serviceInfo.permission);
+        store(alarm("t", "07:00", 127, 0, dayAt(1, 7, 0)));
+        assertFalse(off());
+        clickTile();
+        until("off today", 10000, () -> off() && "off".equals(Account.cache(ctx).getString("alarmsAnswer", "")));
+        JSONArray outbox = Alarms.outbox(ctx);
+        assertEquals(1, outbox.length());
+        assertEquals("alarmOff", outbox.getJSONObject(0).getString("fn"));
+        assertEquals(1, outbox.getJSONObject(0).getJSONObject("arg").getInt("on"));
+        clickTile();
+        until("on again", 10000, () -> !off() && Alarms.outbox(ctx).length() == 2);
+        assertEquals(0, Alarms.outbox(ctx).getJSONObject(1).getJSONObject("arg").getInt("on"));
+    }
+
+    /* 24: the launcher's two shortcuts; 오늘 알람 끄기 sends one alarmOff, and a second press sends nothing more */
+    @Test public void theShortcutTurnsTodayOffOnce() throws Exception {
+        UiDevice.getInstance(ins).executeShellCommand("cmd shortcut reset-throttling");
+        AlarmShortcuts.publish(ctx);
+        Map<String, ShortcutInfo> made = new HashMap<>();
+        for (ShortcutInfo i : ctx.getSystemService(ShortcutManager.class).getDynamicShortcuts()) made.put(i.getId(), i);
+        assertTrue("알람", made.containsKey("alarm"));
+        assertTrue("오늘 알람 끄기", made.containsKey("alarm_off"));
+        assertEquals(Tx.t("AQ_TILE"), String.valueOf(made.get("alarm_off").getShortLabel()));
+        assertEquals(ClockActivity.class.getName(), made.get("alarm").getIntent().getComponent().getClassName());
+        Intent press = new Intent(made.get("alarm_off").getIntent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        assertEquals(AlarmOffActivity.class.getName(), press.getComponent().getClassName());
+
+        store(alarm("s", "07:00", 127, 0, dayAt(1, 7, 0)));
+        ctx.startActivity(press);
+        until("off today", 10000, () -> off() && "off".equals(Account.cache(ctx).getString("alarmsAnswer", "")));
+        JSONArray outbox = Alarms.outbox(ctx);
+        assertEquals(1, outbox.length());
+        assertEquals("alarmOff", outbox.getJSONObject(0).getString("fn"));
+        assertEquals(1, outbox.getJSONObject(0).getJSONObject("arg").getInt("on"));
+        assertFalse("today only", outbox.getJSONObject(0).getJSONObject("arg").has("to"));
+        Account.cache(ctx).edit().remove("alarmsAnswer").apply();
+        ctx.startActivity(press);
+        until("answered again", 10000, () -> "off".equals(Account.cache(ctx).getString("alarmsAnswer", "")));
+        assertTrue("still off", off());
+        assertEquals("nothing more sent", 1, Alarms.outbox(ctx).length());
+    }
+
+    /** the warning rows for these blocked bits: each row's words, and the screen its button opens */
+    private List<Intent> warnings(int bits, String... words) throws Exception {
+        List<Intent> opened = new ArrayList<>();
+        store(alarm("w", "07:00", 127, 0, dayAt(1, 7, 0)));
+        ins.runOnMainSync(() -> {
+            ClockSheet[] s = new ClockSheet[1];
+            ClockAlarms page = page(s, opened);
+            page.blockedForTest = bits;
+            Alarms.View v = Alarms.cached(ctx);
+            page.setItems(v.items, new ArrayList<>(), v.offset);
+            assertEquals("one button for each reason, bits " + bits, words.length, texts(s[0], Tx.t("AQ_WARN_FIX")).size());
+            for (int i = 0; i < words.length; i++) assertFalse(words[i], texts(s[0], words[i]).isEmpty());
+            for (TextView fix : texts(s[0], Tx.t("AQ_WARN_FIX"))) fix.performClick();
+        });
+        assertEquals(words.length, opened.size());
+        return opened;
+    }
+
+    /* 25: why the phone may not ring, each reason with the button to its own setting */
+    @Test public void eachBlockedReasonOpensItsSetting() throws Exception {
+        String pkg = ctx.getPackageName();
+        List<Intent> all = warnings(7, Tx.t("AQ_WARN_NOTIF"), Tx.t("AQ_WARN_EXACT"), Tx.t("AQ_WARN_FULL"));
+        assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, all.get(0).getAction());
+        assertEquals(pkg, all.get(0).getStringExtra(Settings.EXTRA_APP_PACKAGE));
+        assertEquals(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, all.get(1).getAction());
+        assertEquals("package:" + pkg, all.get(1).getDataString());
+        assertEquals(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, all.get(2).getAction());
+        assertEquals("package:" + pkg, all.get(2).getDataString());
+        String[] channels = {AlarmRing.CHANNEL, AlarmRing.CHANNEL_LOUD};
+        for (int i = 0; i < 2; i++) {   // one of the two alarm channels turned down
+            Intent one = warnings(8 << i, Tx.t("AQ_WARN_NOTIF")).get(0);
+            assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, one.getAction());
+            assertEquals(pkg, one.getStringExtra(Settings.EXTRA_APP_PACKAGE));
+            assertEquals(channels[i], one.getStringExtra(Settings.EXTRA_CHANNEL_ID));
+        }
+        assertEquals("all notifications off says it once", Settings.ACTION_APP_NOTIFICATION_SETTINGS, warnings(9, Tx.t("AQ_WARN_NOTIF")).get(0).getAction());
+    }
+}
