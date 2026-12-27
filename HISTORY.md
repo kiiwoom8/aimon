@@ -1471,6 +1471,10 @@ Invariants stated in `common.h` and enforced by history:
 - Tests found, before any release, the phone ring list doubling after a pause was taken back (32 rings for 16: `requiet` merged the rings made while paused with the kept list) and an empty list after a pause longer than the kept list (nothing rang until online). Both are fixed and have `AlarmQuietTest` cases.
 - Review found, before any release, a one-time alarm brought back while all alarms were off never ringing again; it now rings once they are back (`e3bfb0c`).
 - The server counts a quiet call from its press (`w`), so one sent from an offline phone still silences the ring it was pressed for.
+- The alarm page closed at once while the pet was off, though the alarms ring then: the icon's 알람 and a notice's 열기 did nothing. It now needs only the sign-in (`452bbf5`).
+- CI's mingw-w64 fails on `format-truncation`, which the local GCC 6.3 never reports: push to a `ci/` branch early, and bound the numbers a short buffer gets.
+- Android emulator tests first run in CI: write them early. Four of ours were wrong, not the app: one added the clock offset to a server time, one looked for `skipAt` beside the outbox's `patch` and not in it, one expected a plain space where `clockOf` writes a no-break one, and one touched a row 30 ms after 되돌리기 while the list was drawn again (wait for the change, then find the row anew).
+- A view drawn off the screen (`UiShotsTest`) shows a centred one-line text empty until its `onPreDraw` has run: look at a real screenshot (`alarm-real-*` in the ui-shots) before calling a button empty.
 
 ### Desktop secretary (2026-11-22)
 

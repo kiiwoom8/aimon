@@ -42,35 +42,39 @@ and the open list is redrawn at once, offline too; the call waits in the outbox.
 
 Who: S server, P phone, C PC, W web page. Texts are the rows `AQ_*` (phone), `T_AQ_*` (PC) and the same Korean in `i18n.html`.
 
-| # | Improvement | Where | Checked by (alarm30 at 935a9fd) |
+The tests below passed on 2026-12-27. Phone tests: CI's emulator (Android 14), Aimon Android run 52046105341 on `d2812c9` (164 ran, no alarm test skipped); its real screenshots are the `alarm-real-*` pictures of the ui-shots.
+PC build 32 and 64 bit: Build check run 52046105397 on the same commit. `alarm_test`, `clock_preview` and `modules_web_test` ran on the PC on that content, not in CI; `alarms_test` also runs in every release and deploy.
+Not tried: a real phone, a screen reader, a permission really denied.
+
+| # | Improvement | Where | Checked by |
 |---|---|---|---|
-| 1 | One touch on a repeating alarm's row turns off just its next ring | P C W | server `alarms_test` skip; phone `skipOneRing`, `skipPressedAfterItsRingIsStaleAndTomorrowStays` (d060309); PC `alarm_test` skip |
-| 2 | The button names the real day: 오늘만 / 내일만 / 수요일만 끄기 | P C W | partial: phone JVM `dayButtonNamesTheRing` (passes); androidTest `ClockSheetTest.theOneTouchButtonNamesTheDayOfTheRing` (first run in CI, not passed); PC and web button text not tested |
-| 3 | An undo bar at once, saying what rings next | P C W | partial: PC unskip check; PC pause undo sends `pauseTo:""` (`clock_preview`); the bar's words not tested |
-| 4 | The row shows the ring left out struck through, the next ring and 되돌리기 until that time passes | P C W | partial: androidTest `ClockSheetTest.leftOutRingsAreStruckThroughEachWithUndo` (first run in CI, not passed); PC and web rows not tested |
-| 5 | Switching a repeating alarm off asks: just this day / some days / keep it off | P C W | open |
-| 6 | One alarm off for 3 days, a week or until a picked date; it comes back by itself | S P C W | server pause checks; phone `pauseHoldsRingsUntilTheDay`; PC `clock_preview` picked day sends `pauseTo` alone, with `w` |
-| 7 | A paused row says from which day and time it rings again, with 다시 켜기 (its switch does the same) | P C W | partial: server pause checks; PC `clock_preview` shows the row off and 다시 켜기 sends `pauseTo:""`; androidTest `ClockSheetTest.aPausedRowSaysWhenItRingsAgain` (first run in CI, not passed); web row not tested |
-| 8 | All alarms off for today, through tomorrow, 3 days, a week or until a date | S P C W | server all-off checks; phone `allOffThenBackOn`, `offWithNoDateEndsAtMidnight`, `newAlarmWhileAllOffRingsAfterTheOff`, `newAlarmAfterAllOffComesBackWithTheRest` (d060309); PC `alarm_test` offday |
-| 9 | The all-off bar names the first ring after it | P C W | partial: androidTest `ClockSheetTest.theAllOffBarNamesTheFirstRingAfterIt` (first run in CI, not passed); PC and web not tested |
-| 10 | A headline at the top: the next alarm and the time left | P C W | partial: phone JVM `headlineTimeLeftSkipsTheRingLeftOut` (passes); androidTest `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes` (first run in CI, not passed); PC `clock_preview` one headline button; web not tested |
-| 11 | 끄기 on the headline turns off just that ring | P C W | open |
-| 12 | Every one of these works offline on the phone and is sent later | P | phone `offlineQuietChangeKeepsTheRingAfter` |
-| 13 | A long pause never empties the ring list: the ring after it is always set | S P | phone `pauseLongerThanTheBaseListThenBackStillRings` |
-| 14 | The notice before a ring: a button that names the day, and what rings next if it is used | P C | open |
-| 15 | The notice can come 2 hours before | S P C W | open: 2 h option not tested |
-| 16 | The answer to 오늘 끄기 names the first ring after it, and its 되돌리기 stays until the alarms are back (PC: the card a minute, then 다시 켜기 on the window's bar) | P C | partial: PC skip answer only |
-| 17 | While 다시 알림 waits: a notice "7:10에 다시 울려요" with 지금 끄기 | P C | open |
-| 18 | The 놓친 알람 notice names the next ring | P | open |
-| 19 | 다시 알림 for 5, 10, 15 or 30 minutes, picked at the ring | S P C W | server `mins` checks |
-| 20 | After 끄기, one touch turns off today's other alarms too | P C | PC `alarm_test` (8bf103a, on alarm30); phone half open |
-| 21 | After 끄기 it says when the next alarm rings | P C | PC `alarm_test` (8bf103a, on alarm30) |
-| 22 | The volume key is 다시 알림 on the ringing screen (not a hard alarm) | P | open |
-| 23 | A quick-settings tile: today's alarms off / back on | P | open |
-| 24 | Long press on the app icon: 알람, 오늘 알람 끄기 | P | open |
-| 25 | A warning bar when the phone cannot ring (notifications, exact time, lock screen), one touch to the setting | P | open |
-| 26 | Day presets 매일 / 평일 / 주말 | P C W | partial: phone JVM `presetsNameTheDays` (passes); androidTest `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes` (first run in CI, not passed); PC and web not tested |
-| 27 | 공휴일에는 울리지 않기 in the phone's and the PC's editor (the web page had it) | P C | partial: androidTest `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes` (phone, first run in CI, not passed); PC editor not tested |
-| 28 | Long press or right click on a row: a menu with every choice, 복사 and 삭제 | P C W | partial: PC `clock_preview` a menu closed with no choice changes nothing; the choices and web not tested |
-| 29 | Every new control is read out by a screen reader, reached by keyboard on PC and web, and at least 48 dp on the phone | P C W | partial: phone androidTest `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes` (48 dp, first run in CI, not passed); PC `clock_preview` Tab focus; screen reader and web not tested |
+| 1 | One touch on a repeating alarm's row turns off just its next ring | P C W | server `alarms_test` skip; phone `AlarmQuietTest.skipOneRing`, `skipPressedAfterItsRingIsStaleAndTomorrowStays`; PC `alarm_test` skip, `clock_preview`; web `modules_web_test` |
+| 2 | The button names the real day: 오늘만 / 내일만 / 수요일만 끄기 | P C W | phone `ClockSheetTest.theOneTouchButtonNamesTheDayOfTheRing`, `AlarmQuietTest.dayButtonNamesTheRing`; PC `alarm_test` (the notice's button: today, tomorrow); web `modules_web_test` |
+| 3 | An undo bar at once, saying what rings next | P C W | web `modules_web_test` (the bar's words, undo sends that ring only); PC `clock_preview` (undo of a pause); phone `AlarmTouchTest.aLongPressOffersEveryChoiceAndTheBarUndoes` |
+| 4 | The row shows the ring left out struck through, the next ring and 되돌리기 until that time passes | P C W | phone `ClockSheetTest.leftOutRingsAreStruckThroughEachWithUndo`; web `modules_web_test`; PC row: seen in the `clock_preview` pictures only |
+| 5 | Switching a repeating alarm off asks: just this day / some days / keep it off | P C W | phone `AlarmTouchTest.theSwitchAsksHowLong`; PC `clock_preview` (every choice, and that 오늘만 sends one skip); web `modules_web_test` |
+| 6 | One alarm off for 3 days, a week or until a picked date; it comes back by itself | S P C W | server pause checks; phone `AlarmQuietTest.pauseHoldsRingsUntilTheDay`; PC `clock_preview` (picked day sends `pauseTo` alone, with `w`); web `modules_web_test` (3 days, picked day) |
+| 7 | A paused row says from which day and time it rings again, with 다시 켜기 (its switch does the same) | P C W | phone `ClockSheetTest.aPausedRowSaysWhenItRingsAgain`; PC `clock_preview` (the row off, 다시 켜기 sends `pauseTo:""`); web `modules_web_test` |
+| 8 | All alarms off for today, through tomorrow, 3 days, a week or until a date | S P C W | server all-off checks; phone `AlarmQuietTest` `allOffThenBackOn`, `offWithNoDateEndsAtMidnight`, `newAlarmWhileAllOffRingsAfterTheOff`, `newAlarmAfterAllOffComesBackWithTheRest`; PC `alarm_test` offday; web `modules_web_test` (today, a week) |
+| 9 | The all-off bar names the first ring after it | P C W | phone `ClockSheetTest.theAllOffBarNamesTheFirstRingAfterIt`; web `modules_web_test`; PC `alarm_test` (the answer card; the window's bar in pictures only) |
+| 10 | A headline at the top: the next alarm and the time left | P C W | phone `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes`, `AlarmQuietTest.headlineTimeLeftSkipsTheRingLeftOut`; PC `clock_preview`; web `modules_web_test` |
+| 11 | 끄기 on the headline turns off just that ring | P C W | phone `AlarmTouchTest.theHeadlineButtonSkipsOnlyTheNextRing`; PC `clock_preview` (one button on the headline); web: the headline tested, its button not pressed |
+| 12 | Every one of these works offline on the phone and is sent later | P | phone `AlarmQuietTest.offlineQuietChangeKeepsTheRingAfter` |
+| 13 | A long pause never empties the ring list: the ring after it is always set | S P | phone `AlarmQuietTest.pauseLongerThanTheBaseListThenBackStillRings` |
+| 14 | The notice before a ring: a button that names the day, and what rings next if it is used | P C | phone `AlarmNoticeTest.theUpcomingNoticeNamesTheDayAndWhatRingsNext`; PC `alarm_test` |
+| 15 | The notice can come 2 hours before | S P C W | phone `AlarmNoticeTest.aTwoHourNoticeIsPlannedTwoHoursBeforeTheRing`; PC `alarm_test` (a 0:30 ring, noticed at 22:30); web `modules_web_test` (the choice is there) |
+| 16 | The answer to 오늘 끄기 names the first ring after it, and its 되돌리기 stays until the alarms are back (PC: the card a minute, then 다시 켜기 on the window's bar) | P C | PC `alarm_test` (the card names the first ring, a minute, 되돌리기); phone `AlarmTouchTest.afterAStopTheNoticeNamesTheNextAndTurnsOffTheRest` |
+| 17 | While 다시 알림 waits: a notice "7:10에 다시 울려요" with 지금 끄기 | P C | phone `AlarmNoticeTest.aWaitingSnoozeHasItsNoticeAndHardOneNoButton`; PC `alarm_test` |
+| 18 | The 놓친 알람 notice names the next ring | P | phone `AlarmNoticeTest.theMissedCardNamesTheNextRing` |
+| 19 | 다시 알림 for 5, 10, 15 or 30 minutes, picked at the ring | S P C W | server `mins` checks; PC `alarm_test` (10 minutes); phone `AlarmTouchTest.aSnoozeLengthIsPickedAtTheRing` (15); the web's ring: not pressed by a test |
+| 20 | After 끄기, one touch turns off today's other alarms too | P C | PC `alarm_test`; phone `AlarmTouchTest.afterAStopTheNoticeNamesTheNextAndTurnsOffTheRest` |
+| 21 | After 끄기 it says when the next alarm rings | P C | PC `alarm_test`; the same phone test |
+| 22 | The volume key is 다시 알림 on the ringing screen (not a hard alarm) | P | phone `AlarmTouchTest.aVolumeKeySnoozes`, `aVolumeKeyLeavesAHardAlarmRinging` |
+| 23 | A quick-settings tile: today's alarms off / back on | P | phone `AlarmTouchTest.theTileTurnsTodayOffAndOn` (the tile's own code, not a touch in the system panel) |
+| 24 | Long press on the app icon: 알람, 오늘 알람 끄기 | P | phone `AlarmTouchTest.theShortcutTurnsTodayOffOnce`; 알람 opens with the pet off (`theSwitchAsksHowLong` runs that way) |
+| 25 | A warning bar when the phone cannot ring (notifications, exact time, lock screen), one touch to the setting | P | phone `AlarmTouchTest.eachBlockedReasonOpensItsSetting` (not with a permission really denied) |
+| 26 | Day presets 매일 / 평일 / 주말 | P C W | phone `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes`, `AlarmQuietTest.presetsNameTheDays`; PC `clock_preview` (매일, 평일, 주말); web `modules_web_test` (주말) |
+| 27 | 공휴일에는 울리지 않기 in the phone's and the PC's editor (the web page had it) | P C | phone `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes`; PC `clock_preview` (the chip sends `hol:1` alone) |
+| 28 | Long press or right click on a row: a menu with every choice, 복사 and 삭제 | P C W | PC `clock_preview` (right click: every choice, 복사, closed with no choice changes nothing); web `modules_web_test`; phone `AlarmTouchTest.aLongPressOffersEveryChoiceAndTheBarUndoes` |
+| 29 | Every new control is read out by a screen reader, reached by keyboard on PC and web, and at least 48 dp on the phone | P C W | phone `ClockSheetTest.headlinePresetsHolidaysAndTouchSizes` (48 dp); PC `clock_preview` (Tab); web `modules_web_test` (focus stays); no screen reader tried anywhere |
 | 30 | On a trip, turning one ring off no longer moves every alarm to the local time zone | S | server zone checks (midnight/zones section); phone none |
