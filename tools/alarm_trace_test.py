@@ -82,15 +82,15 @@ class Reader(unittest.TestCase):
             self.assertEqual(self.verdict(list(n.values())), "ok", act)
 
     def test_every_step_removed_in_turn_shows(self):
-        full = self.text(list(normal().values()))
+        lines = list(normal().values())
+        self.assertEqual(self.blocks(lines)[0]["missing"], [])
+        self.assertNotIn("NO LINE", self.text(lines))
         for gone in normal():
             n = normal()
             del n[gone]
             with self.subTest(gone=gone):
-                out = self.text(list(n.values()))
-                self.assertNotEqual(out, full)
-                if gone != "armed":   # (a missing armed line is said in words, which hold "armed")
-                    self.assertNotIn(gone, out)
+                self.assertEqual(self.blocks(list(n.values()))[0]["missing"], [gone])
+                self.assertRegex(self.text(list(n.values())), gone + r"\s+NO LINE")
 
     def test_no_sound_line_or_a_failed_sound(self):
         n = normal()

@@ -46,6 +46,7 @@
 #define alarm_ring_hide            t_ring_hide
 #define alarm_ring_visible         t_ring_visible
 #define alarm_ring_message         t_ring_message
+#define alarm_trace_volume         t_volume      // the real one reads this PC's speakers
 // private names: the test never touches the running program's ownership
 #define OWNER_MUTEX                L"Local\\Aimon.AlarmOwner.test"
 #define OWNER_REQUEST              L"Local\\Aimon.AlarmOwnerRequest.test"
@@ -59,7 +60,8 @@ static void t_filetime(FILETIME *ft);
 static BOOL t_input(LASTINPUTINFO *lii);
 static int t_sounds;
 static int t_loud;                        // a looped sound plays
-static BOOL t_sound(LPCWSTR s, HMODULE m, DWORD f) { (void)m; (void)f; t_loud = s != NULL; t_sounds += s != NULL; return TRUE; }
+static BOOL t_sound_fail;                 // Windows refuses the sound
+static BOOL t_sound(LPCWSTR s, HMODULE m, DWORD f) { (void)m; (void)f; t_loud = s != NULL; t_sounds += s != NULL; return !s || !t_sound_fail; }
 #define GetTickCount               t_tick
 #define GetSystemTimeAsFileTime    t_filetime
 #define GetLastInputInfo           t_input
@@ -287,11 +289,236 @@ static const char *last_act(void) { return g_njobs ? g_jobs[g_njobs - 1].act : "
 
 static void real_player_smoke(void);
 
+// ---------------------------------------------------------------------------
+// The morning-after trail (aimon_alarm_trace.c): every step of a ring is a line, so the step that broke is the one with no line.
+
+static WCHAR t_trace[MAX_PATH];
+
+void t_volume(long long now_ms, const char *id, long long fire) { alarm_trace(now_ms, "volume", id, fire, "pct=60 mute=0"); }
+
+// The steps written for one due time, "armed,awake,..." in the order written; `detail`: only the step `only` with it counts.
+static const char *trail(long long fire, const char *only, const char *detail)
+{
+    static char out[600], buf[16384];
+    char want[24];
+    DWORD n = 0;
+    HANDLE f;
+    char *line, *end;
+
+    CHECK(alarm_trace_flush(5000));
+    out[0] = 0;
+    f = CreateFileW(t_trace, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return out;
+    ReadFile(f, buf, sizeof(buf) - 1, &n, NULL);
+    CloseHandle(f);
+    buf[n] = 0;
+    ll_str(want, fire);
+    for (line = buf; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+        char *field[7], *p = line;
+        int k;
+        *end = 0;
+        for (k = 0; k < 7; ++k) {
+            field[k] = p;
+            p = p ? strchr(p, '\t') : NULL;
+            if (p) *p++ = 0;
+        }
+        CHECK(field[6] != NULL && p == NULL);   // seven fields
+        if (!field[6] || strcmp(field[5], want) != 0) continue;
+        if (only && (strcmp(field[3], only) != 0 || !strstr(field[6], detail))) continue;
+        if (strlen(out) + strlen(field[3]) + 2 >= sizeof(out)) break;
+        if (out[0]) strcat(out, ",");
+        strcat(out, field[3]);
+    }
+    return out;
+}
+#define SAID(fire, step, detail) (trail(fire, step, detail)[0] != 0)
+
+static void trail_fresh(void)
+{
+    fresh();
+    CHECK(alarm_trace_flush(5000));
+    DeleteFileW(t_trace);
+    g_hear = FALSE;
+    g_narmed_told = 0;
+    ZeroMemory(g_seen, sizeof(g_seen));
+    strcpy(g_acct, "test");
+    t_sound_fail = FALSE;
+}
+
+static void trail_tests(void)
+{
+    long long at, later;
+    WCHAR old[MAX_PATH + 4];
+
+    // a normal ring: each step, once
+    trail_fresh();
+    at = t_now + 25000;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    trace_armed(TRUE, TRUE);
+    trace_armed(TRUE, TRUE);   // no change, no line
+    go(25000);
+    go(1000);
+    t_alarm_card_click(0);
+    CHECK(strcmp(trail(at, NULL, ""), "armed,awake,sound,volume,end") == 0);
+    CHECK(SAID(at, "armed", "task=ok wake=1") && SAID(at, "awake", "late=0") && SAID(at, "sound", "ok=1") && SAID(at, "end", "act=stop"));
+
+    // the Windows task could not be set; then the alarm leaves the list before its time
+    trail_fresh();
+    at = t_now + 3600000;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    trace_armed(FALSE, FALSE);
+    list("auto", "alarm", 0, 2, at + 86400000LL, 0, 1, 1);
+    trace_armed(TRUE, FALSE);
+    CHECK(strcmp(trail(at, NULL, ""), "armed,disarmed") == 0 && SAID(at, "armed", "task=failed wake=0"));
+
+    // never woken: armed is all there is
+    trail_fresh();
+    at = t_now + 3600000;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    trace_armed(TRUE, TRUE);
+    CHECK(strcmp(trail(at, NULL, ""), "armed") == 0);
+
+    // Windows refused the sound
+    trail_fresh();
+    t_sound_fail = TRUE;
+    at = t_now;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    CHECK(SAID(at, "sound", "ok=0") && !SAID(at, "sound", "ok=1"));
+    t_alarm_card_click(0);
+    t_sound_fail = FALSE;
+
+    // 다시 알림, nobody there, and stopped on another device
+    trail_fresh();
+    at = t_now;
+    list("all", "alarm", 0, 1, at, at + 86400000LL, 1, 1);
+    go(0);
+    t_alarm_card_click(1);
+    CHECK(SAID(at, "end", "act=snooze"));
+    trail_fresh();
+    at = t_now;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    go(180000);
+    CHECK(SAID(at, "end", "act=auto"));
+    trail_fresh();
+    at = t_now;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    go(0);
+    list("auto", "alarm", 0, 1, at + 86400000LL, 0, 1, 1);
+    go(1000);
+    CHECK(SAID(at, "end", "act=elsewhere"));
+
+    // the phone's
+    trail_fresh();
+    at = t_now;
+    list("phone", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    CHECK(strcmp(trail(at, NULL, ""), "awake,phone") == 0);
+
+    // the PC came back too late: over an hour (no card), and 20 minutes (a card says missed)
+    trail_fresh();
+    at = t_now - 2 * 3600000LL;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    CHECK(strcmp(trail(at, NULL, ""), "awake,end") == 0 && SAID(at, "awake", "late=7200000") && SAID(at, "end", "act=missed late=7200000"));
+    trail_fresh();
+    at = t_now - 20 * 60000LL;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    g_hear = TRUE; g_hear_tries = g_tries - 1; g_hear_since = GetTickCount();   // the server has been heard
+    go(0);
+    CHECK(strcmp(trail(at, NULL, ""), "awake,end") == 0 && SAID(at, "end", "act=missed late=1200000"));
+
+    // seen due, then gone from the list while this PC still asked the server
+    trail_fresh();
+    at = t_now - 30000;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    go(1000);
+    CHECK(!t_alarm_ringing() && strcmp(trail(at, NULL, ""), "awake") == 0);   // once
+    list("pc", "alarm", 0, 2, at + 86400000LL, 0, 0, 0);
+    go(1000);
+    CHECK(strcmp(trail(at, NULL, ""), "awake,end") == 0 && SAID(at, "end", "act=dropped"));
+
+    // due while another rings
+    trail_fresh();
+    at = t_now + 1000;
+    later = at + 1000;
+    list2(at, later);
+    go(1000);
+    go(1000);
+    CHECK(SAID(later, "awake", "busy=1") && !SAID(later, "sound", "ok=") && !SAID(at, "awake", "busy=1"));
+    t_alarm_card_click(0);
+    CHECK(SAID(later, "sound", "ok=1"));
+    t_alarm_card_click(0);
+    CHECK(strcmp(trail(later, NULL, ""), "awake,sound,volume,end") == 0);
+
+    // a hard alarm moves to its newer time while it rings
+    trail_fresh();
+    at = t_now;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    g_al[0].hard = 1; g_al[0].live = at;
+    go(0);
+    go(61 * 60000);
+    later = t_now;
+    g_al[0].live = later;
+    g_al[0].nf = 0;
+    go(1000);
+    CHECK(SAID(at, "sound", "hard=1") && SAID(at, "end", "act=moved") && SAID(later, "sound", "ok=1"));
+    t_alarm_card_click(0);
+    CHECK(SAID(later, "end", "act=stop"));
+
+    // a trail that cannot be written costs no ring
+    trail_fresh();
+    {
+        WCHAR dir[MAX_PATH];
+        GetTempPathW(MAX_PATH, dir);
+        SetEnvironmentVariableW(L"AIMON_ALARM_TRACE", dir);   // a folder: no file opens there
+        at = t_now;
+        list("pc", "alarm", 0, 1, at, 0, 0, 0);
+        go(0);
+        CHECK(t_alarm_ringing() && t_loud);
+        t_alarm_card_click(0);
+        CHECK(!t_alarm_ringing() && alarm_trace_flush(5000));
+        SetEnvironmentVariableW(L"AIMON_ALARM_TRACE", t_trace);
+    }
+
+    // over 256 KB the file becomes .1
+    trail_fresh();
+    {
+        static char fill[300 * 1024];
+        DWORD n;
+        HANDLE f = CreateFileW(t_trace, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        memset(fill, 'x', sizeof(fill));
+        WriteFile(f, fill, sizeof(fill), &n, NULL);
+        CloseHandle(f);
+        lstrcpyW(old, t_trace);
+        lstrcatW(old, L".1");
+        DeleteFileW(old);
+        alarm_trace(t_now, "suspend", NULL, 0, NULL);
+        CHECK(SAID(0, "suspend", "-") && GetFileAttributesW(old) != INVALID_FILE_ATTRIBUTES);
+        DeleteFileW(old);
+    }
+
+    // Aimon quits while it rings (last: the engine is gone after it)
+    trail_fresh();
+    at = t_now;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    t_alarm_stop(GetTickCount() + 2000);
+    CHECK(SAID(at, "end", "act=quit"));
+    DeleteFileW(t_trace);
+}
+
+
 int main(void)
 {
     long long at;
     int i;
 
+    GetTempPathW(MAX_PATH - 40, t_trace);
+    lstrcatW(t_trace, L"aimon_alarm_test_trace.log");
+    SetEnvironmentVariableW(L"AIMON_ALARM_TRACE", t_trace);   // first: never the real trail
     tone_init();
     GetTempPathW(MAX_PATH - 32, t_ini);
     lstrcatW(t_ini, L"aimon_alarm_test.ini");
@@ -1412,6 +1639,7 @@ int main(void)
         }
         free(w);
     }
+    trail_tests();
     {
         WCHAR path[APP_PATH_MAX];
         if (alarms_path(path, APP_PATH_MAX)) DeleteFileW(path);
