@@ -200,8 +200,8 @@ eq(set(a.id, { skipNext: 0 }).fires[0], kst(2026, 12, 14, 8), 'the skip taken ba
 set(a.id, { skipNext: 1 });
 eq([set(a.id, { t: '09:00' }).skip, get(a.id).fires[0]], [0, kst(2026, 12, 14, 9)], 'a new time clears the skip');
 set(a.id, { skipNext: 1 }); eq(set(a.id, { days: 127 }).skip, 0, 'new days clear it');
-set(a.id, { skipNext: 1 }); eq(set(a.id, { hol: 1 }).skip, 0, 'hol clears it');
-set(a.id, { skipNext: 1 }); eq(set(a.id, { label: 'x' }).skip, kst(2026, 12, 12, 9), 'a label keeps it');
+set(a.id, { skipNext: 1 }); eq(set(a.id, { hol: 1 }).skip, kst(2026, 12, 12, 9), 'the holiday switch keeps it');
+eq(set(a.id, { label: 'x' }).skip, kst(2026, 12, 12, 9), 'a label keeps it');
 eq(set(a.id, { on: 0 }).fires, []);
 del(a.id);
 [a] = add(kim.pc, { alarm: { t: '08:00', days: 127, hol: 1 } });
@@ -508,11 +508,13 @@ eq([item(pv, pHard).pause, item(pv, pHard).live, item(pv, pHard).fires[0]], [0, 
 setNow(kst(2026, 11, 4, 6, 31));
 eq(item(dev(pauseAcc.pc, 'alarms'), pHard).live, kst(2026, 11, 4, 6, 30), 'and it rings that morning');
 dev(pauseAcc.pc, 'alarmDone', { req: req(), id: pHard, at: kst(2026, 11, 4, 6, 30), act: 'stop' });
-// a skip inside a pause goes with it; an edit of the time or a switch on ends a pause
+// a ring left out one by one stays out through a pause; an edit of the time or a switch on ends a pause
 setNow(kst(2026, 11, 4, 12, 0));
 pSet(p7, { skipNext: 1, skipAt: kst(2026, 11, 5, 7) });
 pSet(p7, { pauseTo: '2026-11-08' });
-eq(item(pSet(p7, { pauseTo: '' }), p7).fires[0], kst(2026, 11, 5, 7), '다시 켜기 brings the skipped ring back too');
+pv = pSet(p7, { pauseTo: '' });
+eq([item(pv, p7).skip, item(pv, p7).fires[0]], [kst(2026, 11, 5, 7), kst(2026, 11, 6, 7)], '다시 켜기 of the pause: the skipped ring stays out');
+eq(item(pSet(p7, { skipNext: 0 }), p7).fires[0], kst(2026, 11, 5, 7), 'until its own 되돌리기');
 pSet(p7, { pauseTo: '2026-11-08' });
 eq([item(pSet(p7, { t: '07:10' }), p7).pause, item(dev(pauseAcc.pc, 'alarms'), p7).fires[0]], [0, kst(2026, 11, 5, 7, 10)], 'a new time ends the pause');
 pSet(p7, { t: '07:00' });
@@ -545,5 +547,87 @@ for (const [doIt, undo] of [[{ skipNext: 1 }, { skipNext: 0 }], [{ pauseTo: '202
   pSet(p7, doIt); pv = pSet(p7, undo);
   eq(item(pv, p7).fires.slice(0, 5), [6, 7, 8, 9, 10].map(d => kst(2026, 11, d, 7)), 'undo ' + JSON.stringify(undo));
 }
+
+/* ------------------------------------------------ pressed offline, sent later (`w`): it counts from the press, the last press wins */
+const lateAcc = account('late', 'late@example.com', ['pc', 'android']);
+const lSet = (id, patch, w, tz) => dev(lateAcc.phone, 'alarmSet', { req: req(), id, patch, w, tz });
+const lOff = a => dev(lateAcc.phone, 'alarmOff', Object.assign({ req: req() }, a));
+const lAdd = alarm => dev(lateAcc.phone, 'alarmAdd', { req: req(), alarm }).id;
+const lView = () => dev(lateAcc.phone, 'alarms');
+const fires = (v, id, n = 3) => item(v, id).fires.slice(0, n);
+setNow(kst(2026, 11, 9, 6, 50));   // a Monday
+const l7 = lAdd({ t: '07:00', days: 127 }), lHard = lAdd({ t: '07:01', days: 127, hard: 1 });
+let t0 = clock;
+later(5000);
+lOff({ on: 1, to: '2026-11-16', w: t0 });
+let lv = lOff({ on: 0, w: t0 + 2000 });
+eq([lv.off, fires(lv, l7, 1)], [0, [kst(2026, 11, 9, 7)]], '오늘 끄기 and its 되돌리기, both 5 s late: back on');
+lv = lOff({ on: 1, to: '2026-11-16', w: t0 + 1000 });
+eq([lv.off, lv.stored, lv.reason], [0, false, 'stale'], 'an 오늘 끄기 pressed before that 되돌리기 is over');
+// off at 6:50, the phone has a network again at 7:03: 7:00 is not late, a hard one is not live
+t0 = clock; setNow(kst(2026, 11, 9, 7, 3));
+eq([fires(lView(), l7, 1), item(lView(), lHard).live], [[kst(2026, 11, 9, 7)], kst(2026, 11, 9, 7, 1)], 'unanswered until the press arrives');
+lv = lOff({ on: 1, w: t0 });
+eq([lv.off, fires(lv, l7, 1), item(lv, lHard).live], [kst(2026, 11, 10), [kst(2026, 11, 10, 7)], 0], 'all off before 7:00 holds 7:00 back');
+lv = lOff({ on: 0 });
+eq([lv.off, fires(lv, l7, 1), item(lv, lHard).live], [0, [kst(2026, 11, 10, 7)], 0], 'back on after it: the rings it left out stay out');
+// the same three ways for one alarm: a skip, a pause, a day-old pause
+setNow(kst(2026, 11, 10, 7, 3)); t0 = kst(2026, 11, 10, 6, 50);
+lv = lSet(l7, { skipNext: 1, skipAt: kst(2026, 11, 10, 7) }, t0);
+eq([lv.stored !== false, fires(lv, l7, 1), item(lv, l7).skip], [true, [kst(2026, 11, 11, 7)], 0], '오늘만 끄기 sent after the ring');
+lv = lSet(lHard, { pauseTo: '2026-11-12' }, t0);
+eq([item(lv, lHard).live, fires(lv, lHard, 1)], [0, [kst(2026, 11, 12, 7, 1)]], 'a pause sent after the ring');
+lv = lSet(lHard, { pauseTo: '' }, t0 + MIN);
+eq([item(lv, lHard).live, item(lv, lHard).pause], [kst(2026, 11, 10, 7, 1), 0], 'its 다시 켜기 pressed before the ring: the phone rings, so it does here');
+setNow(kst(2026, 11, 13, 12, 0));
+lv = lSet(lHard, { pauseTo: '2026-11-12' }, t0 + 2 * MIN);
+eq([lv.stored !== false, item(lv, lHard).pause, item(lv, lHard).live], [true, 0, kst(2026, 11, 13, 7, 1)], 'a pause sent after its end holds back only its own days');
+dev(lateAcc.phone, 'alarmDone', { req: req(), id: lHard, at: kst(2026, 11, 13, 7, 1), act: 'stop' });
+// an edit made elsewhere after the press wins
+lSet(l7, { t: '07:05' }); later(MIN);
+lv = lSet(l7, { pauseTo: '2026-11-20' }, clock - 2 * MIN);
+eq([lv.stored, lv.reason, item(lv, l7).pause], [false, 'stale', 0], 'a pause pressed before the time was changed');
+// one ring after another left out, each 되돌리기 its own
+const d = n => kst(2026, 11, n, 7, 5);
+lv = lSet(l7, { skipNext: 1, skipAt: d(14) }); lv = lSet(l7, { skipNext: 1, skipAt: d(15) });
+eq([fires(lv, l7, 1), item(lv, l7).skip, item(lv, l7).skips], [[d(16)], d(14), [d(14), d(15)]], 'two rings left out');
+eq(lSet(l7, { skipNext: 1, skipAt: d(17) }).reason, 'stale', 'not the one after the next');
+eq(lSet(l7, { skipNext: 1, skipAt: d(15) }).stored !== false, true, 'left out already: no complaint');
+eq(fires(lSet(l7, { skipNext: 0, skipAt: d(15) }), l7), [d(15), d(16), d(17)], '되돌리기 of the second');
+lSet(l7, { skipNext: 1, skipAt: d(15) });
+eq(fires(lSet(l7, { skipNext: 0 }), l7), [d(14), d(15), d(16)], '되돌리기 with no time takes all back');
+// all off through the 15th, then the ring after it: back on brings the days before it back
+lOff({ on: 1, to: '2026-11-15' }); lSet(l7, { skipNext: 1, skipAt: d(15) });
+eq(fires(lOff({ on: 0 }), l7), [d(14), d(16), d(17)], 'only the ring named is out');
+lSet(l7, { skipNext: 0 });
+// a document from before the list
+const oldDoc = env.read_(env.docKey_(lateAcc.aid, 'alarms'));
+oldDoc.value.items.forEach(x => { if (x.id === l7) { delete x.skips; x.skip = d(14); } });
+env.write_(env.docKey_(lateAcc.aid, 'alarms'), oldDoc);
+eq([item(lView(), l7).skip, fires(lView(), l7, 1)], [d(14), [d(15)]], 'a skip stored by the server before this one');
+lSet(l7, { skipNext: 0 });
+// a one-time alarm: off and back, late or on a trip
+const lOnce = lAdd({ at: kst(2026, 11, 13, 13) });
+t0 = clock; setNow(kst(2026, 11, 13, 14, 30));
+lSet(lOnce, { skipNext: 1, skipAt: kst(2026, 11, 13, 13) }, t0); lv = lSet(lOnce, { skipNext: 0 }, t0 + 1000);
+eq(fires(lView(), lOnce), [], 'off and back, both sent after its time: never tomorrow');
+eq(item(lView(), lOnce).on, 0, 'and it is over');
+const lTrip = lAdd({ at: kst(2026, 11, 14, 9) });
+lSet(lTrip, { skipNext: 1, skipAt: kst(2026, 11, 14, 9) }, undefined, 'America/New_York');
+lv = lSet(lTrip, { skipNext: 0 }, undefined, 'America/New_York');
+eq([lv.tz, fires(lv, lTrip), fires(lv, l7, 1)], ['Asia/Seoul', [kst(2026, 11, 14, 9)], [d(14)]], '되돌리기 of a one-time alarm on a trip moves nothing');
+lSet(l7, { on: 0 }, undefined, 'America/New_York'); lv = lSet(l7, { on: 1 }, undefined, 'America/New_York');
+eq([lv.tz, fires(lv, l7, 1)], ['Asia/Seoul', [d(14)]], 'nor does the switch');
+// the switch itself, pressed offline
+const lNow = lAdd({ at: kst(2026, 11, 13, 15) });
+lSet(lNow, { on: 0 });
+t0 = clock; setNow(kst(2026, 11, 13, 15, 3));
+lv = lSet(lNow, { on: 1 }, t0);
+eq([item(lv, lNow).at, fires(lv, lNow)], [kst(2026, 11, 13, 15), [kst(2026, 11, 13, 15)]], 'switched on before its time, sent after it: it rang here, the answer is still to come');
+eq(lSet(lNow, { on: 0 }, t0 - MIN).reason, 'stale', 'an off pressed before that on changes nothing');
+eq(item(lSet(lNow, { on: 0 }), lNow).fires, [], 'off');
+// an 오늘 끄기 that names no day (an older build) never shortens a longer one
+lOff({ on: 1, to: '2026-11-20' });
+eq([lOff({ on: 1 }).off, lOff({ on: 1, to: '2026-11-15' }).off], [kst(2026, 11, 20), kst(2026, 11, 15)], 'only a named day shortens it');
 
 console.log('alarms test: ' + checks + ' checks passed');
