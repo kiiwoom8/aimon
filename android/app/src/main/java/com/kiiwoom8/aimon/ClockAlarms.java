@@ -275,9 +275,12 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (Build.VERSION.SDK_INT >= 31 && am != null && !am.canScheduleExactAlarms()) bits |= 2;
         if (Build.VERSION.SDK_INT >= 34 && nm != null && !nm.canUseFullScreenIntent()) bits |= 4;
         if (nm != null) {
-            android.app.NotificationChannel ch = nm.getNotificationChannel(AlarmRing.CHANNEL);
-            android.app.NotificationChannelGroup g = ch == null || ch.getGroup() == null ? null : nm.getNotificationChannelGroup(ch.getGroup());
-            if (ch != null && (ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE || (g != null && g.isBlocked()))) bits |= 8;
+            for (String id : new String[] {AlarmRing.CHANNEL, AlarmRing.CHANNEL_LOUD}) {   // the full-screen ring needs HIGH; the fallback sound is the loud one
+                android.app.NotificationChannel ch = nm.getNotificationChannel(id);
+                android.app.NotificationChannelGroup g = ch == null || ch.getGroup() == null ? null : nm.getNotificationChannelGroup(ch.getGroup());
+                if (ch != null && (ch.getImportance() < android.app.NotificationManager.IMPORTANCE_HIGH || (g != null && g.isBlocked())))
+                    bits |= id.equals(AlarmRing.CHANNEL) ? 8 : 16;
+            }
         }
         return bits;
     }
@@ -292,7 +295,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if ((bits & 1) != 0) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg));
         if ((bits & 2) != 0) warning(Tx.t("AQ_WARN_EXACT"), new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri));
         if ((bits & 4) != 0) warning(Tx.t("AQ_WARN_FULL"), new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, uri));
-        if ((bits & 9) == 8) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmRing.CHANNEL));
+        if ((bits & 1) == 0 && (bits & 8) != 0) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmRing.CHANNEL));
+        if ((bits & 1) == 0 && (bits & 16) != 0) warning(Tx.t("AQ_WARN_NOTIF"), new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmRing.CHANNEL_LOUD));
     }
 
     private void warning(String words, Intent setting) {
@@ -337,6 +341,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         long now = System.currentTimeMillis();
         s.append(offUntil).append('|').append(loadFailed).append('|').append(openId).append('|').append(deleting == null ? "" : deleting.id).append('|').append(adding)
                 .append('|').append(blocked()).append('|').append(Alarms.dayKey(now, 0));
+        for (String o : new java.util.TreeSet<>(offNew)) s.append('|').append(o);
         if (items == null) return s.append("|null").toString();
         for (Alarms.Item it : items) {
             s.append('|').append(it.id).append(',').append(it.t).append(',').append(it.days).append(',').append(it.on).append(',').append(it.label)
@@ -687,7 +692,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         boolean repeats = it.days != 0, paused = paused(it, now);
         long nearest = leftOutAt(it, now);
         if (it.on && repeats && !paused && offUntil == 0 && at > 0) { words.add(justLabel(at, offset, now)); acts.add(() -> skipNext(it, at)); }
-        if (nearest > 0) { words.add(Tx.t("AL_UNDO")); acts.add(() -> unskip(it.id, nearest)); }
+        if (nearest > 0) { words.add(Tx.t("AL_UNDO") + " (" + dayText(nearest, offset, now) + " " + clockOf(nearest) + ")"); acts.add(() -> unskip(it.id, nearest)); }
         if (it.on && repeats) { words.add(Tx.t("AQ_ASK_DAYS")); acts.add(() -> pickDays(Tx.t("AQ_ASK_DAYS"), false, to -> pause(it, to))); }
         if (paused) { words.add(Tx.t("AL_OFF_BACK")); acts.add(() -> pause(it, "")); }
         if (it.on && repeats) { words.add(Tx.t("AQ_ASK_ALWAYS")); acts.add(() -> setOn(it, false)); }

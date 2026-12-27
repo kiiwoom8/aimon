@@ -263,7 +263,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
                 if (why != null && alarms != null && !ended) alarms.addFailed(why);
                 if (why == null) sayRing(null, hhmm, before);
-                if (why == null && alarms != null && !ended) alarms.noticeAllOff("");   // decision 6: a new alarm while all alarms are off
+                if (why == null && alarms != null && !ended) alarms.noticeAllOff(newIdAt(hhmm, before));   // decision 6: a new alarm while all alarms are off
             });
         } catch (Exception ignored) { /* plain values */ }
     }
@@ -335,9 +335,16 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
                 if (why != null && alarms != null && !ended) alarms.addFailed(why);
                 if (why == null) sayRing(null, hhmm, before);
-                if (why == null && alarms != null && !ended) alarms.noticeAllOff("");   // decision 6: a new alarm while all alarms are off
+                if (why == null && alarms != null && !ended) alarms.noticeAllOff(newIdAt(hhmm, before));   // decision 6: a new alarm while all alarms are off
             });
         } catch (Exception ignored) { /* plain values */ }
+    }
+
+    /** the id of the alarm just added at `hhmm` (not in `before`), or "" when the kept list does not show it yet */
+    private String newIdAt(String hhmm, java.util.Set<String> before) {
+        Alarms.View v = ended ? null : Alarms.cached(this);
+        if (v != null) for (Alarms.Item it : v.items) if (it.t.equals(hhmm) && !before.contains(it.id)) return it.id;
+        return "";
     }
 
     @Override public void openSetting(Intent setting) {
