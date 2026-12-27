@@ -43,14 +43,14 @@ Who: S server, P phone, C PC, W web page. Texts are the rows `AQ_*` (phone), `T_
 
 | # | Improvement | Where | Checked by (alarm30 at e8e974a) |
 |---|---|---|---|
-| 1 | One touch on a repeating alarm's row turns off just its next ring | P C W | server `alarms_test` skip; phone `skipOneRing`; PC `alarm_test` skip |
+| 1 | One touch on a repeating alarm's row turns off just its next ring | P C W | server `alarms_test` skip; phone `skipOneRing`, `skipPressedAfterItsRingIsStaleAndTomorrowStays` (d060309); PC `alarm_test` skip |
 | 2 | The button names the real day: 오늘만 / 내일만 / 수요일만 끄기 | P C W | open: button text not tested |
 | 3 | An undo bar at once, saying what rings next | P C W | partial: PC unskip check only |
 | 4 | The row shows the ring left out struck through, the next ring and 되돌리기 until that time passes | P C W | open |
 | 5 | Switching a repeating alarm off asks: just this day / some days / keep it off | P C W | open |
 | 6 | One alarm off for 3 days, a week or until a picked date; it comes back by itself | S P C W | server pause checks; phone `pauseHoldsRingsUntilTheDay` |
 | 7 | A paused row says from which day and time it rings again, with 다시 켜기 (its switch does the same) | P C W | partial: server pause checks; the row text not tested |
-| 8 | All alarms off for today, through tomorrow, 3 days, a week or until a date | S P C W | server all-off checks; phone `allOffThenBackOn`, `offWithNoDateEndsAtMidnight`; PC `alarm_test` offday |
+| 8 | All alarms off for today, through tomorrow, 3 days, a week or until a date | S P C W | server all-off checks; phone `allOffThenBackOn`, `offWithNoDateEndsAtMidnight`, `newAlarmWhileAllOffRingsAfterTheOff`, `newAlarmAfterAllOffComesBackWithTheRest` (d060309); PC `alarm_test` offday |
 | 9 | The all-off bar names the first ring after it | P C W | open |
 | 10 | A headline at the top: the next alarm and the time left | P C W | open |
 | 11 | 끄기 on the headline turns off just that ring | P C W | open |
