@@ -282,10 +282,15 @@ function alBack(id) {
   if (!i) return;
   var patch = i.on && alPaused(i, now) ? { pauseTo: '' } : { on: 1 };
   alSet(id, patch, function () {
-    if (alOffUntil(alNow())) say(alOffText(alNow()));   // it stays silent with all the others: say so
+    if (alOffUntil(alNow())) alSayOff();
     else alSayRing(id);
     alSeen(id);
   });
+}
+/* a save or switch-on under all-off stays silent too: say so, with 다시 켜기 (rows have none) */
+function alSayOff() {
+  sayUndo(alOffText(alNow()), function () { alAllOff(0); });
+  $('undoBtn').textContent = t('다시 켜기');
 }
 /* all alarms: to '' = today only (which never shortens a longer window) */
 function alAllOff(on, to) {
@@ -581,7 +586,7 @@ function alSave(then, leave) {
       else { alEndEdit(); alSeen(saved); }
     } else alDraw();
     var got = alFind(saved);
-    if (ring && got && got.on && got.kind !== 'timer' && alOffUntil(alNow())) say(alOffText(alNow()));
+    if (ring && got && got.on && got.kind !== 'timer' && alOffUntil(alNow())) alSayOff();
     else if (!ring || !alSayRing(saved)) say(t('저장했어요.'));
   }, fail = function () { al.adding = false; alBusy(false); };
   al.adding = true; alBusy(true);
@@ -840,7 +845,7 @@ function alAdd(key, o) {
   if (al.adding) return;
   al.adding = true; o.tz = AL_TZ; alDraw();
   var end = function () { al.adding = false; alDraw(); };
-  alCall('alarmAdd', key, o, function () { end(); say(o.alarm && o.alarm.kind !== 'timer' && alOffUntil(alNow()) ? alOffText(alNow()) : t('알람을 맞췄어요.')); }, end);
+  alCall('alarmAdd', key, o, function () { end(); if (o.alarm && o.alarm.kind !== 'timer' && alOffUntil(alNow())) alSayOff(); else say(t('알람을 맞췄어요.')); }, end);
 }
 /* 알람 추가: the editor with a new alarm; nothing is made until its 저장 */
 $('alarmNew').addEventListener('click', function () { if (al.editing === 'new') alSave(alEndEdit); else alEdit('new'); });   // pressed again it closes, keeping a changed new alarm
