@@ -44,6 +44,9 @@ One list, first on the alarm tab of the phone, the PC and the web page, of what 
 - Code: `ClockAlarms.mutedToday`, `aimon_clock.c` `muted_today`, `server/alarms.html` `alMutedToday`. Checks: `AlarmTouchTest.todaysMutedAlarmIsListedComesBackAndIsGoneTheNextDay`,
   `clock_preview` (오늘 꺼 둔 알람), `modules_web_test` `muted_today`: turned off, listed, back on, gone the next day.
 
+Lesson (CI, 7784bee): `ClockSheetTest` finds the rows by their position in the alarm tab's scroll column, so a view added above
+them moves that index. No Android SDK here: before a push that adds one, search `androidTest` for `getChildAt`.
+
 ## The phone's side (`Alarms.java`)
 
 `Alarms.quiet(ctx, fn, arg)` with `skipArg(id, at)`, `unskipArg(id, at)` (`at` 0 = all), `pauseArg(id, to)`, `offArg(to)`, `offArg(on)`, `onArg(id, on)` (it adds `w`): the kept view changes, AlarmManager is set

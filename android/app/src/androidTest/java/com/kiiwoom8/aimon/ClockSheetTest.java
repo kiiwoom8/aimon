@@ -390,7 +390,7 @@ public class ClockSheetTest {
             tap(s, last);
             layout(s, 1080, 1600);
             View box = find(s, last);
-            View rows = ((ViewGroup) scroll.getChildAt(0)).getChildAt(2);   // under the warnings and the top bar, in the same scroll
+            View rows = ((ViewGroup) scroll.getChildAt(0)).getChildAt(3);   // under the warnings, the top bar and the today-off list, in the same scroll
             assertTrue("the top bar scrolls with the rows", rows.getTop() > 0);
             while (box.getParent() != rows) box = (View) box.getParent();
             int top = rows.getTop() + box.getTop(), bottom = rows.getTop() + box.getBottom();
@@ -405,7 +405,7 @@ public class ClockSheetTest {
             tap(s, Tx.t("CK_FOLD"));
             layout(s, 1080, 1600);
             View row = find(s, last);
-            rows = ((ViewGroup) scroll.getChildAt(0)).getChildAt(2);
+            rows = ((ViewGroup) scroll.getChildAt(0)).getChildAt(3);
             while (row.getParent() != rows) row = (View) row.getParent();
             assertTrue("the closed row is in view", rows.getTop() + row.getTop() >= scroll.getScrollY()
                     && rows.getTop() + row.getBottom() <= scroll.getScrollY() + scroll.getHeight());
