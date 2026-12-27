@@ -36,7 +36,7 @@ import android.provider.Settings;
    notification alone rings (a looping alarm sound of its own channel), and its buttons answer without this service.
    Everything here runs on the main thread except the network read. */
 public class AlarmRing extends Service {
-    static final String CHANNEL = "alarm", CHANNEL_LOUD = "alarm_loud", CHANNEL_AFTER = "alarm_after";
+    static final String CHANNEL = "alarm", CHANNEL_LOUD = "alarm_loud";
     static final int NOTE_RING = 7420;
     private static final int NOTE_AFTER = 7451;   // the id of 오늘 끄기's answer (Alarms NOTE_SKIPPED): its answer takes this notice's place
     private static final int RC_REST = 7427;
@@ -162,14 +162,22 @@ public class AlarmRing extends Service {
         if (id == null || id.isEmpty() || (id.equals(lastId) && Math.abs(at - lastAt) <= Alarms.SAME_MS)) return;
         lastId = id;
         lastAt = at;
+        boolean timer = isTimer(app, id);   // before complete() changes the view
         Alarms.complete(app, id, at, act, mission, mins);
-        stopped(app, act, id, at);
+        stopped(app, act, id, at, timer);
+    }
+
+    /** the ring's item is a timer (a timer's stop gets no notice about the next alarm) */
+    private static boolean isTimer(Context app, String id) {
+        Alarms.View v = Alarms.cached(app);
+        Alarms.Item it = v == null ? null : v.find(id);
+        return it != null && it.timer();
     }
 
     /** after 끄기 (the user's stop, not a timeout or a snooze): one notice says what rings next, and when some other alarm rings
      *  still today, 오늘 남은 알람 N개도 끄기 turns them all off (AlarmReceiver OFF: the same call as 오늘 끄기 in the list) */
-    private static void stopped(Context app, String act, String id, long at) {
-        if (!"stop".equals(act)) return;
+    private static void stopped(Context app, String act, String id, long at, boolean timer) {
+        if (!"stop".equals(act) || timer) return;
         try {
             Alarms.View v = Alarms.cached(app);
             if (v == null) return;
@@ -188,18 +196,24 @@ public class AlarmRing extends Service {
                     : Tx.t("AQ_NEXT_IS", ClockAlarms.dayText(next.at, v.offset, now),
                     android.text.format.DateFormat.getTimeFormat(app).format(new java.util.Date(next.at - v.offset)));
             NotificationManager nm = app.getSystemService(NotificationManager.class);
-            NotificationChannel ch = new NotificationChannel(CHANNEL_AFTER, Tx.t("AL_CHANNEL"), NotificationManager.IMPORTANCE_DEFAULT);
+            // the upcoming-alarm channel (Alarms.upcomingChannel's id and name, the same one): no second row in the settings
+            NotificationChannel old = nm.getNotificationChannel(Alarms.CHANNEL_UPCOMING);
+            NotificationChannel ch = new NotificationChannel(Alarms.CHANNEL_UPCOMING, Tx.t("AL_CH_UPCOMING"),
+                    old != null && old.getImportance() == NotificationManager.IMPORTANCE_NONE
+                            ? NotificationManager.IMPORTANCE_NONE : NotificationManager.IMPORTANCE_DEFAULT);
             ch.setSound(null, null);
             ch.enableVibration(false);
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
-            Notification.Builder b = new Notification.Builder(app, CHANNEL_AFTER).setSmallIcon(R.drawable.ic_tailmon)
+            Notification.Builder b = new Notification.Builder(app, Alarms.CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
                     .setContentTitle(when).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(60000L);
             if (rest > 0) {
                 Intent off = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.OFF).putExtra("device", Account.device(app));
                 b.addAction(Alarms.action(app, Tx.t("AQ_REST_OFF", rest), PendingIntent.getBroadcast(app, RC_REST, off,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
             }
+            // the same id as a skip's or 오늘 끄기's answer: its pref says a notice of that kind is up, which this one replaces
+            Account.cache(app).edit().putString("alarmsAnswer", "").apply();
             nm.notify(NOTE_AFTER, b.build());
         } catch (RuntimeException ignored) { /* notifications are off */ }
     }
@@ -309,8 +323,9 @@ public class AlarmRing extends Service {
         changed();
         final Context app = getApplicationContext();
         if (act != null) {
+            boolean timer = isTimer(app, id);
             Alarms.complete(app, id, at, act, mission, mins);
-            stopped(app, act, id, at);
+            stopped(app, act, id, at, timer);
             if (last) {   // the third time nobody answered: the phone says it was missed
                 Alarms.View v = Alarms.cached(app);
                 Alarms.Item it = v == null ? null : v.find(id);

@@ -363,7 +363,7 @@ static void alarms_parse(char *text)
             g_missed[g_nmissed++].at = tailmon_jnum(at);
         } else if (sscanf(line, "done %47s %15s %7s %23s %23s %d %d", j.req, j.id, act, at, w, &mission, &mins) >= 5 && g_njobs < AL_JOBS) {
             j.mission = mission == 1;
-            j.mins = mins;
+            j.mins = mins >= 1 && mins <= 60 ? mins : 0;   // a 다시 알림 length is 5, 10, 15 or 30 (1-60 accepted); anything else = the alarm's own
             snprintf(j.act, sizeof(j.act), "%s", act);
             j.at = tailmon_jnum(at);
             j.w = tailmon_jnum(w);
@@ -1583,7 +1583,7 @@ static void after_stop_card(const char *stopped)
 {
     SecretaryCard c;
     long long now = server_now(), mid = next_midnight(), next = 0, n;
-    WCHAR day[24], hm[16], text[96];
+    WCHAR day[24], hm[16], text[96], sub[64];
     int k, rest = 0;
     BOOL off;
 
@@ -1609,7 +1609,13 @@ static void after_stop_card(const char *stopped)
         lstrcpynW(c.when, hm, 24);
         lstrcpynW(c.title, text, 128);
     } else lstrcpynW(c.title, TX(T_AQ_HEAD_NONE), 128);
-    if (rest > 0 && !off) _snwprintf(c.button, 16, TX(T_AQ_REST_OFF), rest);
+    // one button, short: 끄기 turns off the rest of today; the line under the title says how many
+    if (rest > 0 && !off) {
+        lstrcpynW(c.button, TX(T_AL_STOP), 16);
+        _snwprintf(sub, 64, TX(T_AQ_REST_OFF), rest);
+        sub[63] = 0;
+        lstrcpynW(c.sub, sub, 64);
+    }
     g_pre_id[0] = 0;
     g_pre_mode = 5;
     g_pre_until = GetTickCount() + 12000;
@@ -1624,6 +1630,7 @@ static void ring_answer(int which, int mins)
 {
     char id[16];
     BOOL timer;
+    if (mins < 1 || mins > 60) mins = 0;
     if (!g_ring.on) { alarm_ring_hide(); return; }
     snprintf(id, sizeof(id), "%s", g_ring.id);
     timer = g_ring.timer;

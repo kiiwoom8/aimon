@@ -76,7 +76,7 @@ static RECT snooze_rect(HWND wnd)
 {
     RECT t = track_rect(wnd), r;
     r.right = t.right;
-    r.left = t.right - scaled(wnd, 132);
+    r.left = t.right - scaled(wnd, 116);
     r.bottom = t.top - scaled(wnd, 10);
     r.top = r.bottom - scaled(wnd, 38);
     return r;
@@ -88,7 +88,7 @@ static const int g_snz_mins[4] = { 5, 10, 15, 30 };
 static RECT snooze_chip_rect(HWND wnd, int i)
 {
     RECT sn = snooze_rect(wnd), r;
-    int cw = scaled(wnd, 40), gap = scaled(wnd, 4), right = sn.left - scaled(wnd, 8) - (3 - i) * (cw + gap);
+    int cw = scaled(wnd, 46), gap = scaled(wnd, 4), right = sn.left - scaled(wnd, 8) - (3 - i) * (cw + gap);
     r.left = right - cw;
     r.right = right;
     r.top = sn.top;
@@ -227,7 +227,7 @@ static void paint(HWND wnd, HDC dc)
                 RoundRect(mem, cr.left, cr.top, cr.right, cr.bottom, scaled(wnd, 2 * AT_R_CHIP), scaled(wnd, 2 * AT_R_CHIP));
                 SelectObject(mem, GetStockObject(NULL_BRUSH));
                 DeleteObject(b);
-                SelectObject(mem, mid);
+                SelectObject(mem, small);
                 SetTextColor(mem, PAL(g_pal.ink));
                 _snwprintf(label, 16, TX(T_AQ_SNZ_N), g_snz_mins[i]);
                 label[15] = 0;

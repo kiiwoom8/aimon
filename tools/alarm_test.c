@@ -307,7 +307,8 @@ int main(void)
         go(1000);
         CHECK(t_alarm_ringing());
         t_alarm_card_click(0);
-        CHECK(!t_alarm_ringing() && strcmp(last_act(), "stop") == 0 && t_card_up && t_card.button[0] != 0);
+        CHECK(!t_alarm_ringing() && strcmp(last_act(), "stop") == 0 && t_card_up && t_card.button[0] != 0 && wcslen(t_card.sub) > 0);
+        CHECK(wcslen(t_card.button) < 16 && t_card.button[15] == 0 && t_card.sub[63] == 0);
         t_alarm_pre_click(0);
         CHECK(strcmp(last_act(), "offday") == 0);
     }
