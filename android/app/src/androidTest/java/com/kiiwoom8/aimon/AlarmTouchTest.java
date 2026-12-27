@@ -38,9 +38,9 @@ import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.*;
 
-/* The alarm module's touches outside the list's rows and the question of a row's switch (docs/ALARM_QUIET.md 5, 11, 22-25), on the emulator with no network
-   (Alarms.offline): the headline's 끄기, a volume key at the ring, the quick settings tile, the launcher's shortcuts and the
-   warnings that the phone cannot ring. Each is judged by what it leaves in the outbox and the kept view. */
+/* The alarm module's touches (docs/ALARM_QUIET.md 3, 5, 11, 16, 19-25, 28), on the emulator with no network (Alarms.offline): the question
+   of a row's switch, a row's long press and the undo bar, the headline's 끄기, the snooze lengths and a volume key at the ring, the notice
+   after 끄기, the quick settings tile, the launcher's shortcuts and the warnings that the phone cannot ring. Each is judged by what it leaves in the outbox and the kept view. */
 @RunWith(AndroidJUnit4.class)
 public class AlarmTouchTest {
     private static final String DEVICE = "alarmtouch";
@@ -223,6 +223,103 @@ public class AlarmTouchTest {
             ins.removeMonitor(shown);
             if (a != null) ins.runOnMainSync(a::finish);
         }
+    }
+
+    /* 28, 3: a long press on a row offers every choice; just this day leaves one ring out, and the bar says what rings next and undoes it */
+    @Test public void aLongPressOffersEveryChoiceAndTheBarUndoes() throws Exception {
+        long first = dayAt(1, 7, 0), second = dayAt(2, 7, 0);
+        UiDevice screen = UiDevice.getInstance(ins);
+        store(alarm("menu00001", "07:00", 127, 0, first, second));
+        Instrumentation.ActivityMonitor shown = ins.addMonitor(ClockActivity.class.getName(), null, false);
+        Activity a = null;
+        try {
+            ClockActivity.open(ctx);
+            a = ins.waitForMonitorWithTimeout(shown, 15000);
+            assertNotNull("the alarm page", a);
+            String time = ClockAlarms.timeText(ctx, "07:00");
+            UiObject2 sw = screen.wait(Until.findObject(By.desc(Tx.t("B_ALARM") + " " + time)), 15000);
+            assertNotNull("the switch of the row", sw);
+            android.graphics.Rect row = sw.getParent().getVisibleBounds();
+            int x = row.left + row.width() / 6, y = row.centerY();   // on the time, left of the row's button and switch
+            screen.swipe(x, y, x, y, 240);   // held 1.2 s
+            assertNotNull("the row's menu", screen.wait(Until.findObject(By.res("android:id/text1")), 10000));
+            List<UiObject2> choices = screen.findObjects(By.res("android:id/text1"));
+            List<String> words = new ArrayList<>();
+            for (UiObject2 c : choices) words.add(c.getText());
+            long now = System.currentTimeMillis();
+            assertEquals(java.util.Arrays.asList(ClockAlarms.justLabel(first, 0, now), Tx.t("AQ_ASK_DAYS"), Tx.t("AQ_ASK_ALWAYS"), Tx.t("AQ_COPY"), Tx.t("NT_DELETE")), words);
+            assertEquals("nothing is sent yet", 0, Alarms.outbox(ctx).length());
+
+            choices.get(0).click();
+            String bar = Tx.t("AQ_SKIP_BAR", time, ClockAlarms.dayText(second, 0, now), time);
+            assertNotNull("the bar: " + bar, screen.wait(Until.findObject(By.text(bar)), 10000));
+            assertEquals(1, Alarms.outbox(ctx).length());
+            assertFalse(has(Alarms.cached(ctx).find("menu00001").fires, first));
+            assertTrue("the day after rings", has(Alarms.cached(ctx).find("menu00001").fires, second));
+            screen.findObject(By.text(bar)).getParent().findObject(By.text(Tx.t("AL_UNDO"))).click();
+            until("the ring is back", 10000, () -> has(Alarms.cached(ctx).find("menu00001").fires, first));
+        } finally {
+            ins.removeMonitor(shown);
+            if (a != null) ins.runOnMainSync(a::finish);
+        }
+    }
+
+    private android.app.Notification answerNotice() {
+        for (android.service.notification.StatusBarNotification n : ctx.getSystemService(NotificationManager.class).getActiveNotifications())
+            if (n.getId() == 7451) return n.getNotification();   // Alarms NOTE_SKIPPED = AlarmRing NOTE_AFTER: one place for every answer
+        return null;
+    }
+
+    private static String line(android.app.Notification n, String key) {
+        return String.valueOf(n.extras.getCharSequence(key));
+    }
+
+    /* 19: 15분 touched at the ring snoozes 15 minutes, whatever the alarm's own length is */
+    @Test public void aSnoozeLengthIsPickedAtTheRing() throws Exception {
+        Instrumentation.ActivityMonitor shown = ins.addMonitor(AlarmActivity.class.getName(), null, false);
+        try {
+            store(alarm("snz000001", "00:00", 0, 0, System.currentTimeMillis() + 10000));
+            Alarms.schedule(ctx);
+            Activity a = ringScreen(shown);
+            ins.runOnMainSync(() -> {
+                View root = a.getWindow().getDecorView();
+                for (int m : new int[]{5, 10, 15, 30}) assertEquals(m + " minutes", 1, texts(root, Tx.t("AQ_SNZ_N", m)).size());
+                texts(root, Tx.t("AQ_SNZ_N", 15)).get(0).performClick();
+            });
+            until("the ring ends", 5000, () -> !AlarmRing.ringing());
+            JSONArray outbox = Alarms.outbox(ctx);
+            assertEquals(1, outbox.length());
+            assertEquals("snooze", outbox.getJSONObject(0).getString("act"));
+            assertEquals(15, outbox.getJSONObject(0).getInt("mins"));
+        } finally {
+            ins.removeMonitor(shown);
+        }
+    }
+
+    /* 20, 21, 16: after 끄기 a notice names the next alarm and turns off today's other one; its answer names the first ring after today */
+    @Test public void afterAStopTheNoticeNamesTheNextAndTurnsOffTheRest() throws Exception {
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            UiDevice.getInstance(ins).executeShellCommand("pm grant " + ctx.getPackageName() + " android.permission.POST_NOTIFICATIONS");
+        long now = System.currentTimeMillis(), later = Alarms.nextMidnight(now, 0) - 1000, tomorrow = dayAt(1, 9, 0);
+        java.text.DateFormat hm = android.text.format.DateFormat.getTimeFormat(ctx);
+        store(alarm("stop00001", "00:00", 0, 0, now + 10000), alarm("stop00002", "23:59", 127, 0, later, tomorrow));
+        Alarms.schedule(ctx);
+        until("it rings", 45000, AlarmRing::ringing);
+        assertEquals("stop00001", AlarmRing.id());
+        ins.runOnMainSync(() -> AlarmRing.answer(ctx, "stop", AlarmRing.id(), AlarmRing.at(), false));
+        until("the notice after the stop", 10000, () -> answerNotice() != null);
+        android.app.Notification after = answerNotice();
+        assertEquals(Tx.t("AQ_NEXT_IS", ClockAlarms.dayText(later, 0, now), hm.format(new java.util.Date(later))), line(after, android.app.Notification.EXTRA_TITLE));
+        assertEquals("one button: today's other alarm", 1, after.actions.length);
+        assertEquals(Tx.t("AQ_REST_OFF", 1), String.valueOf(after.actions[0].title));
+
+        after.actions[0].actionIntent.send();
+        until("off today, and the answer is up", 10000, () -> off() && answerNotice() != null
+                && Tx.t("AL_OFF_DONE").equals(line(answerNotice(), android.app.Notification.EXTRA_TITLE)));
+        assertFalse("today's other ring is left out", has(Alarms.cached(ctx).find("stop00002").fires, later));
+        assertTrue("tomorrow's stays", has(Alarms.cached(ctx).find("stop00002").fires, tomorrow));
+        assertEquals(Tx.t("AL_NEXT_RING", ClockAlarms.dayText(tomorrow, 0, now), Alarms.clock(tomorrow)), line(answerNotice(), android.app.Notification.EXTRA_TEXT));
+        assertEquals(Tx.t("AL_UNDO"), String.valueOf(answerNotice().actions[0].title));
     }
 
     /** the ring screen of the ring that goes now (the ring itself may have opened it already) */
