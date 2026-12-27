@@ -58,7 +58,7 @@ Who: S server, P phone, C PC, W web page. Texts are the rows `AQ_*` (phone), `T_
 | 13 | A long pause never empties the ring list: the ring after it is always set | S P | phone `pauseLongerThanTheBaseListThenBackStillRings` |
 | 14 | The notice before a ring: a button that names the day, and what rings next if it is used | P C | open |
 | 15 | The notice can come 2 hours before | S P C W | open: 2 h option not tested |
-| 16 | The answer to 오늘 끄기 names the first ring after it, and its 되돌리기 stays until the alarms are back | P C | partial: PC skip answer only |
+| 16 | The answer to 오늘 끄기 names the first ring after it, and its 되돌리기 stays until the alarms are back (PC: the card a minute, then 다시 켜기 on the window's bar) | P C | partial: PC skip answer only |
 | 17 | While 다시 알림 waits: a notice "7:10에 다시 울려요" with 지금 끄기 | P C | open |
 | 18 | The 놓친 알람 notice names the next ring | P | open |
 | 19 | 다시 알림 for 5, 10, 15 or 30 minutes, picked at the ring | S P C W | server `mins` checks |
