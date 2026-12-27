@@ -9,7 +9,7 @@ import android.service.quicksettings.TileService;
 
 /* The quick settings tile (docs/ALARM_QUIET.md 23): 오늘 알람 끄기, or 되돌리기 while the alarms are off today. The tile is lit while
    they are off, and its subtitle says so. The switch is the one of the notice's 오늘 끄기 (Alarms.toggleToday): it is kept at once and
-   sent when the server can take it, so the tile works offline too. Nothing here waits on the network. */
+   sent when the server can take it, so the tile works offline too. Nothing here waits on the network. A failure is also a toast. */
 public class AlarmTile extends TileService {
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -19,7 +19,8 @@ public class AlarmTile extends TileService {
         final Context app = getApplicationContext();
         Tx.init(app);
         new Thread(() -> {
-            Alarms.toggleToday(app);
+            Alarms.OffResult r = Alarms.toggleToday(app);
+            if (!r.ok) AlarmOffActivity.say(app, r.title);
             main.post(this::refresh);
         }, "aimon-alarm-tile").start();
     }

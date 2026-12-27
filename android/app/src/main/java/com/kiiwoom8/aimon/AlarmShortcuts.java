@@ -8,8 +8,8 @@ import android.graphics.drawable.Icon;
 
 import java.util.Arrays;
 
-/* The launcher's long press on the app icon (docs/ALARM_QUIET.md 24): 알람 opens the alarm section of MainActivity (as the notice's
-   지금 끄기 sheet does), and 오늘 알람 끄기 runs AlarmOffActivity. Dynamic shortcuts: their words come from Tx, in the phone's language. */
+/* The launcher's long press on the app icon (docs/ALARM_QUIET.md 24): 알람 opens the native alarm list (ClockActivity), and
+   오늘 알람 끄기 runs AlarmOffActivity (it only turns the alarms off). Dynamic shortcuts: their words come from Tx, in the phone's language. */
 final class AlarmShortcuts {
     private AlarmShortcuts() {}
 
@@ -18,7 +18,7 @@ final class AlarmShortcuts {
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
         if (sm == null) return;
         try {
-            Intent alarm = new Intent(c, MainActivity.class).setAction(Intent.ACTION_VIEW).putExtra("page", "").putExtra("section", "alarm");
+            Intent alarm = new Intent(c, ClockActivity.class).setAction(Intent.ACTION_VIEW);   // the native alarm list: it works offline
             Intent off = new Intent(c, AlarmOffActivity.class).setAction(Intent.ACTION_VIEW);
             Icon icon = Icon.createWithResource(c, R.drawable.ic_tailmon);
             sm.setDynamicShortcuts(Arrays.asList(

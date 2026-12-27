@@ -835,16 +835,19 @@ final class Alarms {
         return Tx.t("AQ_JUST_DAY", dow < names.length ? names[dow] : ringDay);
     }
 
-    /** a waiting 다시 알림 (snooze) gets its own notice: "7:10에 다시 울려요" with 지금 끄기; it goes when the time has come or it is stopped */
+    /** a waiting 다시 알림 (snooze) gets its own notice: "7:10에 다시 울려요" with 지금 끄기; it goes when the time has come, when it is
+     *  stopped, or when the phone will not ring it (오늘 끄기, a pause, a skip, the module off, a deleted alarm). A hard 2 alarm gets no
+     *  button until its stop needs no mission (docs/ALARM_QUIET.md base point 7). */
     private static void snoozeNotices(Context app, View v, long server) {
         try {
             NotificationManager nm = app.getSystemService(NotificationManager.class);
             upcomingChannel(nm);
-            for (Item it : v.items) {
-                if (it.timer() || it.snooze <= server) { nm.cancel(it.id, NOTE_SNOOZE); continue; }
-                Intent stop = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SNZ_STOP).putExtra("id", it.id).putExtra("at", it.snooze)
-                        .putExtra("device", Account.device(app)).setData(noticeData(it.id, it.snooze));
-                Notification n = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
+            java.util.Set<String> waiting = new java.util.HashSet<>();
+            boolean off = v != null && offUntil(v, server - v.offset) > 0;
+            if (v != null && !off) for (Item it : v.items) {
+                if (it.timer() || !it.phoneRings() || it.snooze <= server || !snoozeWaits(it)) continue;
+                waiting.add(it.id);
+                Notification.Builder nb = new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
                         .setContentTitle(Tx.t("AQ_SNZ_PENDING", clock(it.snooze)))
                         .setContentText(title(it))
                         .setCategory(Notification.CATEGORY_REMINDER)
@@ -854,12 +857,47 @@ final class Alarms {
                         .setAutoCancel(true)
                         .setOnlyAlertOnce(true)
                         .setTimeoutAfter(Math.max(1000L, it.snooze - server))
-                        .setContentIntent(showIntent(app))
-                        .addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SNZ_STOP, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)))
-                        .build();
-                nm.notify(it.id, NOTE_SNOOZE, n);   // the alarm's id is the tag, as for its upcoming notice
+                        .setContentIntent(showIntent(app));
+                if (it.hard < 2) {
+                    Intent stop = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SNZ_STOP).putExtra("id", it.id).putExtra("at", it.snooze)
+                            .putExtra("device", Account.device(app)).setData(noticeData(it.id, it.snooze));
+                    nb.addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SNZ_STOP, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+                }
+                nm.notify(it.id, NOTE_SNOOZE, nb.build());   // the alarm's id is the tag, as for its upcoming notice
+            }
+            for (android.service.notification.StatusBarNotification sbn : nm.getActiveNotifications()) {
+                String tag = sbn.getTag();
+                if (sbn.getId() == NOTE_SNOOZE && tag != null && !waiting.contains(tag)) nm.cancel(tag, NOTE_SNOOZE);
             }
         } catch (RuntimeException ignored) { /* notifications are off */ }
+    }
+
+    /** the phone rings this snooze: it is in fires[] (the server holds it back while off, paused or skipped) */
+    private static boolean snoozeWaits(Item it) {
+        for (long f : it.fires) if (Math.abs(f - it.snooze) <= SAME_MS) return true;
+        return false;
+    }
+
+    /** the answer notification of 오늘 끄기 or of a skip shares NOTE_SKIPPED; the phone remembers which one is up (`alarmsAnswer`:
+     *  "off", or "skip:id@at") and cancels it once that state is gone: the alarms are on again, or the ring is no longer left out */
+    private static void answerGone(Context app, View v, long localNow) {
+        if (v == null) return;
+        SharedPreferences p = Account.cache(app);
+        String kind = p.getString("alarmsAnswer", "");
+        if (kind.isEmpty()) return;
+        boolean gone = true;
+        if (kind.equals("off")) gone = offUntil(v, localNow) == 0;
+        else {
+            try {
+                int sep = kind.lastIndexOf('@');
+                String id = kind.substring(5, sep);   // "skip:" is 5 characters
+                long at = Long.parseLong(kind.substring(sep + 1));
+                for (Item x : v.items) if (x.id.equals(id) && x.skip == at) gone = false;
+            } catch (RuntimeException ignored) { gone = true; }
+        }
+        if (!gone) return;
+        try { app.getSystemService(NotificationManager.class).cancel(NOTE_SKIPPED); } catch (RuntimeException ignored) { /* notifications are off */ }
+        p.edit().remove("alarmsAnswer").apply();
     }
 
     /** 지금 끄기 on the waiting 다시 알림 notice (a receiver's thread): the snooze is stopped at its time, and its notice goes */
@@ -985,6 +1023,7 @@ final class Alarms {
                 b.addAction(action(app, Tx.t("AL_UNDO"), PendingIntent.getBroadcast(app, RC_UNSKIP, un, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
             }
             nm.notify(NOTE_SKIPPED, b.build());
+            Account.cache(app).edit().putString("alarmsAnswer", undoId != null ? "skip:" + undoId + "@" + at : "").apply();
         } catch (RuntimeException ignored) { /* notifications are off */ }
     }
 
@@ -1058,6 +1097,21 @@ final class Alarms {
         return r;
     }
 
+    /** the launcher's 오늘 알람 끄기 (AlarmShortcuts): it only turns the alarms off. Already off, nothing changes: the answer says so and
+     *  carries 되돌리기 (its life as long as the alarms stay off) */
+    static OffResult offTodayOnly(Context c) {
+        final Context app = c.getApplicationContext();
+        long localNow = System.currentTimeMillis();
+        long until = offUntil(cached(app), localNow);
+        if (until == 0) return offToday(app, true, null);
+        OffResult r = new OffResult();
+        r.ok = true;
+        r.until = until;
+        r.title = Tx.t("AL_OFF_BAR");
+        postOff(app, r.title, null, true, Math.max(10 * 60000L, until - (localNow + offsetOf(app))));
+        return r;
+    }
+
     /** 오늘 끄기 when the alarms are on, 되돌리기 when they are off today: the quick settings tile and the launcher's 오늘 알람 끄기 */
     static OffResult toggleToday(Context c) {
         boolean off = offUntil(cached(c), System.currentTimeMillis()) > 0;
@@ -1078,6 +1132,7 @@ final class Alarms {
                 b.addAction(action(app, Tx.t("AL_UNDO"), PendingIntent.getBroadcast(app, RC_ON, un, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
             }
             nm.notify(NOTE_SKIPPED, b.build());
+            Account.cache(app).edit().putString("alarmsAnswer", undo ? "off" : "").apply();
         } catch (RuntimeException ignored) { /* notifications are off */ }
     }
 
@@ -1199,6 +1254,7 @@ final class Alarms {
             am.cancel(refreshIntent(app));
             am.cancel(upcomingIntent(app, "", 0));
             noticeDone(app);
+            snoozeNotices(app, null, 0);   // every waiting 다시 알림 notice goes too
             return;
         }
         long localNow = System.currentTimeMillis();
@@ -1270,7 +1326,10 @@ final class Alarms {
         } catch (RuntimeException e) {
             android.util.Log.w("Aimon", "alarm refresh not set: " + e.getMessage());
         }
-        if (!locked && v != null) snoozeNotices(app, v, localNow + v.offset);
+        if (!locked) {
+            snoozeNotices(app, v, localNow + (v == null ? 0 : v.offset));
+            answerGone(app, v, localNow);
+        }
         if (locked) return;   // the copy has nothing to publish: the first schedule after the unlock does it
         AlarmBoot.save(app);
         long seq = v == null || !armed ? 0 : v.seq;   // the web page's 폰에 예약됨: AlarmManager is set for what the server holds (0: it is not)
