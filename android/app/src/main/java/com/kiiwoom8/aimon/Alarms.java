@@ -839,7 +839,7 @@ final class Alarms {
     }
 
     /** the notice: the time and label, how long to go, 이번만 건너뛰기 (when no ring is skipped already) and 열기; it goes by itself when the ring is due */
-    private static NotificationChannel upcomingChannel(NotificationManager nm) {
+    static NotificationChannel upcomingChannel(NotificationManager nm) {
         NotificationChannel old = nm.getNotificationChannel("alarm_upcoming");
         int importance = old != null && old.getImportance() == NotificationManager.IMPORTANCE_NONE
                 ? NotificationManager.IMPORTANCE_NONE : NotificationManager.IMPORTANCE_DEFAULT;

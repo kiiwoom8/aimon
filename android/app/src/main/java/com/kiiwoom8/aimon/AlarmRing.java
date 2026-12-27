@@ -196,15 +196,7 @@ public class AlarmRing extends Service {
                     : Tx.t("AQ_NEXT_IS", ClockAlarms.dayText(next.at, v.offset, now),
                     android.text.format.DateFormat.getTimeFormat(app).format(new java.util.Date(next.at - v.offset)));
             NotificationManager nm = app.getSystemService(NotificationManager.class);
-            // the upcoming-alarm channel (Alarms.upcomingChannel's id and name, the same one): no second row in the settings
-            NotificationChannel old = nm.getNotificationChannel(Alarms.CHANNEL_UPCOMING);
-            NotificationChannel ch = new NotificationChannel(Alarms.CHANNEL_UPCOMING, Tx.t("AL_CH_UPCOMING"),
-                    old != null && old.getImportance() == NotificationManager.IMPORTANCE_NONE
-                            ? NotificationManager.IMPORTANCE_NONE : NotificationManager.IMPORTANCE_DEFAULT);
-            ch.setSound(null, null);
-            ch.enableVibration(false);
-            ch.setShowBadge(false);
-            nm.createNotificationChannel(ch);
+            Alarms.upcomingChannel(nm);   // the same channel: no second row in the phone's settings
             Notification.Builder b = new Notification.Builder(app, Alarms.CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
                     .setContentTitle(when).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(60000L);
             if (rest > 0) {
