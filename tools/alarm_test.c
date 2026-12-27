@@ -420,6 +420,7 @@ static void trail_tests(void)
     trail_fresh();
     at = t_now - 2 * 3600000LL;
     list("phone", "alarm", 0, 1, at, 0, 0, 0);
+    g_hear = TRUE; g_hear_tries = g_tries - 1; g_hear_since = GetTickCount();   // the server has been heard
     go(0);
     CHECK(strcmp(trail(at, NULL, ""), "awake,phone") == 0);
     trail_fresh();
@@ -447,6 +448,7 @@ static void trail_tests(void)
     trail_fresh();
     at = t_now - 2 * 3600000LL;
     list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    g_hear = TRUE; g_hear_tries = g_tries - 1; g_hear_since = GetTickCount();   // the server has been heard
     go(0);
     CHECK(strcmp(trail(at, NULL, ""), "awake,end") == 0 && SAID(at, "awake", "late=7200000") && SAID(at, "end", "act=missed late=7200000"));
     trail_fresh();

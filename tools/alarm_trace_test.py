@@ -210,6 +210,14 @@ class Reader(unittest.TestCase):
         self.assertIn(got[FIRE], ("ok", "moved"))
         self.assertEqual(got[later], "ok")
 
+    def test_ringing_again_after_a_stop(self):
+        """The server can refuse a stop, and the same fire rings again: the earlier end does not close it."""
+        again = FIRE + 2 * MIN
+        lines = list(normal().values()) + [line(again, "awake", "late=%d" % (2 * MIN)),
+                                           line(again + 200, "sound", "ok=1 kind=tone")]
+        self.assertEqual(self.verdict(lines, now=again + 4 * MIN), "ringing")
+        self.assertEqual(self.verdict(lines, now=again + 10 * MIN), "no-end")
+
     def test_lines_out_of_time_order(self):
         """Writers are separate processes and threads: the ms field orders the lines, not their place in the file."""
         n = normal()
