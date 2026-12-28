@@ -236,6 +236,41 @@ public class NoteSheetTest {
         return sheet[0];
     }
 
+    @Test public void copyLeavesTheNoteAlone() {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final List<String> calls = new ArrayList<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Tx.init(c);
+            NoteSheet s = answering(c, calls);
+            s.showTab(0);
+            List<Notes.Item> l = new ArrayList<>();
+            l.add(item("n00000001", "[ ] milk\n[x] eggs", 0, 0, 1));
+            s.setItems(l);
+            layout(s, 1080, 2200);
+            described(s, Tx.t("NT_COPY")).performClick();
+            layout(s, 1080, 2200);
+            assertFalse("a copy does not open the note", shows(s, Tx.t("NT_EDITING")));
+            s.startEditing(l.get(0));
+            field(s).setText("typed, not saved");
+            layout(s, 1080, 2200);
+            described(s, Tx.t("NT_COPY")).performClick();
+            layout(s, 1080, 2200);
+            assertTrue("the edit stays open", shows(s, Tx.t("NT_EDITING")));
+            assertEquals("typed, not saved", field(s).getText().toString());
+            assertTrue("nothing is saved: " + calls, calls.isEmpty());
+        });
+    }
+
+    private static View described(View v, String words) {
+        if (v.getVisibility() != View.VISIBLE) return null;
+        if (words.contentEquals(String.valueOf(v.getContentDescription()))) return v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            View d = described(((ViewGroup) v).getChildAt(i), words);
+            if (d != null) return d;
+        }
+        return null;
+    }
+
     private static TextView find(View v, String text) {
         if (v.getVisibility() != View.VISIBLE) return null;
         if (v instanceof TextView && !(v instanceof EditText) && text.equals(((TextView) v).getText().toString())) return (TextView) v;

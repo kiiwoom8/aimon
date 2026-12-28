@@ -3,6 +3,8 @@ package com.kiiwoom8.aimon;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -42,9 +44,11 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -1065,7 +1069,7 @@ final class NoteSheet extends FrameLayout {
         int accent = fill != 0 ? NoteStyle.accentOn(t.acc, fill, ink) : t.acc;
         LinearLayout r = new LinearLayout(c);
         r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setPadding(px(memo ? 20 : 6), 0, px(16), 0);
+        r.setPadding(px(memo ? 20 : 6), 0, px(6), 0);
         r.setMinimumHeight(px(52));
         r.setBackground(ripple(edited ? t.accSoft : fill, fill != 0 ? 14 : 0));
         if (!memo) {
@@ -1105,6 +1109,7 @@ final class NoteSheet extends FrameLayout {
             body.addView(w);
         }
         r.addView(body, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r.addView(copyButton(it, dim), new LinearLayout.LayoutParams(px(44), px(44)));
         r.setOnClickListener(v -> startEditing(it));
         if (!done) {   // a long press lifts an open note: drag it to its new place
             r.setOnLongClickListener(v -> startDrag(v));
@@ -1256,6 +1261,7 @@ final class NoteSheet extends FrameLayout {
         addTool(withPin(stagePin == 1 ? Tx.t("NT_UNPIN") : Tx.t("NT_PIN"), stagePin == 1 ? t.accInk : t.ink2, 13), stagePin == 1, v -> { stagePin = 1 - stagePin; buildTools(); refreshSend(); });
         addTool(Tx.t("NT_COLOR") + (stageC > 0 ? " \u00b7 " + colorName(stageC) : ""), stageC > 0 || paletteOn, v -> { paletteOn = !paletteOn; buildTools(); });
         if (editing != null) {
+            addTool(Tx.t(editing.id.equals(copiedId) ? "NT_COPIED" : "NT_COPY"), false, v -> copyNote(editing));
             addTool(Tx.t("NT_ARCHIVE"), false, v -> archiveEditing());
             if (listener.canKeep()) addTool(Tx.t("NT_KEEP_SEND"), false, v -> keepEditing());
         }
@@ -1287,6 +1293,45 @@ final class NoteSheet extends FrameLayout {
         SpannableString s = new SpannableString("\uFFFC " + words);
         s.setSpan(new android.text.style.ImageSpan(pin, android.text.style.ImageSpan.ALIGN_BOTTOM), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return s;
+    }
+
+    /* 복사: the note's text as it is stored, or what the field holds while the note is edited (neither saved nor closed; a
+       running 실행 취소 stays); a check on its button for a moment */
+    private String copiedId = "";
+    private final Runnable copiedEnd = () -> showCopied("");
+
+    private ImageView copyButton(Notes.Item it, int color) {
+        ImageView v = new ImageView(getContext());
+        v.setImageResource(it.id.equals(copiedId) ? R.drawable.ic_check : R.drawable.ic_content_copy);
+        v.setColorFilter(color);
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        v.setPadding(px(12), px(12), px(12), px(12));
+        v.setBackground(ripple(0, 22));
+        v.setContentDescription(Tx.t("NT_COPY"));
+        v.setOnClickListener(x -> copyNote(it));
+        return v;
+    }
+
+    private void copyNote(Notes.Item it) {
+        if (it == null) return;
+        String words = editing != null && editing.id.equals(it.id) ? field.getText().toString() : it.text;
+        try {
+            ClipboardManager clip = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            clip.setPrimaryClip(ClipData.newPlainText("Aimon", words));
+        } catch (Exception e) {
+            Toast.makeText(getContext(), Tx.t("NT_COPY_FAIL"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(getContext(), Tx.t("NT_COPIED"), Toast.LENGTH_SHORT).show();   // 13+ shows its own sign
+        removeCallbacks(copiedEnd);
+        showCopied(it.id);
+        postDelayed(copiedEnd, 1500);
+    }
+
+    private void showCopied(String id) {
+        copiedId = id;
+        if (dragView == null) render();   // a row lifted by a finger is not drawn anew
+        buildTools();
     }
 
     private void addTool(CharSequence label, boolean sel, View.OnClickListener l) {
@@ -1432,6 +1477,7 @@ final class NoteSheet extends FrameLayout {
         Wrap bar = new Wrap(c, px(6));
         bar.setPadding(0, px(6), 0, 0);
         boolean sure = it.id.equals(arcSure);
+        bar.addView(copyButton(it, fill != 0 ? NoteStyle.mute(ink, fill) : t.ink3));
         bar.addView(arcButton(Tx.t("NT_RESTORE"), accent, fill, v -> {
             arcItems.remove(it);
             restoreFromArchive(it);
