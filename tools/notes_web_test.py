@@ -425,6 +425,65 @@ def touch(browser):
     ctx.close()
 
 
+def copying(browser, width):
+    """복사: the stored text, or what the open editor holds, goes to the clipboard; a running 되돌리기 stays; a narrow page has it
+    in the 고치기 panel instead of a fourth row button"""
+    ctx = browser.new_context(viewport={'width': width, 'height': 800}, permissions=['clipboard-read', 'clipboard-write'], locale='ko-KR')
+    ctx.add_init_script(NO_SR)
+    pg = ctx.new_page()
+    pg.goto(URL)
+    pg.wait_for_function("typeof nt === 'object' && typeof ntCopy === 'function'")
+    ev = pg.evaluate
+    ev("window.__calls = []; window.call = function (fn, args, done) { window.__calls.push({ fn: fn, args: args, done: done }); };")
+    ev("""(() => { ['gate', 'boot'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true; });
+      ['app', 'community', 'modSub', 'noteCard'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false; });
+      let e = document.getElementById('noteCard'); while (e) { e.hidden = false; e = e.parentElement; }
+      token = 'x'; ntTab('todo');
+      ntRender({ seq: 9, max: 50, feat: 2, items: [{ id: 'a', text: '[ ] milk\\n[x] 계란 🥚', due: 0, done: 0, k: 0, ord: 1 },
+        { id: 'b', text: 'finished', due: 0, done: 5, k: 0, ord: 2 }] });
+      nt.doneOpen = true; ntDraw(); })()""")
+    clip = lambda: ev("navigator.clipboard.readText()").replace('\r\n', '\n')
+    click = lambda sel: ev("document.querySelector('#noteList %s').click()" % sel)
+    row = '.nt-row[data-id="a"] > .nt-copy'
+    check(pg.is_visible('.nt-row[data-id="b"] > .nt-copy'), 'copy %d: a done row has the button' % width)
+    check(pg.is_visible(row) == (width >= 600), 'copy %d: the open row\'s button shows only on a wide page' % width)
+    if width >= 600:
+        pg.click(row)
+    else:
+        click('[data-nt-edit="a"]')
+        pg.click('#noteList .nt-copyw')
+    pg.wait_for_timeout(200)
+    check(clip() == '[ ] milk\n[x] 계란 🥚', 'copy %d: the stored text, all lines: %r' % (width, clip()))
+    mark = '#noteList .nt-copy .ms' if width >= 600 else '#noteList .nt-copyw .ms'
+    check(ev("document.querySelector('%s').textContent" % mark) == 'check', 'copy %d: the icon turns into a check' % width)
+    check('복사' in ev("document.getElementById('msg').textContent"), 'copy %d: it says so' % width)
+    pg.wait_for_timeout(1700)
+    check(ev("document.querySelector('%s').textContent" % mark) == 'content_copy', 'copy %d: the check goes back' % width)
+    if width >= 600:
+        click('[data-nt-edit="a"]')
+    pg.fill('#ntEditText', 'typed, not saved')
+    ev("__calls = []; sayUndo('지웠어요', function () {})")
+    pg.click('#noteList .nt-copyw')
+    pg.wait_for_timeout(200)
+    check(clip() == 'typed, not saved', 'copy %d: an open editor gives what it holds: %r' % (width, clip()))
+    check(ev("!!document.getElementById('undoBtn') && !!undoFn"), 'copy %d: 되돌리기 stays' % width)
+    check(ev("nt.editing === 'a' && document.getElementById('ntEditText').value === 'typed, not saved' && !__calls.some(c => c.fn === 'noteSet')"),
+          'copy %d: the editor stays open and nothing is saved' % width)
+    ev("nt.arcOn = true; nt.arc.loaded = true; nt.arc.items = [{ id: 'z', text: 'old one', arc: 1 }]; nt.editing = ''; ntDraw()")
+    pg.click('#noteList .nt-arcrow .nt-copy')
+    pg.wait_for_timeout(200)
+    check(clip() == 'old one', 'copy %d: a 보관함 row copies: %r' % (width, clip()))
+    check(ev("document.documentElement.scrollWidth <= window.innerWidth"), 'copy %d: no sideways scroll' % width)
+    ev("""Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); window.__old = '';
+      document.execCommand = function (c) { window.__old = c + ':' + document.activeElement.value; return true; }; undoFn = null""")
+    click('.nt-arcrow .nt-copy')
+    check(ev("__old") == 'copy:old one', 'copy %d: without a clipboard API the old way copies' % width)
+    ev("document.execCommand = function () { return false; }")
+    click('.nt-arcrow .nt-copy')
+    check('못' in ev("document.getElementById('msg').textContent"), 'copy %d: a failure says so' % width)
+    ctx.close()
+
+
 def drafts(browser):
     # what is typed and not sent is kept 500 ms after the last key, comes back in a reloaded page, and a sent note clears it
     ctx, pg = open_page(browser, NO_SR)
@@ -507,6 +566,8 @@ def main():
             calendar(pg)
             ctx.close()
             drafts(browser)
+            copying(browser, 1280)
+            copying(browser, 360)
             editing(browser)
             touch(browser)
             phone(browser)

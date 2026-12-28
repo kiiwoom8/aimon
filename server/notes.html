@@ -31,6 +31,8 @@
   .chip.late { background:color-mix(in srgb, var(--bad) 16%, transparent); color:var(--bad); }
   .nt-act { flex:none; margin-top:-1px; color:var(--ink-3); }
   .nt-act[aria-expanded="true"] { background:var(--surface-2); color:var(--ink); }
+  /* a narrow page has no room for a fourth button in an open row: 복사 is in its 고치기 panel */
+  @media (max-width:599px) { .nt-row:not(.done):not(.nt-arcrow) > .nt-copy { display:none; } }
   @media (hover:hover) { .nt-row .nt-act:not([aria-expanded="true"]) { opacity:.55; } .nt-row:hover .nt-act, .nt-row .nt-act:focus-visible { opacity:1; } }
   .nt-edit { flex:1 1 100%; display:flex; flex-direction:column; gap:var(--sp-2); margin:0 0 2px; padding:10px; border-radius:var(--r-md); background:var(--surface-2); }   /* the row's whole width, under it */
   @media (min-width:560px) { .nt-row:not(.memo) > .nt-edit { margin-left:38px; } }
@@ -221,7 +223,7 @@
 var NT_FOLD = 8, NT_FIND = 8, NT_WARN = 10;
 var nt = { cal: !!ntPref('aimonNoteCal'), calDay: 0, calYm: 0, calDue: '', seq: -1, items: [], max: 50, textMax: 10000, memoMax: 10000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
   late: null, q: '', more: ntMore(ntPref('aimonNoteMore')), doneOpen: !!ntPref('aimonNoteDone'), full: {}, gone: {}, del: null, just: {}, fresh: {},
-  feat: 0, arcN: 0, label: '', arcOn: false, arc: { items: [], loaded: false, loading: false }, base: null, lost: {} };
+  feat: 0, copied: '', arcN: 0, label: '', arcOn: false, arc: { items: [], loaded: false, loading: false }, base: null, lost: {} };
 
 function ntTabSaved() { try { var v = localStorage.getItem('aimonNoteTab'); return v === 'memo' || v === 'cal' ? v : 'todo'; } catch (e) { return 'todo'; } }
 function ntMore(m) { return m && typeof m === 'object' ? m : {}; }
@@ -526,6 +528,7 @@ function ntRow(i, memo, words, now, grips) {
   if (rich && rich.n) meta += '<span class="chip" role="img" aria-label="' + esc(t('{n}개 중 {d}개 했어요', { n: rich.n, d: rich.d })) + '">' + icon('checklist') + rich.d + '/' + rich.n + '</span>';
   if (meta) h += '<div class="nt-meta">' + meta + '</div>';
   h += '</div>';
+  h += ntCopyButton(i.id);
   if (feat && !done) h += '<button type="button" class="btn sm ghost icon nt-pinb" data-nt-pin="' + id + '" aria-pressed="' + !!i.pin + '" aria-label="' + esc(t('고정')) + '" title="' + esc(t('고정')) + '">' + icon('push_pin') + '</button>';
   if (done && !just) h += '<button type="button" class="btn sm ghost icon nt-act" data-nt-del="' + id + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>';
   else h += '<button type="button" class="btn sm ghost icon nt-act" data-nt-edit="' + id + '" aria-expanded="' + editing + '" aria-label="' + esc(t('고치기')) + '" title="' +
@@ -534,6 +537,11 @@ function ntRow(i, memo, words, now, grips) {
     '" title="' + esc(t('끌어서 순서 바꾸기')) + '">' + icon('drag_indicator') + '</button>';
   else if (grips && just) h += '<span class="nt-grip" aria-hidden="true"></span>';
   return h + (editing ? ntPanel(i, memo) : '') + '</li>';
+}
+/* 복사 on a row: the note's text as it is stored; a check for a moment after it worked */
+function ntCopyButton(id) {
+  return '<button type="button" class="btn sm ghost icon nt-act nt-copy" data-nt-copy="' + esc(id) + '" aria-label="' + esc(t('복사')) + '" title="' + esc(t('복사')) + '">' +
+    icon(nt.copied === id ? 'check' : 'content_copy') + '</button>';
 }
 /* a to-do too long for one line of the editor: it is edited in a box of several lines, as a 메모 */
 function ntLong(text) { return text.length > 70 || text.indexOf('\n') >= 0; }
@@ -550,6 +558,7 @@ function ntPanel(i, memo) {
       esc(ntColorName(c)) + '" title="' + esc(ntColorName(c)) + '">' + ((i.c || 0) === c ? icon('check') : '') + '</button>';
     h += '</div><div class="nt-edit-bar">' + (area ? '<button type="button" class="btn sm ghost" data-ck="ntEditText" aria-label="' + esc(t('체크리스트')) + '" title="' + esc(t('체크리스트')) + '">' + icon('checklist') + '</button>' : '') +
       '<button type="button" class="btn sm ghost" data-nt-arc="' + id + '">' + icon('archive') + esc(t('보관')) + '</button>' +
+      '<button type="button" class="btn sm ghost nt-copyw" data-nt-copy="' + id + '">' + (nt.copied === i.id ? icon('check') + esc(t('복사했어요.')) : icon('content_copy') + esc(t('복사'))) + '</button>' +
       '<button type="button" class="btn sm ghost" data-nt-keep="' + id + '">' + gimg('keep', '', 'md') + esc(t('Keep으로 보내기')) + '</button></div>';
   }
   return h + '<div class="nt-edit-bar"><button type="button" class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' +
@@ -993,10 +1002,11 @@ $('noteList').addEventListener('click', function (e) {
     return;
   }
   if (d.ntTabGo) { ntTab(d.ntTabGo); return; }
-  var id = d.ntDone || d.ntDel || d.ntWhen || d.ntEdit || d.ntSave || d.ntCancel || d.ntClear || d.ntMove || d.ntTop || d.ntFull || d.ntCk || d.ntPin || d.ntCol || d.ntArc || d.ntKeep || d.ntUnarc;
+  var id = d.ntDone || d.ntDel || d.ntWhen || d.ntEdit || d.ntSave || d.ntCancel || d.ntClear || d.ntMove || d.ntTop || d.ntFull || d.ntCk || d.ntPin || d.ntCol || d.ntArc || d.ntKeep || d.ntUnarc || d.ntCopy;
   var item = ntFind(id) || (nt.arcOn ? ntArcFind(id) : null);
   if (!item) return;
   if (d.ntUnarc) { ntUnarchive(id); return; }
+  if (d.ntCopy) { ntCopy(item, b); return; }
   if (d.ntDone) {
     if (nt.editing === id) { if (!ntCommit()) return; ntDraw(); b = $('noteList').querySelector('[data-nt-done="' + id + '"]') || b; item = ntFind(id) || item; }
     var on = !item.done;
@@ -1353,9 +1363,47 @@ function ntArchive(item) {
     });
   }, function () { ntDone(key); back(); ntLoad(); }, function () { back(); ntLoad(); });
 }
+/* text to the clipboard; the old way when the browser has no clipboard API or refuses it */
+function ntClip(text, ok, bad) {
+  var old = function () {
+    var a = document.createElement('textarea'), was = document.activeElement, done = false;
+    a.value = text;
+    a.setAttribute('readonly', '');
+    a.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(a);
+    a.select();
+    try { done = document.execCommand('copy'); } catch (e) {}
+    a.remove();
+    if (was && was.focus) was.focus({ preventScroll: true });
+    if (done) ok(); else bad();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, old); else old();
+}
+/* 복사: the whole note; an open editor's text as it is in the field, which stays open and unsaved. A running 되돌리기 stays:
+   only a failure writes into its toast */
+var ntCopyTimer = 0;
+function ntCopy(item, b) {
+  var f = $('ntEditText'), text = f && f.dataset.ntFor === item.id ? f.value : item.text;
+  var again = '[data-nt-copy="' + item.id + '"].' + (b.classList.contains('nt-copyw') ? 'nt-copyw' : 'nt-copy');
+  var mark = function (id) {
+    var had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ntCopy === item.id;
+    nt.copied = id;
+    ntDraw();
+    if (had) ntFocus(again);
+  };
+  ntClip(text, function () {
+    mark(item.id);
+    if (!undoFn) say(t('복사했어요.'));
+    clearTimeout(ntCopyTimer);
+    ntCopyTimer = setTimeout(function () { mark(''); }, 1500);
+  }, function () {
+    var m = t('복사하지 못했어요. 메모를 직접 복사해 주세요.');
+    if (undoFn) $('msg').firstChild.textContent = m; else say(m);
+  });
+}
 function ntKeepSend(item) {
   var ok = function () { say(t('복사했어요. 열린 Keep에서 붙여 넣으세요.')); }, bad = function () { say(t('복사하지 못했어요. 메모를 직접 복사해 주세요.')); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(item.text).then(ok, bad); else bad();
+  ntClip(item.text, ok, bad);
   try { window.open('https://keep.new', '_blank', 'noopener'); } catch (e) {}
 }
 
@@ -1379,6 +1427,7 @@ function ntArcRow(i) {
   var id = esc(i.id), rich = ntRich(i, [], true);
   return '<li class="nt-row memo nt-arcrow' + (i.c ? ' nc nc' + i.c : '') + '" data-id="' + id + '"><div class="nt-body"><div class="nt-text clamp' + (rich ? ' rich' : '') + '">' +
     (rich ? rich.h : esc(i.text)) + '</div><div class="nt-meta"><span class="chip">' + icon('archive') + esc(ntWhen(i.arc || i.at)) + '</span></div></div>' +
+    ntCopyButton(i.id) +
     '<button type="button" class="btn sm ghost icon nt-act" data-nt-unarc="' + id + '" aria-label="' + esc(t('보관함에서 꺼내기')) + '" title="' + esc(t('보관함에서 꺼내기')) + '">' + icon('unarchive') + '</button>' +
     '<button type="button" class="btn sm ghost icon nt-act" data-nt-del="' + id + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button></li>';
 }
