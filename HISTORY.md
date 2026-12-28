@@ -6595,6 +6595,11 @@ a section of a song.
 - **Now:** every expected step with no line is `MISSING` once its time has come, the rest `not due yet`; `resume` for a PC the power lines say slept through; the silent phone's steps too (docs/SERVER.md "알람"). No change to a ring.
 - **Rule:** missing needs a time: flag a step only after it was due, and a phone's only up to its last sending.
 
+### 2026-12-28: a copy button on every note (`server/notes.html`, `NoteSheet.java`, `Tx.java`)
+
+- **Ask:** "i need copy button for aimon note". The only copy was inside **Keep으로 보내기**, which also opens Keep.
+- **Now:** **복사** puts the stored text on the clipboard unchanged (checklist `[ ]` / `[x]` lines too; an open edit gives what its field holds, unsaved). It never takes a running 실행 취소 away. Web: row, 보관함 and 고치기 panel (under 600 px an open row has it in the panel only: a fourth button left about 100 px of text), with the old `execCommand` way when the clipboard API is missing or refuses. Phone: row, 보관함 and the edit tools; Google's `content_copy` / `check` vectors; the toast only below Android 13, which shows its own.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
