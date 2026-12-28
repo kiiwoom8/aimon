@@ -1003,6 +1003,14 @@ static void keep_states(const char *tag, void (*pal)(SecretaryPalette *), int ts
     g_hover.k = H_MORE; g_hover.i = 0;
     relayout();
     save(KNAME("hover-more"));
+    g_hover.k = H_COPY; g_hover.i = 2;
+    relayout();
+    save(KNAME("hover-copy"));
+    snprintf(g_copied, sizeof(g_copied), "%s", g_row[2].id);   // as after a copy (the clipboard itself: copy_check)
+    lstrcpynW(g_info, TX(T_NT_COPIED), 96);
+    relayout();
+    save(KNAME("copied"));
+    g_copied[0] = g_info[0] = 0;
     g_hover.k = H_NONE;
     // the menu of the coloured checklist note, then the pointer on a swatch, then the keyboard
     i = row_index("n0000204");
@@ -1113,7 +1121,7 @@ static void keep_check(void)
     g_hover.k = H_ROW; g_hover.i = i;
     click_rect(row_trash(i));
     KCHECK(g_menu_on && strcmp(g_menu_id, "n0000203") == 0, "the button opens the menu");
-    KCHECK(M.colors && M.nit == 4, "the menu has twelve swatches and pin, 보관, Keep, delete");
+    KCHECK(M.colors && M.nit == 5 && M.act[2] == MA_COPY, "the menu has twelve swatches and pin, 보관, 복사, Keep, delete");
     {
         RECT out = R(5, L.head_h + 2, 9, L.head_h + 6);
         click_rect(out);
@@ -1236,15 +1244,110 @@ static void keep_check(void)
     g_warn += g_kfail2;
 }
 
+static BOOL clip_is(const WCHAR *want)
+{
+    BOOL same = FALSE;
+    HANDLE mem;
+    if (!OpenClipboard(NULL)) return FALSE;
+    mem = GetClipboardData(CF_UNICODETEXT);
+    if (mem) {
+        const WCHAR *p = (const WCHAR *)GlobalLock(mem);
+        if (p) { same = wcscmp(p, want) == 0; GlobalUnlock(mem); }
+    }
+    CloseClipboard();
+    return same;
+}
+
+// The whole program on a window station of its own: that has its own clipboard, so the user's is never touched.
+static BOOL own_station(void)
+{
+    HWINSTA ws = CreateWindowStationW(NULL, 0, GENERIC_ALL, NULL);
+    HDESK desk;
+    if (!ws || !SetProcessWindowStation(ws)) return FALSE;
+    desk = CreateDesktopW(L"notes", NULL, NULL, 0, GENERIC_ALL, NULL);
+    return desk && SetThreadDesktop(desk);
+}
+
+// 복사 by its button, the menu and Ctrl+C: the note's whole text, a running 실행 취소 kept, an open edit left as it is.
+static void copy_check(void)
+{
+    static const WCHAR sheets[] = L"주말 청소\r\n[ ] 욕실\r\n[x] 침대 시트 갈기\r\n[ ] 베란다 정리\r\n[x] 쓰레기 버리기\r\n#집안일";
+    BYTE keys[256];
+    int i;
+    reset_data(FALSE);
+    keep_feed();
+    open_panel(pal_light, 0, 0, 96);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+    tab_switch(0);
+    i = row_index("n0000204");
+    ensure_visible(i);
+    relayout();
+    KCHECK(row_copy(i).left >= row_text_r() && row_copy(i).right <= row_trash(i).left, "복사 is clear of the text and of the menu's button");
+    g_hover.k = H_ROW; g_hover.i = i;
+    click_rect(row_copy(i));
+    KCHECK(clip_is(sheets), "the button copies every line, the checklist as it is stored");
+    KCHECK(!g_editing && !g_menu_on, "the button opens neither the note nor its menu");
+    KCHECK(strcmp(g_copied, "n0000204") == 0 && !g_copied_bad && wcscmp(g_info, TX(T_NT_COPIED)) == 0, "the check and the bar say it");
+    pump(NP_COPY_MS - 500);
+    KCHECK(g_copied[0], "the check stays for its moment");
+    for (i = 0; g_copied[0] && i < 50; ++i) pump(100);   // a busy PC delivers the timer late
+    KCHECK(!g_copied[0], "the check goes after its moment");
+    // a delete that can still be taken back stays so
+    do_delete("n0000203");
+    do_copy("n0000202");
+    KCHECK(clip_is(L"세금 신고 서류 모으기"), "a copy while the 실행 취소 bar shows");
+    KCHECK(strcmp(g_deleting, "n0000203") == 0 && !g_info[0], "the 실행 취소 bar stays");
+    do_undo();
+    KCHECK(row_index("n0000203") >= 0, "and still brings the note back");
+    // the menu
+    menu_open(row_index("n0000205"), FALSE);
+    relayout();
+    for (i = 0; i < M.nit && M.act[i] != MA_COPY; ++i) ;
+    KCHECK(i < M.nit, "the menu has 복사");
+    if (i < M.nit) click_rect(M.it[i]);
+    KCHECK(clip_is(L"치과 예약 전화하기 #병원"), "the menu's 복사");
+    // Ctrl+C on a selected note
+    g_zone = Z_LIST;
+    g_frow = row_index("n0000201");
+    GetKeyboardState(keys);
+    keys[VK_CONTROL] = 0x80;
+    SetKeyboardState(keys);
+    panel_key('C');
+    keys[VK_CONTROL] = 0;
+    SetKeyboardState(keys);
+    KCHECK(clip_is(L"여권 사진 찍기"), "Ctrl+C on a selected note");
+    // the note being changed: what the field holds, and nothing is saved
+    g_zone = Z_NONE;
+    start_edit(row_index("n0000203"));
+    set_field_text(L"귤 \U0001F34A\n그리고 우유");
+    do_copy("n0000203");
+    KCHECK(clip_is(L"귤 \U0001F34A\r\n그리고 우유"), "an open edit copies the field");
+    KCHECK(g_editing && wcscmp(row_by_id("n0000203")->text, L"우유 사기") == 0, "and is neither closed nor saved");
+    stop_edit();
+    // the clipboard held by another program: it says so, and what was there stays
+    {
+        HWND other = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
+        BOOL held = OpenClipboard(other);
+        do_copy("n0000201");
+        KCHECK(held && g_copied_bad && wcscmp(g_info, TX(T_NT_COPY_FAIL)) == 0, "a refused copy says so");
+        CloseClipboard();
+        DestroyWindow(other);
+        KCHECK(clip_is(L"귤 \U0001F34A\r\n그리고 우유"), "and the clipboard keeps what it had");
+    }
+}
+
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
     int argc = 0;
     WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     const WCHAR *lang = argv && argc > 2 ? argv[2] : L"ko";
+    const BOOL copy_only = _wcsicmp(lang, L"copy") == 0;   // notes_preview.exe <folder> copy: only copy_check, on its own clipboard
     typedef BOOL (WINAPI *SetCtx)(HANDLE);
     SetCtx set_ctx = (SetCtx)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext");
 
+    if (copy_only && !own_station()) { printf("no window station of its own (error %lu)\n", GetLastError()); return 2; }
     g_folder = argv && argc > 1 ? argv[1] : L".";
     if (set_ctx) set_ctx((HANDLE)-4);   // per-monitor v2, as the app is
     g_hinst = GetModuleHandleW(NULL);
@@ -1256,6 +1359,7 @@ int main(void)
     g_inited = TRUE;
     CreateDirectoryW(g_folder, NULL);
 
+    if (copy_only) { copy_check(); printf("%d copy checks failed\n", g_kfail2); g_warn += g_kfail2; goto done; }
     run_set("light-100", pal_light, 0, 96);
     run_set("dark-100", pal_dark, 0, 96);
     run_set("night-100", NULL, 1, 96);
@@ -1301,6 +1405,7 @@ int main(void)
     keep_states("light130", pal_light, 2, 0, 96);
     keep_states("dark150", pal_dark, 0, 0, 144);
     keep_check();
+done:
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d warnings\n", g_warn);
     {

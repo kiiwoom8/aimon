@@ -306,7 +306,7 @@ scrollstop-test: tools/scrollstop_test.exe
 tools/scrollstop_test.exe: tools/scrollstop_test.c input.c $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/scrollstop_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
-# The 메모 panel (aimon_notes.c) in its states as PNGs, drawn by the real window: tools/notes_preview.exe <folder> [ko|en|ja]
+# The 메모 panel (aimon_notes.c) in its states as PNGs, drawn by the real window: tools/notes_preview.exe <folder> [ko|en|ja]; its 복사 checks, on a clipboard of their own: ... <folder> copy
 NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))
 notes-preview: tools/notes_preview.exe
 

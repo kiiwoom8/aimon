@@ -1539,6 +1539,8 @@ void notes_card_click(int kind, int which)
 #define NP_ROWS      (NT_ITEMS + NT_JOBS)
 #define NP_TM_DRAFT  4                         // 500 ms after the last keystroke the draft is written to the file
 #define NP_DRAFT_MS  500
+#define NP_TM_COPY   5                         // the check on 복사 goes back to the copy icon
+#define NP_COPY_MS   1500
 #define NP_TM_ANIM   3                         // a drag: the others slide aside, the list scrolls at its edges, the dropped row settles
 
 // k: its list; ord: its place there as the server last said; off: drawn this far below its place (a drag)
@@ -1547,7 +1549,7 @@ typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_MEMO + 1]; 
 typedef struct { int k, i; } Hit;
 enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND, H_CAL_BTN,
        H_CAL_PREV, H_CAL_NEXT, H_CAL_DAY, H_PK_DATE, H_PK_HOUR, H_PK_MIN, H_PK_OK, H_DIAL, H_SHEET,
-       H_MORE, H_ARC_BTN, H_MENU_SW, H_MENU_IT, H_MENU_BG, H_MENU_OUT, H_BOX, H_LAB, H_CHK };
+       H_MORE, H_ARC_BTN, H_MENU_SW, H_MENU_IT, H_MENU_BG, H_MENU_OUT, H_BOX, H_LAB, H_CHK, H_COPY };
 enum { Z_NONE = 0, Z_LIST, Z_CHIPS };
 typedef struct { int kind; WCHAR text[48]; RECT r; BOOL bold_w; } Chip;
 
@@ -1630,10 +1632,12 @@ static long long g_cal_day;
 static unsigned int g_cal_dots;               // bit d-1: day d
 // The Keep-like parts (memo.md part A), all of them only while the server says feat >= 2: a note's menu (pin, colour, 보관, Keep, delete),
 // the 보관함 view, the bar's other lines. g_pin_n: how many open notes at the top are pinned.
-enum { MA_PIN = 1, MA_ARCHIVE, MA_KEEP, MA_DELETE, MA_RESTORE };
+enum { MA_PIN = 1, MA_ARCHIVE, MA_KEEP, MA_DELETE, MA_RESTORE, MA_COPY };
 static BOOL g_arc_view;                        // the 보관함 is on show (its notes are g_row, from notes_arc_view)
 static char g_arc_undo[16];                    // the note just archived: the bar offers to bring it back
-static WCHAR g_info[96];                       // a line in the bar with no button (copied for Keep)
+static WCHAR g_info[96];                       // a line in the bar with no button (copied, copied for Keep)
+static char g_copied[16];                      // the note whose 복사 shows a check for NP_COPY_MS (a cross when the clipboard refused)
+static BOOL g_copied_bad;
 static BOOL g_menu_on;
 static char g_menu_id[16];                     // the note the menu is for
 static int g_menu_f = -1;                      // the keyboard's place in the menu: 0..11 a swatch, 12.. an item; -1 none
@@ -2124,6 +2128,14 @@ static void glyph(GpGraphics *g, GpSolidFill *br, WCHAR ch, const RECT *r, unsig
         GdipDrawLine(g, pen, (REAL)(cx - 4 * u), (REAL)(cy - 5 * u), (REAL)(cx - 3.5 * u), (REAL)(cy + 6 * u));
         GdipDrawLine(g, pen, (REAL)(cx + 4 * u), (REAL)(cy - 5 * u), (REAL)(cx + 3.5 * u), (REAL)(cy + 6 * u));
         GdipDrawLine(g, pen, (REAL)(cx - 3.5 * u), (REAL)(cy + 6 * u), (REAL)(cx + 3.5 * u), (REAL)(cy + 6 * u));
+        GdipDeletePen(pen);
+    } else if (ch == 0xE8C8 || ch == 0xE73E) {   // copy: a sheet and the edge of the one behind it; a check
+        static const signed char sheets[] = {-2,-2, 6,-2,  6,-2, 6,6,  6,6, -2,6,  -2,6, -2,-2,  3,-6, -6,-6,  -6,-6, -6,3}, tick[] = {-5,0, -2,4,  -2,4, 5,-4};
+        const signed char *p = ch == 0xE8C8 ? sheets : tick;
+        int k, n = ch == 0xE8C8 ? (int)sizeof(sheets) : (int)sizeof(tick);
+        GpPen *pen = pen_make(col, 1.6 * u);
+        if (!pen) return;
+        for (k = 0; k < n; k += 4) GdipDrawLine(g, pen, (REAL)(cx + p[k] * u), (REAL)(cy + p[k + 1] * u), (REAL)(cx + p[k + 2] * u), (REAL)(cy + p[k + 3] * u));
         GdipDeletePen(pen);
     } else {
         cross(g, cx, cy, 5 * u, 1.6 * u, col);
@@ -2808,7 +2820,7 @@ static void do_toggle(int i)
 }
 
 // ---------------------------------------------------------------------------
-// A note's menu (feat >= 2): its colour in twelve swatches, then pin, 보관, Keep으로 보내기 and delete (in the 보관함: 복원, Keep, delete).
+// A note's menu (feat >= 2): its colour in twelve swatches, then pin, 보관, 복사, Keep으로 보내기 and delete (in the 보관함: 복원, 복사, Keep, delete).
 
 static RECT row_rect(int i);
 
@@ -2885,31 +2897,67 @@ static void do_restore(const char *id)
     relayout();
 }
 
+// A note's text ("\n" line breaks) on the clipboard as Windows text. Another program may hold the clipboard for a moment, so it is
+// asked for a few times; FALSE when it was not to be had (what was on it then stays).
+static BOOL clip_text(const WCHAR *text)
+{
+    size_t n = 0, i;
+    HGLOBAL mem;
+    WCHAR *p;
+    BOOL ok = FALSE;
+    int tries;
+    for (i = 0; text[i]; ++i) n += text[i] == L'\n' ? 2 : 1;
+    mem = GlobalAlloc(GMEM_MOVEABLE, (n + 1) * sizeof(WCHAR));
+    if (!mem) return FALSE;
+    p = (WCHAR *)GlobalLock(mem);
+    if (!p) { GlobalFree(mem); return FALSE; }
+    for (i = 0; text[i]; ++i) {
+        if (text[i] == L'\n') *p++ = L'\r';
+        *p++ = text[i];
+    }
+    *p = 0;
+    GlobalUnlock(mem);
+    for (tries = 0; tries < 5 && !ok; ++tries) {
+        if (tries) Sleep(20);
+        if (!OpenClipboard(g_win)) continue;
+        ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, mem) != NULL;
+        CloseClipboard();
+    }
+    if (!ok) GlobalFree(mem);
+    return ok;
+}
+
+// 복사: the note's whole text as it is stored, or what the field holds while the note is being changed (not saved, not closed). A
+// running 실행 취소 keeps its bar: the check on the button says it then.
+static void do_copy(const char *id)
+{
+    static WCHAR typed[NT_MEMO + 2];
+    const Row *r = row_by_id(id);
+    const WCHAR *text;
+    if (!id[0] || !r) return;
+    text = r->text;
+    if (g_editing && strcmp(g_edit_id, id) == 0) { field_text(typed, NT_MEMO + 2); text = typed; }
+    g_copied_bad = !clip_text(text);
+    snprintf(g_copied, sizeof(g_copied), "%s", id);
+    if (g_win) SetTimer(g_win, NP_TM_COPY, NP_COPY_MS, NULL);
+    if (!g_deleting[0] && !g_arc_undo[0]) {
+        lstrcpynW(g_info, TX(g_copied_bad ? T_NT_COPY_FAIL : T_NT_COPIED), 96);
+        bar_timer();
+    }
+    relayout();
+}
+
 // The note's text on the clipboard and Keep's new-note page open: Keep has no way in from outside, so the text is pasted there.
 static void do_keep(const char *id)
 {
-    Row *r = row_by_id(id);
-    WCHAR crlf[NT_MEMO * 2 + 4];
-    int n = 0, i;
+    const Row *r = row_by_id(id);
+    BOOL ok;
     if (!r) return;
-    for (i = 0; r->text[i] && n < NT_MEMO * 2; ++i) {
-        if (r->text[i] == L'\n') crlf[n++] = L'\r';
-        crlf[n++] = r->text[i];
-    }
-    crlf[n] = 0;
-    if (OpenClipboard(g_win)) {
-        HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (size_t)(n + 1) * sizeof(WCHAR));
-        EmptyClipboard();
-        if (mem) {
-            WCHAR *p = (WCHAR *)GlobalLock(mem);
-            if (p) { memcpy(p, crlf, (size_t)(n + 1) * sizeof(WCHAR)); GlobalUnlock(mem); }
-            if (!p || !SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);
-        }
-        CloseClipboard();
-    }
+    ok = clip_text(r->text);
     bar_clear();
-    lstrcpynW(g_info, TX(T_NT_KEEP_COPIED), 96);
+    lstrcpynW(g_info, TX(ok ? T_NT_KEEP_COPIED : T_NT_COPY_FAIL), 96);
     bar_timer();
+    if (!ok) { relayout(); return; }
     ShellExecuteW(g_win, L"open", L"https://keep.new", NULL, NULL, SW_SHOWNORMAL);
     relayout();
 }
@@ -2922,6 +2970,7 @@ static void menu_act(int act)
     switch (act) {
     case MA_PIN: do_pin(id); break;
     case MA_ARCHIVE: do_archive(id); break;
+    case MA_COPY: do_copy(id); break;
     case MA_KEEP: do_keep(id); break;
     case MA_DELETE: do_delete(id); break;
     case MA_RESTORE: do_restore(id); break;
@@ -2971,6 +3020,7 @@ static void menu_geo(void)
         if (!r->done) MITEM(MA_PIN, r->pin ? T_NT_UNPIN : T_NT_PIN);
         MITEM(MA_ARCHIVE, T_NT_ARCHIVE);
     }
+    MITEM(MA_COPY, T_NT_COPY);
     MITEM(MA_KEEP, T_NT_TO_KEEP);
     MITEM(MA_DELETE, T_NT_DELETE);
 #undef MITEM
@@ -3185,7 +3235,8 @@ static void on_fail(const char *req, const WCHAR *words, BOOL gone)
 static BOOL list_loading(void) { return !g_ui_loaded && !g_load_fail; }
 static BOOL list_failed(void) { return !g_ui_loaded && g_load_fail; }
 
-static int row_text_w(void) { return L.W - row_text_x() - S(44); }
+static int row_text_r(void) { return L.W - S(80); }   // the text ends before the row's two buttons (복사 and the menu)
+static int row_text_w(void) { return row_text_r() - row_text_x(); }
 
 // The heading above row i (a string id), -1 none: 고정됨 over the pinned notes, 기타 over the rest while some are pinned, 완료 over the done ones.
 static int row_head(int i)
@@ -3727,6 +3778,8 @@ static void ensure_visible(int i)
 static RECT row_rect(int i) { return R(0, L.list_t + g_row[i].top - g_scroll, L.W, L.list_t + g_row[i].top - g_scroll + g_row[i].h); }
 static RECT row_check(int i) { RECT r = row_rect(i); return R(S(6), r.top + S(3), S(52), r.top + S(49)); }
 static RECT row_trash(int i) { RECT r = row_rect(i); return R(L.W - S(8) - S(36), r.top + S(8), L.W - S(8), r.top + S(8) + S(36)); }
+static RECT row_copy(int i) { RECT r = row_trash(i); OffsetRect(&r, -S(36), 0); return r; }
+static BOOL on_row(int k) { return k == H_ROW || k == H_CHECK || k == H_TRASH || k == H_MORE || k == H_COPY; }   // the pointer keeps the row's buttons on show
 
 static Hit hit_at(int x, int y)
 {
@@ -3791,7 +3844,7 @@ static Hit hit_at(int x, int y)
     if (y >= L.list_t && y < L.list_b) {
         if (L.scroll_max > 0 && x >= L.W - S(16)) { h.k = H_THUMB; return h; }
         for (i = 0; i < g_nrow; ++i) {
-            RECT r = row_rect(i), t = row_trash(i);
+            RECT r = row_rect(i), t = row_trash(i), cp = row_copy(i);
             if (!in_rect(&r, x, y)) continue;
             if (!g_row[i].id[0]) return h;
             h.i = i;
@@ -3805,8 +3858,10 @@ static Hit hit_at(int x, int y)
                     if (in_rect(&hb, x, y)) { h.k = H_BOX; h.i = i * 1024 + bx[b].line; return h; }
                 }
             }
-            if ((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE || g_zone == Z_LIST) &&
-                (g_hover.i == i || (g_zone == Z_LIST && g_frow == i)) && in_rect(&t, x, y)) { h.k = notes_feat2() ? H_MORE : H_TRASH; return h; }
+            if ((on_row(g_hover.k) || g_zone == Z_LIST) && (g_hover.i == i || (g_zone == Z_LIST && g_frow == i))) {
+                if (in_rect(&t, x, y)) { h.k = notes_feat2() ? H_MORE : H_TRASH; return h; }
+                if (in_rect(&cp, x, y)) { h.k = H_COPY; return h; }
+            }
             h.k = x < S(52) && !g_tab && !g_arc_view ? H_CHECK : H_ROW;
             return h;
         }
@@ -3877,8 +3932,8 @@ static void draw_skeleton(GpGraphics *g, GpSolidFill *br)
     int k;
     for (k = 0; k < 3; ++k) {
         int y = L.list_t + S(2) + k * S(56);
-        RECT b1 = R(S(56), y + S(14), S(56) + (L.W - S(56) - S(44)) * (k == 1 ? 55 : 72) / 100, y + S(14) + S(12));
-        RECT b2 = R(S(56), y + S(32), S(56) + (L.W - S(56) - S(44)) * 34 / 100, y + S(32) + S(10));
+        RECT b1 = R(S(56), y + S(14), S(56) + (row_text_r() - S(56)) * (k == 1 ? 55 : 72) / 100, y + S(14) + S(12));
+        RECT b2 = R(S(56), y + S(32), S(56) + (row_text_r() - S(56)) * 34 / 100, y + S(32) + S(10));
         GpPen *pen = pen_make(P.surface2, 2.0 * (double)S(1));
         if (pen) {
             GdipDrawEllipse(g, pen, (REAL)(S(29) - S(11)), (REAL)(y + S(26) - S(11)), (REAL)S(22), (REAL)S(22));
@@ -3971,7 +4026,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
 {
     Row *r = &g_row[i];
     BOOL still = g_mv < 0;
-    BOOL hov = still && (((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE) && g_hover.i == i) || (g_hover.k == H_BOX && g_hover.i / 1024 == i));
+    BOOL hov = still && ((on_row(g_hover.k) && g_hover.i == i) || (g_hover.k == H_BOX && g_hover.i / 1024 == i));
     BOOL menued = g_menu_on && r->id[0] && strcmp(g_menu_id, r->id) == 0;
     unsigned int fill = notes_feat2() && !P.hc && r->c ? note_tint(r->c) : 0;   // a coloured note: its colour as a 12 % (dark 18 %) tint of the surface; the text stays ink
     unsigned int ink = P.ink, mute = P.ink3, acc = P.acc;
@@ -3979,6 +4034,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
     BOOL edited = g_editing && strcmp(g_edit_id, r->id) == 0 && r->id[0];
     BOOL ringed = still && g_zone == Z_LIST && g_frow == i && g_key_nav;
     BOOL show_trash = still && r->id[0] && (hov || (g_zone == Z_LIST && g_frow == i));
+    BOOL copied = still && r->id[0] && strcmp(g_copied, r->id) == 0;
     double cx = S(29), cy = rr.top + S(26);
     int tx = row_text_x();
     WCHAR when[96];
@@ -4031,7 +4087,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
         }
     }
     // the text and its time
-    tr = R(tx, rr.top + S(13), L.W - S(44), rr.top + S(13) + r->th);
+    tr = R(tx, rr.top + S(13), row_text_r(), rr.top + S(13) + r->th);
     if (row_rich(r)) rich_walk(g, br, r, i, tx, tr.top, row_text_w(), rich_lines(), r->done || r->pending ? mute : ink, mute, acc, fill, NULL, NULL, 0);
     else aimon_draw_drawtext(g, br, r->done ? f_row_done : f_row, sf_wrap, r->text, &tr, r->done || r->pending ? mute : ink);
     when_text(r, when, 96, &wcol, &wbold, now);
@@ -4044,8 +4100,14 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
     }
     if (fill) wcol = wcol == P.ink3 ? mute : wcol == P.acc ? acc : 0xff000000u | nc_color_accent(wcol & 0xffffff, fill & 0xffffff, ink & 0xffffff);
     if (when[0]) {
-        RECT wr = R(tx, tr.bottom + S(5), L.W - S(44), tr.bottom + S(5) + (int)(line_h(f_small_b) + 0.99));
+        RECT wr = R(tx, tr.bottom + S(5), row_text_r(), tr.bottom + S(5) + (int)(line_h(f_small_b) + 0.99));
         aimon_draw_drawtext(g, br, wbold ? f_small_b : f_small, sf_line, when, &wr, wcol);
+    }
+    if (show_trash || copied) {   // 복사; the check (or the cross) shows for its moment even when the pointer has left
+        RECT t2 = row_copy(i);
+        BOOL th = g_hover.k == H_COPY && g_hover.i == i, tp = g_press.k == H_COPY && g_press.i == i && g_press_in;
+        if (th || tp) aimon_draw_fillrr(g, br, &t2, S(AT_R_ICONBTN), tp ? P.press : fill ? fadec(ink, 0.12) : P.surface2);
+        glyph(g, br, !copied ? 0xE8C8 : g_copied_bad ? 0xE711 : 0xE73E, &t2, copied ? (g_copied_bad ? P.bad : acc) : th ? acc : fill ? ink : P.ink2, FALSE);
     }
     if (show_trash) {
         RECT t2 = row_trash(i);
@@ -5001,6 +5063,7 @@ static void activate(Hit h)
         start_edit(h.i);
         break;
     case H_MORE: menu_open(h.i, FALSE); break;
+    case H_COPY: if (h.i < g_nrow) do_copy(g_row[h.i].id); break;
     case H_BOX: do_box(h.i / 1024, h.i % 1024); break;
     case H_LAB: lab_pick(h.i); break;
     case H_CHK: do_check_btn(); break;
@@ -5060,6 +5123,7 @@ static BOOL panel_key(WPARAM vk)
     if (ctrl && vk == 'Z' && (g_deleting[0] || g_arc_undo[0])) { do_undo(); return TRUE; }
     if (vk == VK_ESCAPE) { escape(); return TRUE; }
     if (g_zone == Z_LIST) {
+        if (ctrl && vk == 'C') { if (g_frow < g_nrow) do_copy(g_row[g_frow].id); return TRUE; }
         switch (vk) {
         case VK_UP: focus_row(g_frow - 1, TRUE); return TRUE;
         case VK_DOWN: if (g_frow + 1 >= g_nrow) focus_field(); else focus_row(g_frow + 1, TRUE); return TRUE;
@@ -5429,7 +5493,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         Hit h = hit_at(x, y);
         if (wnd != g_win || g_mv >= 0) break;
         if (h.k == H_MENU_OUT) { menu_close(); relayout(); return 0; }
-        if (notes_feat2() && (h.k == H_ROW || h.k == H_CHECK || h.k == H_MORE || h.k == H_TRASH || h.k == H_BOX)) { g_frow = h.k == H_BOX ? h.i / 1024 : h.i; g_zone = Z_NONE; menu_open(g_frow, FALSE); return 0; }
+        if (notes_feat2() && (on_row(h.k) || h.k == H_BOX)) { g_frow = h.k == H_BOX ? h.i / 1024 : h.i; g_zone = Z_NONE; menu_open(g_frow, FALSE); return 0; }
         break;
     }
     case WM_CAPTURECHANGED:
@@ -5520,6 +5584,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         if (wp == NP_TM_DRAFT) { KillTimer(wnd, NP_TM_DRAFT); draft_commit(); }
         else if (wp == NP_TM_UNDO) { bar_clear(); rows_rebuild(); relayout(); }
+        else if (wp == NP_TM_COPY) { KillTimer(wnd, NP_TM_COPY); g_copied[0] = 0; InvalidateRect(wnd, NULL, FALSE); }
         else if (wp == NP_TM_FLASH) {
             if ((DWORD)(GetTickCount() - g_flash_t0) >= NP_FLASH_MS) { KillTimer(wnd, NP_TM_FLASH); g_flash_id[0] = 0; }
             InvalidateRect(wnd, NULL, FALSE);
@@ -5583,6 +5648,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             KillTimer(wnd, NP_TM_UNDO);
             KillTimer(wnd, NP_TM_FLASH);
             KillTimer(wnd, NP_TM_ANIM);
+            KillTimer(wnd, NP_TM_COPY);
+            g_copied[0] = 0;
             g_mv = -1;
             g_mv_armed = FALSE;
             if (g_hfont) { DeleteObject(g_hfont); g_hfont = NULL; }
