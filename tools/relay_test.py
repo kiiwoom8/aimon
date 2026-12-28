@@ -111,7 +111,10 @@ def watch_test():
         la = a.post("/relay/wait", {"ch": ch1, "after": -1})[1]["last"]
         lb = b.post("/relay/wait", {"ch": ch2, "after": -1})[1]["last"]
         c.post("/relay/send", {"ch": idle, "m": {"t": "x", "k": "k"}})   # a channel with a message but no waiter is live too
-        time.sleep(1.6)   # the first looks only learn the builds
+        t0 = time.monotonic()   # the first looks only learn the builds; a slow PC takes seconds for the first one
+        while state["inm"] < 2 and time.monotonic() - t0 < 15:
+            time.sleep(0.1)
+        print("     both files asked again after %.1f s" % (time.monotonic() - t0))
         check("the first look learns the build and tells nobody", a.post("/relay/wait", {"ch": ch1, "after": la, "ms": 0})[1]["msgs"] == [])
         check("an unchanged file is asked with If-None-Match and answers 304", state["inm"] > 0, state)
         ths = [threading.Thread(target=wait, args=("a", a, ch1, la)), threading.Thread(target=wait, args=("b", b, ch2, lb))]
