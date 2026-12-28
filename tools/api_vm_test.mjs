@@ -24,6 +24,10 @@ import { startApi, CFG } from '../web/api/aimon-api.mjs';
 import { Store } from '../web/api/store.mjs';
 import { createGasEnv } from '../web/api/gas-env.mjs';
 
+// Its limits (a free event loop, waits held in time) are about this program, not about the others on the PC: with some 100 threads
+// waiting for a processor it failed 14 of 14 runs at normal priority (337-529 ms) and passed 4 of 4 at this one, same code (2026-12-28).
+if (process.platform === 'win32') os.setPriority(os.constants.priority.PRIORITY_HIGH);
+
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = path.join(ROOT, 'server');
 const LOGIN = 'ab'.repeat(32), BACKUP = 'cd'.repeat(32);

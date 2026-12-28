@@ -8143,7 +8143,7 @@ cause could not be proven (the row now keeps `act`, `actw`, `actby`). Faults fou
   This change broke that rule itself: `master` was pushed first and the phone release was up about 20 minutes before the server.
   Get the deploy approved and done, then push.
 - `api_vm_test`'s 150 ms event-loop check fails on a busy PC (Defender and other sessions' tests): 23-486 ms on the code before
-  the change, 177-402 ms with it. Compare both versions and CI before blaming the code, then deploy in a quiet minute; never loosen it.
+  the change, 177-402 ms with it. Compare both versions and CI before blaming the code, then deploy in a quiet minute; never loosen it. Since the copy button (2026-12-28) the test runs at high priority on Windows, limits as before: 0 of 14 runs passed at normal priority, 4 of 4 at high, on the same busy PC.
 - `deploy_web.sh` can stop at "the privacy page does not answer" while it answers 200: `grep -q` closes the pipe early, `curl`
   fails to write and `pipefail` reports it. The upload is done by then, but the page comparison and `server_test.py` have not run: run them.
 - Open: on one PC the self-update hung three times in a row in `install_and_restart`'s first `MoveFileExW` (its UI thread, 18:13-18:25),
