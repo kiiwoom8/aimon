@@ -6595,10 +6595,10 @@ a section of a song.
 - **Now:** every expected step with no line is `MISSING` once its time has come, the rest `not due yet`; `resume` for a PC the power lines say slept through; the silent phone's steps too (docs/SERVER.md "알람"). No change to a ring.
 - **Rule:** missing needs a time: flag a step only after it was due, and a phone's only up to its last sending.
 
-### 2026-12-28: a copy button on every note (`server/notes.html`, `NoteSheet.java`, `Tx.java`)
+### 2026-12-28: a copy button on every note (`aimon_notes.c`, `aimon_text.c`, `server/notes.html`, `NoteSheet.java`, `Tx.java`)
 
 - **Ask:** "i need copy button for aimon note". The only copy was inside **Keep으로 보내기**, which also opens Keep.
-- **Now:** **복사** puts the stored text on the clipboard unchanged (checklist `[ ]` / `[x]` lines too; an open edit gives what its field holds, unsaved). It never takes a running 실행 취소 away. Web: row, 보관함 and 고치기 panel (under 600 px an open row has it in the panel only: a fourth button left about 100 px of text), with the old `execCommand` way when the clipboard API is missing or refuses. Phone: row, 보관함 and the edit tools; Google's `content_copy` / `check` vectors; the toast only below Android 13, which shows its own.
+- **Now:** **복사** puts the stored text on the clipboard unchanged (checklist `[ ]` / `[x]` lines too; an open edit gives what its field holds, unsaved). It never takes a running 실행 취소 away. Web: row, 보관함 and 고치기 panel (under 600 px an open row has it in the panel only: a fourth button left about 100 px of text), with the old `execCommand` way when the clipboard API is missing or refuses. Phone: row, 보관함 and the edit tools; Google's `content_copy` / `check` vectors; the toast only below Android 13, which shows its own. PC: a copy icon on the hovered or focused row, left of its menu button; 복사 in the note's menu; `Ctrl+C` on a selected note; a check for 1.5 s and 복사했어요.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
