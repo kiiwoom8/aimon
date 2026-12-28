@@ -6599,6 +6599,9 @@ a section of a song.
 
 - **Ask:** "i need copy button for aimon note". The only copy was inside **Keep으로 보내기**, which also opens Keep.
 - **Now:** **복사** puts the stored text on the clipboard unchanged (checklist `[ ]` / `[x]` lines too; an open edit gives what its field holds, unsaved). It never takes a running 실행 취소 away. Web: row, 보관함 and 고치기 panel (under 600 px an open row has it in the panel only: a fourth button left about 100 px of text), with the old `execCommand` way when the clipboard API is missing or refuses. Phone: row, 보관함 and the edit tools; Google's `content_copy` / `check` vectors; the toast only below Android 13, which shows its own. PC: a copy icon on the hovered or focused row, left of its menu button; 복사 in the note's menu; `Ctrl+C` on a selected note; a check for 1.5 s and 복사했어요.
+- **Also:** on the PC **Keep으로 보내기** uses the same copy, and when the clipboard is refused it says so and no longer opens Keep. A row's text ends 36 px earlier, before the two buttons.
+- **Checked:** `notes_preview.exe <folder> copy` (button, menu, `Ctrl+C`, an open edit, a running 실행 취소, a clipboard held by another program) on a window station of its own, so the user's clipboard is never touched; `notes_web_test.py`, `NoteSheetTest.copyLeavesTheNoteAlone`.
+- **Rule:** never run two `notes_preview` / `notes_data_test` from one folder at once: they share the `.notes` file beside the exe and, in `copy`, one clipboard, and fail each other's checks. And a redraw of the web list while a note is open replaces its textarea, which breaks a Korean syllable being typed: change only the button.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
