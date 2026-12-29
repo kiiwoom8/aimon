@@ -41,4 +41,4 @@ jobs:
           make -k CC=${{ matrix.cc }} WINDRES=${{ matrix.windres }} \
                CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" 2>&1 | tee build.log || fail
           make CC=${{ matrix.cc }} WINDRES=${{ matrix.windres }} \
-               CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" probe check shutdown-test slots-test loadprobe record-test 2>&1 | tee build.log || fail
+               CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" probe check shutdown-test slots-test loadprobe record-test tools/lock_test.exe tools/lockcard_test.exe 2>&1 | tee build.log || fail

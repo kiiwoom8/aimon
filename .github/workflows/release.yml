@@ -244,6 +244,13 @@ jobs:
           mkdir -p dist
           cp Aimon.exe dist/Aimon.exe
 
+      # The keyboard lock's tests need a Windows desktop to run (mingw32-make lock-test lockcard-test); here they are
+      # only kept compiling.
+      - name: Compile the keyboard lock tests
+        run: |
+          make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" \
+               tools/lock_test.exe tools/lockcard_test.exe
+
       # The Microsoft Store flavour (docs/LAUNCH.md 2): the same program with -DAIMON_STORE, which turns the self-update
       # off (update.c). It is only the input of the Store MSIX (the sign job); it is never released.
       - name: Build the Microsoft Store flavour

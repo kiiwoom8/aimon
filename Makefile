@@ -274,6 +274,14 @@ lock-test: tools/lock_test.exe
 tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/lock_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# The lock's standing card (notice.c) with real windows and a stubbed input.c (tools/lockcard_test.c)
+LOCKCARD_TEST_OBJS = uia.o config.o aimon_text.o
+lockcard-test: tools/lockcard_test.exe
+	tools/lockcard_test.exe
+
+tools/lockcard_test.exe: tools/lockcard_test.c notice.c $(LOCKCARD_TEST_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/lockcard_test.c $(LOCKCARD_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # Console checks of auto Alt: the rules (autoalt.h, scrollpick_choose_force) and input.c's own key handling with the focus
 # answer stubbed (tools/autoalt_input_test.c).
 autoalt-test: tools/autoalt_test.exe tools/autoalt_input_test.exe
