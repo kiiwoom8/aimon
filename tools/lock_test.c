@@ -274,6 +274,15 @@ int main(void)
 
     paths();
     watchdog();
+    // Waking with no card yet: no timer ran while asleep, so the 2 s start at the wake.
+    lock_now();
+    InterlockedExchange(&s_lock_ack, 0);
+    s_lock_seen = GetTickCount() - 60000;
+    resume_input();
+    lock_watch(GetTickCount());
+    CHECK(input_is_locked(), L"waking from sleep gives the card its 2 s again");
+    lock_watch(s_lock_seen + LOCK_CARD_MS);
+    CHECK(!input_is_locked() && input_lock_gave_up(), L"and unlocks when none comes after the wake");
     lock_now();
     cleanup_input();   // quitting ends the lock and its watch
     CHECK(!input_is_locked() && !input_lock_gen() && !s_lock_timer, L"quit ends the lock");

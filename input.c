@@ -4616,6 +4616,10 @@ static void resume_input(void)
     s_ptr_away = FALSE;
     ptr_hook_update();
     ptr_update();
+    // No timer ran while asleep: the lock's card gets its whole LOCK_CARD_MS from now, not an unlock at the first look.
+    s_lock_seen = GetTickCount();
+    if (flag_get(&s_locked))
+        notify_state();
 }
 
 static int round_i(double value)

@@ -404,7 +404,11 @@ void tray_update(void)
     {
         static BOOL was_locked;
         BOOL locked = input_is_locked();
-        if (locked != was_locked && g_cfg.notices) {
+        BOOL gave_up = input_lock_gave_up();
+        if (gave_up) {   // no lock card could be shown, so input.c unlocked: say why, whatever `notices` is
+            was_locked = locked;
+            tray_balloon(TX(T_UNLOCKED_TITLE), TX(T_LOCK_GAVE_UP));
+        } else if (locked != was_locked && g_cfg.notices) {
             was_locked = locked;
         } else if (locked != was_locked) {
             WCHAR hk[64], text[160];
@@ -419,9 +423,6 @@ void tray_update(void)
                          text);
         }
     }
-    // No lock card could be shown, so input.c unlocked: say why, whatever `notices` is.
-    if (input_lock_gave_up())
-        tray_balloon(TX(T_UNLOCKED_TITLE), TX(T_LOCK_GAVE_UP));
 
     nid_init(&nid, NIF_ICON | NIF_TIP);
     nid.hIcon = icon_for_state();
