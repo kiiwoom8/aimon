@@ -16,7 +16,9 @@
 //
 // The keyboard lock is the one state with a standing card (Kim: "when keyboard is locked ... always show feedback"):
 // lock_card_sync keeps one at the top of every monitor from the lock to the unlock, whatever `notices` says, and tells
-// input.c whether it is up (input_lock_shown); input.c unlocks a keyboard it gets no card for.
+// input.c whether it is up (input_lock_shown); input.c unlocks a keyboard it gets no card for. It is the lock's only
+// card (Kim 2026-12-29: "duplicate notification on top and bottom"): one line (padlock, title, the unlock keycap), a key
+// pressed while locked pulses it (NOTICE_LOCKED_KEY draws no card of its own), and the unlock is said where it stood.
 //
 // Pause, the keyboard lock and the Vim module are noticed here from WM_APP_STATE_CHANGED (notice_state_changed), so
 // the hotkeys, the tray, the PC menu and the web page all say the same; the input thread posts the mouse-mode, drag
@@ -47,8 +49,15 @@
 #ifndef DWMWA_CLOAKED
 #define DWMWA_CLOAKED 14
 #endif
+#ifndef SPI_GETCLIENTAREAANIMATION
+#define SPI_GETCLIENTAREAANIMATION 0x1042
+#endif
+#define GLYPH_LOCK   L"\xE72E"  // Segoe Fluent Icons / MDL2 Assets
+#define GLYPH_UNLOCK L"\xE785"
 
-enum { LOOK_ON = 1, LOOK_OFF, LOOK_WARN };
+// LOOK_LOCKED and LOOK_UNLOCKED: the one-line card with a padlock.
+enum { LOOK_ON = 1, LOOK_OFF, LOOK_WARN, LOOK_LOCKED, LOOK_UNLOCKED };
+enum { LA_NONE = 0, LA_ENTER, LA_PULSE };   // the standing card's short motion
 enum { PH_HIDDEN = 0, PH_HOLD, PH_OUT };
 
 typedef struct {
@@ -103,12 +112,18 @@ typedef struct {
     HWND wnd;
     BOOL drawn;                    // wnd holds the words below, for this dpi and work area
     UINT dpi;
+    int look;
+    POINT at;                      // the window's top-left at rest
     RECT work, face;               // the monitor's work area; the card itself on the screen, without its shadow
     WCHAR title[128], hint[320];
 } LockCard;
 static LockCard g_lock[LOCK_CARDS];
 static int g_lock_n;
 static UINT_PTR g_lock_timer;
+static int g_anim;                 // LA_*, while g_anim_timer runs
+static DWORD g_anim_at;
+static UINT_PTR g_anim_timer;
+static LONG g_anim_gen;            // the lock whose card has slid in: a redraw of it moves nothing
 
 // ---------------------------------------------------------------------------
 // Any thread
@@ -116,7 +131,8 @@ static UINT_PTR g_lock_timer;
 void notice_post(int id)
 {
     HWND wnd = g_main_wnd;
-    if (id <= NOTICE_NONE || id >= NOTICE__COUNT || !g_cfg.notices || !wnd)
+    // A key while locked pulses the standing card, which `notices` does not turn off.
+    if (id <= NOTICE_NONE || id >= NOTICE__COUNT || (!g_cfg.notices && id != NOTICE_LOCKED_KEY) || !wnd)
         return;
     PostMessageW(wnd, WM_APP_NOTICE, (WPARAM)id, 0);
 }
@@ -234,7 +250,7 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
         break;
     case NOTICE_LOCKED:
     case NOTICE_LOCKED_KEY:
-        *look = LOOK_ON;
+        *look = LOOK_LOCKED;
         t = T_LOCKED_TITLE;
         if (g_cfg.lock_hotkey.vk) {
             hotkey_caps(&g_cfg.lock_hotkey, a, 96);
@@ -244,9 +260,8 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
         }
         break;
     case NOTICE_UNLOCKED:
-        *look = LOOK_OFF;
+        *look = LOOK_UNLOCKED;
         t = T_UNLOCKED_TITLE;
-        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_UNLOCKED_TEXT));
         break;
     case NOTICE_TOUCHPAD_ON:
     case NOTICE_TOUCHPAD_OFF:
@@ -280,7 +295,7 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
         *look = LOOK_OFF;
         t = T_NC_CAPS;
         if (g_cfg.mouse_mode_key == VK_CAPITAL) {
-            format_key(VK_CAPITAL, a, 96);
+            key_caps(VK_CAPITAL, a, 96);
             _snwprintf(hint, (size_t)hcch, TX(T_NC_CAPS_MODE_H), a);
         } else {
             _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_CAPS_H));
@@ -535,12 +550,26 @@ static void apply_frame(double alpha, int rise)
     UpdateLayeredWindow(g_wnd, NULL, &at, NULL, NULL, NULL, 0, &blend, ULW_ALPHA);
 }
 
-// Draws the card for one notice into g_canvas for a monitor's dpi and room; FALSE when it could not.
-static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi, double maxw)
+// The system's icon font (Windows 11's, else Windows 10's); NULL where neither is.
+static GpFontFamily *icon_family(void)
+{
+    GpFontFamily *family = NULL;
+    if (GdipCreateFontFamilyFromName(L"Segoe Fluent Icons", NULL, &family) != Ok &&
+        GdipCreateFontFamilyFromName(L"Segoe MDL2 Assets", NULL, &family) != Ok)
+        return NULL;
+    return family;
+}
+
+// Draws the card for one notice into g_canvas for a monitor's dpi and room; FALSE when it could not. The lock's two
+// looks are one line (padlock, title, the hint beside it), the others a title over a hint. lit: the pulse's ring.
+static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi, double maxw, BOOL lit)
 {
     double k = dpi / 96.0, scale = 1.0;
     GpFontFamily *family = ui_family();
-    GpFont *f_title = NULL, *f_hint = NULL, *f_cap = NULL;
+    GpFontFamily *icons = look == LOOK_LOCKED || look == LOOK_UNLOCKED ? icon_family() : NULL;
+    BOOL line = icons != NULL;
+    double mid = 0;
+    GpFont *f_title = NULL, *f_hint = NULL, *f_cap = NULL, *f_icon = NULL;
     GpStringFormat *fmt = NULL, *fmt_c = NULL, *generic = NULL;
     GpSolidFill *ink = NULL;
     Run runs[MAX_RUNS];
@@ -549,7 +578,7 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
     int win_w, win_h;
     BOOL ok = FALSE;
 
-    if (!family) return FALSE;
+    if (!family) goto done;
     // Typographic: no padding around each run, so the words and key caps sit where they are measured.
     if (GdipStringFormatGetGenericTypographic(&generic) != Ok || GdipCloneStringFormat(generic, &fmt) != Ok ||
         GdipCloneStringFormat(generic, &fmt_c) != Ok)
@@ -571,7 +600,10 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
         if (f_title) GdipDeleteFont(f_title);
         if (f_hint) GdipDeleteFont(f_hint);
         if (f_cap) GdipDeleteFont(f_cap);
-        f_title = f_hint = f_cap = NULL;
+        if (f_icon) GdipDeleteFont(f_icon);
+        f_title = f_hint = f_cap = f_icon = NULL;
+        if (line && GdipCreateFont(icons, (REAL)(16 * s), FontStyleRegular, UnitPixel, &f_icon) != Ok)
+            goto done;
         if (GdipCreateFont(family, (REAL)(AT_FS_BODY * s), FontStyleBold, UnitPixel, &f_title) != Ok ||
             GdipCreateFont(family, (REAL)(AT_FS_SM * s), FontStyleRegular, UnitPixel, &f_hint) != Ok ||
             GdipCreateFont(family, (REAL)(AT_FS_CAP * s), FontStyleBold, UnitPixel, &f_cap) != Ok)
@@ -592,8 +624,19 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
             if (runs[i].cap) runs[i].w += 2 * cap_pad + 2 * cap_gap;
             hint_w += runs[i].w;
         }
-        card_w = pad_x + sw_w + gap + (title_w > hint_w ? title_w : hint_w) + pad_x;
-        card_h = pad_y + title_h + hint_h + pad_y;
+        if (line) {
+            sw_w = 18 * s;               // the padlock's box
+            gap = 10 * s;
+            pad_x = 14 * s;
+            pad_y = 10 * s;
+            title_h = hint_h = 22 * s;
+            mid = hint[0] ? 12 * s : 0;
+            card_w = pad_x + sw_w + gap + title_w + mid + hint_w + pad_x + 2 * s;
+            card_h = pad_y + title_h + pad_y;
+        } else {
+            card_w = pad_x + sw_w + gap + (title_w > hint_w ? title_w : hint_w) + pad_x;
+            card_h = pad_y + title_h + hint_h + pad_y;
+        }
         if (card_w <= maxw || attempt == 1) break;
         scale = maxw / card_w;
         if (scale < 0.7) scale = 0.7;
@@ -619,19 +662,27 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
                        (ARGB)((5 + (4 - i) * 4) << 24));
         }
         fill_round(g, l, t, r, b, radius, AT_NOTICE_CARD);
-        stroke_round(g, l, t, r, b, radius, (REAL)(1 * k), AT_NOTICE_RIM);
+        stroke_round(g, l, t, r, b, radius, (REAL)((lit ? 2 : 1) * k), lit ? AT_NOTICE_ON : AT_NOTICE_RIM);
 
-        // The state: a switch on or off, or an amber dot for a warning.
-        x = l + 16 * s;
+        // The state: a padlock for the lock, a switch on or off, or an amber dot for a warning.
+        x = l + pad_x;
         cy = t + card_h / 2;
-        if (look == LOOK_WARN) {
+        if (line) {
+            GpSolidFill *tint;
+            if (GdipCreateSolidFill(look == LOOK_LOCKED ? AT_NOTICE_ON : AT_NOTICE_INK_SOFT, &tint) != Ok) goto done;
+            box.X = (REAL)(x - 3 * s); box.Y = (REAL)(cy - 12 * s); box.Width = (REAL)(sw_w + 6 * s);
+            box.Height = (REAL)(24 * s);
+            GdipDrawString(g, look == LOOK_LOCKED ? GLYPH_LOCK : GLYPH_UNLOCK, 1, f_icon, &box, fmt_c,
+                           (GpBrush *)tint);
+            GdipDeleteBrush((GpBrush *)tint);
+        } else if (look == LOOK_WARN) {
             double rr = 7 * s;
             fill_round(g, (REAL)(x + sw_w / 2 - rr), (REAL)(cy - rr), (REAL)(x + sw_w / 2 + rr), (REAL)(cy + rr),
                        (REAL)rr, accent);
         } else {
             double knob = AT_SWITCH_THUMB * s;
             REAL sl = (REAL)x, st = (REAL)(cy - sw_h / 2), sr = (REAL)(x + sw_w), sb = (REAL)(cy + sw_h / 2);
-            if (look == LOOK_ON) {
+            if (look == LOOK_ON || look == LOOK_LOCKED) {
                 fill_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), accent);
                 fill_round(g, (REAL)(sr - 2 * s - knob), (REAL)(cy - knob / 2), (REAL)(sr - 2 * s), (REAL)(cy + knob / 2),
                            (REAL)(knob / 2), AT_NOTICE_INK);
@@ -643,13 +694,16 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
         }
 
         x = l + pad_x + sw_w + gap;
-        y = t + pad_y;
+        y = line ? cy - title_h / 2 : t + pad_y;
         if (GdipCreateSolidFill(AT_NOTICE_INK, &ink) != Ok) goto done;
         GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
         GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
         box.X = (REAL)x; box.Y = (REAL)y; box.Width = (REAL)(r - x - pad_x / 2); box.Height = (REAL)title_h;
         GdipDrawString(g, title, -1, f_title, &box, fmt, (GpBrush *)ink);
-        y += title_h;
+        if (line)
+            x += title_w + mid;
+        else
+            y += title_h;
         for (i = 0; i < nruns && hint[0]; i++) {
             double w = runs[i].w;
             if (x >= r - pad_x / 2) break;
@@ -681,6 +735,8 @@ done:
     if (f_title) GdipDeleteFont(f_title);
     if (f_hint) GdipDeleteFont(f_hint);
     if (f_cap) GdipDeleteFont(f_cap);
+    if (f_icon) GdipDeleteFont(f_icon);
+    if (icons) GdipDeleteFontFamily(icons);
     if (family) GdipDeleteFontFamily(family);
     return ok;
 }
@@ -713,7 +769,7 @@ static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
             card = c;
     }
     if (!card) {
-        if (!draw_card(look, title, hint, dpi, maxw))
+        if (!draw_card(look, title, hint, dpi, maxw, FALSE))
             return FALSE;
         // An empty slot, else the card shown longest ago. The window keeps its own copy of what it shows.
         for (i = 0; i < CARDS; i++) {
@@ -746,6 +802,8 @@ static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
         g_at.y = mi.rcWork.bottom - (int)(LIFT * k) - g_size.cy + (int)(PAD * k);
         if (g_at.x < mi.rcWork.left) g_at.x = mi.rcWork.left;
         if (g_at.y < mi.rcWork.top) g_at.y = mi.rcWork.top;
+        if (look == LOOK_UNLOCKED)   // where the lock's standing card was
+            g_at.y = mi.rcWork.top + (int)(LOCK_TOP * k) - (int)(PAD * k);
     }
     ok = UpdateLayeredWindow(g_wnd, NULL, &g_at, &g_size, card->c.dc, &src, 0, &blend, ULW_ALPHA);
     if (!ok) app_log(L"notice: UpdateLayeredWindow failed (%lu)", GetLastError());
@@ -754,6 +812,13 @@ static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
 
 // ---------------------------------------------------------------------------
 // The window
+
+// Windows' animation effects (Settings, Accessibility): off, nothing slides or fades.
+static BOOL motion_on(void)
+{
+    BOOL on = TRUE;
+    return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) || on;
+}
 
 static void hide_now(void)
 {
@@ -790,7 +855,9 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == HOLD_TIMER) {
             KillTimer(hwnd, HOLD_TIMER);
-            if (g_phase == PH_HOLD) {
+            if (g_phase == PH_HOLD && !motion_on()) {
+                hide_now();
+            } else if (g_phase == PH_HOLD) {
                 g_phase = PH_OUT;
                 g_phase_at = GetTickCount();
                 SetTimer(hwnd, ANIM_TIMER, ANIM_MS, NULL);
@@ -889,26 +956,61 @@ static BOOL card_covered(const LockCard *c)
     return FALSE;
 }
 
+static DWORD anim_length(void)
+{
+    return g_anim == LA_PULSE ? AT_MS_LOCK_PULSE : AT_MS_LOCK_ENTER;
+}
+
+// Where the running motion has a card now: dy px from its rest, and its strength. Enter: down into place from above,
+// from a third to full. Pulse: a dip and back.
+static void anim_frame(UINT dpi, int *dy, BYTE *alpha)
+{
+    double k = dpi / 96.0, t, e;
+
+    *dy = 0;
+    *alpha = 255;
+    if (g_anim == LA_NONE)
+        return;
+    t = (double)(GetTickCount() - g_anim_at) / anim_length();
+    if (t >= 1)
+        return;
+    if (g_anim == LA_ENTER) {
+        e = 1 - (1 - t) * (1 - t) * (1 - t);
+        *dy = -(int)((1 - e) * AT_LOCK_SLIDE * k + 0.5);
+        *alpha = (BYTE)(90 + 165 * e);
+    } else if (motion_on()) {
+        e = t < 0.5 ? t * 2 : (1 - t) * 2;   // out and back
+        *dy = (int)(e * (2 - e) * AT_LOCK_DIP * k + 0.5);
+    }
+}
+
 // Draws the card into its window at the top centre of the work area.
 static BOOL lock_card_draw(LockCard *c, int look, const WCHAR *title, const WCHAR *hint, UINT dpi, const RECT *work)
 {
     double k = dpi / 96.0;
     int pad = (int)(PAD * k);
     BOOL clipped = g_clipped, ok;
-    POINT at, src = {0, 0};
+    POINT at, moved, src = {0, 0};
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    int dy;
+    BOOL lit = g_anim == LA_PULSE && GetTickCount() - g_anim_at < AT_MS_LOCK_PULSE;
 
-    ok = draw_card(look, title, hint, dpi, (int)((work->right - work->left) * 0.86 - 2 * PAD * k));
+    ok = draw_card(look, title, hint, dpi, (int)((work->right - work->left) * 0.86 - 2 * PAD * k), lit);
     g_clipped = clipped;
     if (ok) {
         at.x = (work->left + work->right) / 2 - g_canvas.size.cx / 2;
         if (at.x < work->left) at.x = work->left;
         at.y = work->top + (int)(LOCK_TOP * k) - pad;
-        ok = UpdateLayeredWindow(c->wnd, NULL, &at, &g_canvas.size, g_canvas.dc, &src, 0, &blend, ULW_ALPHA);
-        if (ok)
+        anim_frame(dpi, &dy, &blend.SourceConstantAlpha);
+        moved = at;
+        moved.y += dy;
+        ok = UpdateLayeredWindow(c->wnd, NULL, &moved, &g_canvas.size, g_canvas.dc, &src, 0, &blend, ULW_ALPHA);
+        if (ok) {
+            c->at = at;
             SetRect(&c->face, at.x + pad, at.y + pad, at.x + g_canvas.size.cx - pad, at.y + g_canvas.size.cy - pad);
-        else
+        } else {
             app_log(L"notice: lock card not drawn (%lu)", GetLastError());
+        }
     }
     canvas_free(&g_canvas);   // the window keeps its own copy
     return ok;
@@ -944,6 +1046,7 @@ static BOOL lock_card_show(LockCard *c, int look, const WCHAR *title, const WCHA
             return FALSE;
         c->drawn = TRUE;
         c->dpi = dpi;
+        c->look = look;
         c->work = mi.rcWork;
         _snwprintf(c->title, 128, L"%ls", title);
         c->title[127] = 0;
@@ -966,8 +1069,64 @@ static void lock_card_drop(int i)
     ZeroMemory(&g_lock[g_lock_n], sizeof(g_lock[0]));
 }
 
+static void anim_stop(void)
+{
+    if (g_anim_timer) {
+        KillTimer(NULL, g_anim_timer);
+        g_anim_timer = 0;
+    }
+    g_anim = LA_NONE;
+}
+
+// One frame of the running motion: the pictures the windows hold are moved, not drawn again. At its end the timer goes,
+// and a pulsed card is drawn once more without its ring.
+static void CALLBACK anim_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick)
+{
+    int i, was = g_anim;
+    BOOL done = GetTickCount() - g_anim_at >= anim_length();
+
+    (void)hwnd; (void)msg; (void)id; (void)tick;
+    if (done)
+        anim_stop();
+    for (i = 0; i < g_lock_n; i++) {
+        LockCard *c = &g_lock[i];
+        BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        POINT at = c->at;
+        int dy;
+
+        if (!c->wnd || !c->drawn)
+            continue;
+        if (done && was == LA_PULSE) {
+            if (!lock_card_draw(c, c->look, c->title, c->hint, c->dpi, &c->work))
+                c->drawn = FALSE;   // the next look draws it
+            continue;
+        }
+        anim_frame(c->dpi, &dy, &blend.SourceConstantAlpha);
+        at.y += dy;
+        UpdateLayeredWindow(c->wnd, NULL, &at, NULL, NULL, NULL, 0, &blend, ULW_ALPHA);
+    }
+}
+
+// A key was pressed while locked: the standing card answers (a lit ring, and a dip with animation effects on).
+static void lock_card_pulse(void)
+{
+    int i;
+
+    if (!g_lock_n || !input_lock_gen())
+        return;
+    g_anim = LA_PULSE;
+    g_anim_at = GetTickCount();
+    for (i = 0; i < g_lock_n; i++)
+        if (g_lock[i].wnd && g_lock[i].drawn)
+            lock_card_draw(&g_lock[i], g_lock[i].look, g_lock[i].title, g_lock[i].hint, g_lock[i].dpi, &g_lock[i].work);
+    if (!g_anim_timer)
+        g_anim_timer = SetTimer(NULL, 0, ANIM_MS, anim_proc);
+}
+
 static void lock_card_remove(void)
 {
+    anim_stop();
+    g_anim_gen = 0;
     if (g_lock_timer) {
         KillTimer(NULL, g_lock_timer);
         g_lock_timer = 0;
@@ -1003,9 +1162,9 @@ static void lock_card_sync(void)
 {
     LONG gen = input_lock_gen();
     WCHAR title[128], hint[320];
-    int look = LOOK_ON, i, j;
+    int look = LOOK_LOCKED, i, j;
     Monitors m;
-    BOOL up = FALSE;
+    BOOL up = FALSE, entering = FALSE;
 
     if (!gen) {
         lock_card_remove();
@@ -1014,6 +1173,11 @@ static void lock_card_sync(void)
     if (!g_lock_timer)
         g_lock_timer = SetTimer(NULL, 0, LOCK_SYNC_MS, lock_timer_proc);
     if (gdiplus_start() && notice_words(NOTICE_LOCKED, &look, title, 128, hint, 320)) {
+        if (gen != g_anim_gen && motion_on()) {   // a new lock: its card slides in, set before it is first shown
+            g_anim = LA_ENTER;
+            g_anim_at = GetTickCount();
+            entering = TRUE;
+        }
         m.n = 0;
         EnumDisplayMonitors(NULL, NULL, add_monitor, (LPARAM)&m);
         for (i = g_lock_n - 1; i >= 0; i--) {   // monitors gone
@@ -1031,6 +1195,13 @@ static void lock_card_sync(void)
                 up = TRUE;
         }
     }
+    if (up) {
+        g_anim_gen = gen;
+        if (entering && !g_anim_timer)
+            g_anim_timer = SetTimer(NULL, 0, ANIM_MS, anim_proc);
+    } else if (entering) {
+        anim_stop();
+    }
     input_lock_shown(gen, up);
 }
 
@@ -1040,6 +1211,10 @@ void notice_show(int id)
     int look = LOOK_OFF;
     size_t len;
 
+    if (id == NOTICE_LOCKED_KEY) {   // no second card: the standing one answers, `notices` off too
+        lock_card_pulse();
+        return;
+    }
     if (!g_cfg.notices || !notice_words(id, &look, title, 128, hint, 320))
         return;
     if (!ensure_window())

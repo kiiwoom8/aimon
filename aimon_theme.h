@@ -166,5 +166,9 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_MS_CARD_FADE 180        // the reminder card fades in
 #define AT_MS_NOTICE_FADE_OUT 120  // the notice card's fade out
 #define AT_MS_NOTICE_FRAME 15      // its frame step
+#define AT_MS_LOCK_ENTER 160       // the lock's card slides in and fades
+#define AT_MS_LOCK_PULSE 320       // and answers a key pressed while locked
+#define AT_LOCK_SLIDE 6            // px it slides in from, above
+#define AT_LOCK_DIP 4              // px it dips when it pulses
 
 #endif

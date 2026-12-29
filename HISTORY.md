@@ -8519,10 +8519,15 @@ cause could not be proven (the row now keeps `act`, `actw`, `actby`). Faults fou
   is not feedback for a lock: the card was gone in 2 s and the keyboard then looked broken. The input thread sets the lock, the UI
   thread draws it, so the lock waits for the UI thread's answer (`lock_watch`) instead of assuming the card (2026-12-29).
 
+- **A state with a standing card gets no second card.** The key-while-locked reminder was written before the standing card
+  and stayed beside it: the same words at the top and the bottom. When a card stands, later feedback goes on that card
+  (2026-12-29).
+
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
 |---|---|---|
+| The lock has one card: at the top, one line (padlock, title, unlock key cap); a key while locked pulses it and the unlock is said at the same place | 2026-12-29 (Kim: "in aimon vim keyboard lock, i can see duplicate notification on top and bottom of screen") | A second card with the same words at the bottom on a key while locked, and the unlock said at the bottom |
 | While the keyboard is locked a card stays on every monitor, `notices = 0` included; a lock whose card cannot be shown for 2 s is undone, with a balloon that says why | 2026-12-29 (Kim: "always show feedback on the screen for no confusion. always.") | A notice of about 2 s at the bottom, none with `notices = 0` but a balloon |
 | Starting Aimon while it runs shows only the "already running" note; the shortcut list opens from the tray menu and the help key | 2026-12-06 (Kim: "also remove vim shortcuts list when executing aimon") | A second start opened the shortcut list too |
 | The bubble's buttons (and its quick settings row) follow the account's 말풍선 구성: order and shown, the same on every PC and phone; 아이몬 메뉴 and 아이몬 종료 always last and never hidden | 2026-12-05 (Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon") | A fixed set in a fixed order |
@@ -9136,8 +9141,10 @@ under `C:\Program Files`), and no network.
 
 `input.c`: every way in and out is `apply_locked` (hotkey, `input_set_locked`, the module switched off); `lock_watch` undoes
 a lock nothing shows. `notice.c`: `lock_card_sync` draws and keeps the cards, its words are `NOTICE_LOCKED`'s in
-`notice_words`. Checks: `tools/lock_test.c` (`mingw32-make lock-test`, stubs only, never the real keyboard) and
-`tools/lockcard_test.c`.
+`notice_words`. A key while locked posts `NOTICE_LOCKED_KEY`, which draws no card: `lock_card_pulse` answers on the
+standing one. Its motion (slide in, pulse) is one timer that ends itself, none with Windows' animation effects off; the
+unlock notice is drawn at the top, where the card was. Checks: `tools/lock_test.c` (`mingw32-make lock-test`, stubs
+only, never the real keyboard) and `tools/lockcard_test.c`.
 
 ### The touchpad switch
 

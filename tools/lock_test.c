@@ -237,6 +237,37 @@ static void watchdog(void)
     CHECK(!input_is_locked() && !input_lock_gave_up(), L"the watch after an unlock does nothing");
 }
 
+// A key pressed while locked asks the UI for the lock card's pulse, not for every key, `notices` off too.
+static int key_notices(void)
+{
+    MSG msg;
+    int n = 0;
+    while (PeekMessageW(&msg, g_main_wnd, WM_APP_NOTICE, WM_APP_NOTICE, PM_REMOVE))
+        if (msg.wParam == NOTICE_LOCKED_KEY)
+            ++n;
+    return n;
+}
+
+static void locked_key(void)
+{
+    int notices;
+
+    for (notices = 1; notices >= 0; notices--) {
+        g_cfg.notices = notices;
+        lock_now();
+        s_lock_told = 0;
+        key_notices();
+        key('A', TRUE); key('A', FALSE);
+        key('S', TRUE); key('S', FALSE);
+        CHECK(key_notices() == 1, L"keys pressed while locked: one pulse for a burst");
+        s_lock_told = GetTickCount() - 600;
+        key('D', TRUE); key('D', FALSE);
+        CHECK(key_notices() == 1, L"and again 600 ms later");
+        input_set_locked(FALSE);
+    }
+    g_cfg.notices = 1;
+}
+
 int main(void)
 {
     Hotkey l;
@@ -274,6 +305,7 @@ int main(void)
 
     paths();
     watchdog();
+    locked_key();
     // Waking with no card yet: no timer ran while asleep, so the 2 s start at the wake.
     lock_now();
     InterlockedExchange(&s_lock_ack, 0);

@@ -84,17 +84,20 @@ bottom of the screen in front, above Windows' own touchpad and volume flyouts: w
 is on or off now and which key switches it back, with the hotkeys as you set them
 ("터치패드 꺼짐 · [Alt+T] 다시 누르면 켜져요"). When mouse mode ends by itself, the card
 says why (you typed, the key went to an open menu, a window running as administrator
-came in front). It also says why a key seemed to do nothing: a key pressed while the
-keyboard is locked (every 2.5 s at most), one of Vim's keys while it is paused
+came in front). It also says why a key seemed to do nothing: one of Vim's keys while it is paused
 (CapsLock, `Alt+j`, `Alt+f` ...: they reach the app, every 4 s at most), `Shift+CapsLock`
 (where capitals are), an `Alt+t` on a PC whose touchpad cannot be switched, a touchpad
 switch Windows did not take, and a swipe on a touchpad `Alt+t` has turned off (if
 Windows reports touches of a switched-off touchpad; not while typing, every 15 s at
 most). The card never takes the focus or a click, shows in screenshots and recordings
 like any window, appears in full the moment the key is pressed (no fade-in), and a newer one replaces it at once. The first three mouse-mode cards of a run also
-name the move and click keys. `notices = 0` turns them off (the keyboard lock's
+name the move and click keys. With Windows' animation effects off they leave at
+once instead of fading. `notices = 0` turns them off (the keyboard lock's
 balloon comes back then). The one card it does not turn off is the keyboard
-lock's, which stays on screen while the keyboard is locked.
+lock's: one line at the top of every monitor (a padlock, "Keyboard locked" and the
+unlock key as a key cap) for as long as the keyboard is locked. It slides in; a key
+pressed while locked makes it pulse (no second card); unlocking says so at the same
+place, then leaves.
 
 CapsLock no longer changes the CapsLock state, so no more accidental
 UPPERCASE text. While vim mouse runs the CapsLock state is kept off

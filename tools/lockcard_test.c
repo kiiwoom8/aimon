@@ -2,14 +2,14 @@
 // per monitor, on top, click-through, never focused, redrawn only when it changes, "not shown" reported when it cannot
 // be, gone at the unlock. input.c is stubbed: the keyboard is never locked (its side is tools/lock_test.c).
 //
-//   mingw32-make lockcard-test          Exit code 0 = every check passed. Cards show at the top of the screen for ~10 s.
+//   mingw32-make lockcard-test          Exit code 0 = every check passed. Cards show at the top of the screen for ~15 s.
 #include "../common.h"
 #include <objbase.h>
 #include <gdiplus.h>
 
 // Calls counted, and made to fail on demand.
 static int s_creates, s_destroys, s_draws, s_places;
-static BOOL s_fail_create, s_fail_draw, s_fail_gdiplus, s_cloaked, s_no_monitors, s_other_pid;
+static BOOL s_fail_create, s_fail_draw, s_fail_gdiplus, s_cloaked, s_no_monitors, s_other_pid, s_no_motion;
 
 static HWND WINAPI t_create(DWORD ex, LPCWSTR cls, LPCWSTR name, DWORD style, int x, int y, int w, int h, HWND parent,
                             HMENU menu, HINSTANCE inst, LPVOID param)
@@ -39,6 +39,12 @@ static BOOL WINAPI t_enum(HDC dc, LPCRECT clip, MONITORENUMPROC fn, LPARAM lp)
 {
     return s_no_monitors ? TRUE : EnumDisplayMonitors(dc, clip, fn, lp);
 }
+// Windows' animation effects, on unless a check turns them off, whatever this PC has.
+static BOOL WINAPI t_spi(UINT action, UINT p, PVOID out, UINT flags)
+{
+    if (action == 0x1042) { *(BOOL *)out = !s_no_motion; return TRUE; }   // SPI_GETCLIENTAREAANIMATION
+    return SystemParametersInfoW(action, p, out, flags);
+}
 // Another process, as far as card_covered can tell, so this test's own window can cover a card.
 static DWORD WINAPI t_pid(void) { return GetCurrentProcessId() + (s_other_pid ? 1 : 0); }
 
@@ -67,6 +73,7 @@ static FARPROC WINAPI t_proc(HMODULE dll, LPCSTR name)
 #define EnumDisplayMonitors t_enum
 #define GetCurrentProcessId t_pid
 #define GetProcAddress t_proc
+#define SystemParametersInfoW t_spi
 #include "../notice.c"
 #undef CreateWindowExW
 #undef DestroyWindow
@@ -76,6 +83,7 @@ static FARPROC WINAPI t_proc(HMODULE dll, LPCSTR name)
 #undef EnumDisplayMonitors
 #undef GetCurrentProcessId
 #undef GetProcAddress
+#undef SystemParametersInfoW
 
 HWND g_main_wnd;
 HINSTANCE g_hinst;
@@ -130,6 +138,62 @@ static void unlock(void) { s_last_gen = s_gen; s_gen = 0; notice_state_changed()
 static void relock(void) { s_gen = s_last_gen; lock(); }
 
 static void quiet(void) { s_creates = s_destroys = s_draws = s_places = 0; }
+
+// Every card window of ours on the screen, the bottom notice's too.
+static int s_any;
+static BOOL CALLBACK count_any(HWND wnd, LPARAM lp)
+{
+    WCHAR cls[32];
+    DWORD pid = 0;
+    (void)lp;
+    GetWindowThreadProcessId(wnd, &pid);
+    if (pid == GetCurrentProcessId() && GetClassNameW(wnd, cls, 32) && !wcsncmp(cls, L"Aimon", 5) &&
+        IsWindowVisible(wnd))
+        ++s_any;
+    return TRUE;
+}
+static int windows_shown(void) { s_any = 0; EnumWindows(count_any, 0); return s_any; }
+
+static int top_of(HWND wnd) { RECT r; GetWindowRect(wnd, &r); return r.top; }
+
+// The lock's one card (Kim 2026-12-29: "duplicate notification on top and bottom"): a key while locked pulses it.
+static void check_key_pulse(int monitors)
+{
+    int rest, seen = 0, i;
+    MSG msg;
+
+    pump(500);
+    CHECK(g_anim == LA_NONE && !g_anim_timer, L"the slide is over, its timer gone");
+    rest = top_of(g_lock[0].wnd);
+    quiet();
+    notice_show(NOTICE_LOCKED_KEY);
+    CHECK(!s_creates && windows_shown() == monitors, L"a key while locked: no second window");
+    CHECK(!g_wnd || !IsWindowVisible(g_wnd), L"and no card at the bottom");
+    CHECK(g_anim == LA_PULSE && s_draws == monitors, L"the standing card pulses");
+    for (i = 0; i < 25; i++) {
+        pump(10);
+        if (top_of(g_lock[0].wnd) != rest) seen = 1;
+    }
+    CHECK(s_no_motion ? !seen : seen, L"it dips only with animation effects on");
+    pump(500);
+    CHECK(g_anim == LA_NONE && !g_anim_timer && top_of(g_lock[0].wnd) == rest, L"the pulse ends at rest");
+    CHECK(s_draws >= 2 * monitors && !s_creates, L"drawn again without the ring, in the same window");
+
+    g_cfg.notices = 0;          // the input thread's post gets through, an ordinary notice does not
+    g_main_wnd = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    notice_post(NOTICE_VIM_ON);
+    CHECK(!PeekMessageW(&msg, g_main_wnd, WM_APP_NOTICE, WM_APP_NOTICE, PM_REMOVE), L"notices off: not posted");
+    notice_post(NOTICE_LOCKED_KEY);
+    CHECK(PeekMessageW(&msg, g_main_wnd, WM_APP_NOTICE, WM_APP_NOTICE, PM_REMOVE) && msg.wParam == NOTICE_LOCKED_KEY,
+          L"notices off: the lock's key still reaches its card");
+    DestroyWindow(g_main_wnd);
+    g_main_wnd = NULL;
+    quiet();
+    notice_show(NOTICE_LOCKED_KEY);
+    CHECK(g_anim == LA_PULSE && s_draws == monitors, L"and pulses it");
+    pump(500);
+    g_cfg.notices = 1;
+}
 
 // Each card at the top centre of its monitor, shown, top-most, click-through, never activated.
 static void check_cards(const WCHAR *what, int monitors)
@@ -277,10 +341,36 @@ int main(void)
     relock();
     check_cards(L"a second lock", monitors);
     CHECK(!g_wnd || !IsWindowVisible(g_wnd), L"the older card is hidden at the lock");
+    check_key_pulse(monitors);
     unlock();
     CHECK(cards() == 0, L"unlocked again");
     CHECK(g_wnd && IsWindowVisible(g_wnd), L"with notices on the unlock is said");
     CHECK(GetForegroundWindow() == fg, L"focus never taken");
+    {
+        MONITORINFO mi = {sizeof(mi), {0, 0, 0, 0}, {0, 0, 0, 0}, 0};
+        RECT r;
+        GetWindowRect(g_wnd, &r);
+        GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi);
+        CHECK(r.top + PAD >= mi.rcWork.top && r.top + PAD <= mi.rcWork.top + 24, L"the unlock is said at the top");
+        CHECK(abs((int)((r.left + r.right) - (mi.rcWork.left + mi.rcWork.right))) <= 4, L"centred, where the lock was");
+    }
+
+    // A new lock's card slides in from above; with Windows' animation effects off it is at rest at once.
+    relock();
+    CHECK(g_anim == LA_ENTER && g_anim_timer, L"a new lock slides in");
+    CHECK(top_of(g_lock[0].wnd) < g_lock[0].at.y, L"it starts above its place");
+    pump(500);
+    CHECK(!g_anim_timer && top_of(g_lock[0].wnd) == g_lock[0].at.y, L"and comes to rest");
+    notice_state_changed();
+    CHECK(g_anim == LA_NONE, L"the same lock does not slide again");
+    unlock();
+    s_no_motion = TRUE;
+    relock();
+    CHECK(g_anim == LA_NONE && !g_anim_timer && top_of(g_lock[0].wnd) == g_lock[0].at.y, L"no animation effects: at once");
+    check_key_pulse(monitors);
+    unlock();
+    CHECK(cards() == 0 && !g_anim_timer, L"unlock leaves no timer");
+    s_no_motion = FALSE;
 
     s_gen = s_last_gen + 1;
     notice_state_changed();

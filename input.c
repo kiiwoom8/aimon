@@ -2012,9 +2012,9 @@ static BOOL handle_locked(UINT vk, BOOL down, BOOL repeat)
     if (!is_modifier(vk) && hotkey_match(&g_cfg.lock_hotkey, vk, locked_mods())) {
         apply_locked(FALSE);
     } else if (!is_modifier(vk)) {
-        // A locked keyboard looks broken: every few keys, say it is locked and how to unlock.
+        // A locked keyboard looks broken: the standing lock card pulses (notice.c draws no second card).
         DWORD now = GetTickCount();
-        if (now - s_lock_told >= 2500 || !s_lock_told) {
+        if (now - s_lock_told >= 600 || !s_lock_told) {
             s_lock_told = now ? now : 1;
             notice_post(NOTICE_LOCKED_KEY);
         }
