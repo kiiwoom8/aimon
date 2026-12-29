@@ -652,7 +652,7 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
         REAL l = (REAL)(PAD * k), t = (REAL)(PAD * k), r = (REAL)(l + card_w), b = (REAL)(t + card_h);
         REAL radius = (REAL)(AT_R_NOTICE * k * scale);
         double s = k * scale, x, y, cy;
-        ARGB accent = look == LOOK_ON ? AT_NOTICE_ON : look == LOOK_WARN ? AT_NOTICE_WARN : AT_NOTICE_OFF;
+        ARGB accent = look == LOOK_ON || look == LOOK_LOCKED ? AT_NOTICE_ON : look == LOOK_WARN ? AT_NOTICE_WARN : AT_NOTICE_OFF;
         RectF box;
 
         // A soft shadow, then the card: dark glass with a faint rim, readable over any page.
