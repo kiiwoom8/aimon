@@ -8653,7 +8653,9 @@ cause could not be proven (the row now keeps `act`, `actw`, `actby`). Faults fou
 ## 7. Open threads
 
 - **Defender can quarantine an unsigned Aimon that registers its tasks** (2026-12-25; section 5, "Ended from outside
-  with no guard text"). Seen once, on a local build; a release is as unsigned, so a PC that gets a flagged build
+  with no guard text"). Seen twice on DESKTOP-R80NV8P: a local build on 2026-12-25, and the run of 2026-12-29 17:44, flagged
+  17:46 and quarantined 17:47 with both tasks (the same `Behavior:Win32/Execution.A!ml`), found only 5 hours later because nothing
+  says she is gone. A release is as unsigned, so a PC that gets a flagged build
   loses the exe and both tasks until someone restores it in Windows Security (Protection history, Allow on device)
   and starts her again, and no update can reach it meanwhile. What would stop it, none done: a signed exe (the
   findings of 2026-12-14 on certificates, and docs/LAUNCH.md); writing the tasks only when they are missing or name
