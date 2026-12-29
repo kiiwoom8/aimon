@@ -310,6 +310,15 @@ static volatile LONG s_paused = 0;
 // Set from g_cfg on the input thread (input_vim_apply).
 static volatile LONG s_vim_off = 0;
 static volatile LONG s_locked = 0;
+// The lock is never silent (Kim: "always show feedback on the screen"): each lock has a number, notice.c keeps a card
+// on every monitor and answers with it, and without a card for LOCK_CARD_MS the keyboard is unlocked (lock_watch).
+#define LOCK_WATCH_MS 250
+#define LOCK_CARD_MS  2000
+static volatile LONG s_lock_gen = 0;        // this lock's number, never 0 once locked
+static volatile LONG s_lock_ack = 0;        // the lock whose card is up
+static volatile LONG s_lock_gave_up = 0;    // unlocked for want of a card, not yet said
+static UINT_PTR s_lock_timer;               // the input thread's
+static DWORD s_lock_seen;                   // when this lock started or its card was last up
 static HANDLE s_lock_event;  // existence reports the lock to AI HQ in this session
 #ifndef AIMON_LOCK_EVENT
 #define AIMON_LOCK_EVENT L"Local\\Aimon.KeyboardLocked"
@@ -1900,15 +1909,40 @@ static void shortcut_end(void)
         free(text);
 }
 
+static void lock_watch_stop(void)
+{
+    if (s_lock_timer) {
+        KillTimer(NULL, s_lock_timer);
+        s_lock_timer = 0;
+    }
+}
+
 // Runs on the hook thread.
 static void apply_locked(BOOL locked)
 {
     LONG value = locked ? 1 : 0;
 
+    // A new lock: its number and its watch are ready before anyone sees it locked.
+    if (value && !flag_get(&s_locked)) {
+        InterlockedExchange(&s_lock_ack, 0);
+        InterlockedExchange(&s_lock_gave_up, 0);
+        if (!InterlockedIncrement(&s_lock_gen))
+            InterlockedIncrement(&s_lock_gen);
+        s_lock_seen = GetTickCount();
+        s_lock_timer = SetTimer(NULL, 0, LOCK_WATCH_MS, NULL);
+        if (!s_lock_timer) {   // no watch, no lock
+            app_log(L"input: keyboard not locked, no timer (%lu)", GetLastError());
+            InterlockedExchange(&s_lock_gave_up, 1);
+            notify_state();
+            return;
+        }
+    }
     if (InterlockedExchange(&s_locked, value) == value)
         return;
-    if (!value)
+    if (!value) {
+        lock_watch_stop();
         close_lock_event();
+    }
     if (value) {
         keys_replay(KH_END);
         s_lock_event = CreateEventW(NULL, TRUE, TRUE, AIMON_LOCK_EVENT);
@@ -1922,6 +1956,27 @@ static void apply_locked(BOOL locked)
     }
     app_log(L"input: keyboard %s", value ? L"locked" : L"unlocked");
     notify_state();
+}
+
+// Every LOCK_WATCH_MS while locked, on the input thread: no card asks the UI thread again, none for LOCK_CARD_MS
+// unlocks. A locked or disconnected session shows no window of ours and takes no key: its time does not count.
+static void lock_watch(DWORD now)
+{
+    if (!flag_get(&s_locked)) {
+        lock_watch_stop();
+        return;
+    }
+    if (InterlockedCompareExchange(&s_lock_ack, 0, 0) == s_lock_gen || input_session_away()) {
+        s_lock_seen = now;
+        return;
+    }
+    if (now - s_lock_seen < LOCK_CARD_MS) {
+        notify_state();
+        return;
+    }
+    app_log(L"input: the lock card could not be shown; keyboard unlocked");
+    InterlockedExchange(&s_lock_gave_up, 1);
+    apply_locked(FALSE);
 }
 
 // While locked the swallowed modifiers never reach GetAsyncKeyState, so the
@@ -6386,6 +6441,9 @@ static void cleanup_input(void)
 {
     int i;
 
+    // The lock ends with the hook. Quietly: nothing is left to tell at exit, and notice.c drops its cards by itself.
+    InterlockedExchange(&s_locked, 0);
+    lock_watch_stop();
     close_lock_event();
 
     keys_replay(KH_END);
@@ -6594,6 +6652,10 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
                 touch_edge_back(TRUE, none);
                 continue;
             }
+            if (msg.message == WM_TIMER && s_lock_timer && msg.wParam == s_lock_timer) {
+                lock_watch(GetTickCount());
+                continue;
+            }
             if (msg.message == WM_TIMER && s_keys_timer && msg.wParam == s_keys_timer) {
                 keys_answer(TRUE);
                 continue;
@@ -6755,6 +6817,26 @@ void input_set_locked(BOOL locked)
 BOOL input_is_locked(void)
 {
     return flag_get(&s_locked);
+}
+
+LONG input_lock_gen(void)
+{
+    return flag_get(&s_locked) ? InterlockedCompareExchange(&s_lock_gen, 0, 0) : 0;
+}
+
+void input_lock_shown(LONG gen, BOOL shown)
+{
+    if (!gen || gen != InterlockedCompareExchange(&s_lock_gen, 0, 0))
+        return;   // an earlier lock's card
+    if (shown)
+        InterlockedExchange(&s_lock_ack, gen);
+    else
+        InterlockedCompareExchange(&s_lock_ack, 0, gen);
+}
+
+BOOL input_lock_gave_up(void)
+{
+    return InterlockedExchange(&s_lock_gave_up, 0) != 0;
 }
 
 BOOL input_admin_front(void)

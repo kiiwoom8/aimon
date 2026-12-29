@@ -41,6 +41,9 @@ Rules that past bugs keep coming back to:
   shift by one with their pin and count; the PC saves every slot in one write (`secretary_save_slots`). Its buttons move
   by drag too, all but 아이몬 메뉴 and 아이몬 종료 (Kim 2026-12-08; `bmove_*`, Alt+arrows; `PetBubble.liftButton`): one
   server call, `bubbleMove`, moves one button in the layout as stored, so a web edit made meanwhile stays.
+- The keyboard is never locked without saying so (Kim: "when keyboard is locked ... always show feedback on the screen ...
+  always"): `notice.c` `lock_card_sync` keeps a card on every monitor whatever `notices` says, and `input.c` `lock_watch`
+  unlocks a keyboard it gets no card for in 2 s. A new way to lock goes through `apply_locked`.
 - PC and phone stay in step: a pet option added or changed on the PC (bubble
   item, pet tray item, label, look) gets its Android counterpart in
   `PetBubble.java` / `TailmonService` in the same change (HISTORY section 8,

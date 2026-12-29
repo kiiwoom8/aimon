@@ -2122,7 +2122,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"touchpad_hotkey = %ls\r\n", key);
     appendf(buf, cch, L"; 1 = a short card at the bottom of the screen says what a key just switched\r\n");
     appendf(buf, cch, L"; (mouse mode, drag, pause, keyboard lock, touchpad, the Vim module) and\r\n");
-    appendf(buf, cch, L"; which key switches it back. 0 = no cards.\r\n");
+    appendf(buf, cch, L"; which key switches it back. 0 = no cards, but the keyboard lock's card,\r\n");
+    appendf(buf, cch, L"; which stays on screen as long as the keyboard is locked.\r\n");
     appendf(buf, cch, L"notices = %d\r\n", d.notices ? 1 : 0);
     appendf(buf, cch, L"; Where the MOUSE/DRAG indicator is shown: cursor, corner or off.\r\n");
     switch (d.indicator) {

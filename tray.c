@@ -399,8 +399,8 @@ void tray_update(void)
         return;
     }
 
-    // Say so whenever the keyboard lock changes: a locked keyboard looks broken. With notices on, notice.c says it
-    // at the bottom of the screen instead (and again at every few keys while locked).
+    // Say so whenever the keyboard lock changes: a locked keyboard looks broken. notice.c keeps its card on screen
+    // while locked; with notices on it also says the unlock, else a balloon says both.
     {
         static BOOL was_locked;
         BOOL locked = input_is_locked();
@@ -419,6 +419,9 @@ void tray_update(void)
                          text);
         }
     }
+    // No lock card could be shown, so input.c unlocked: say why, whatever `notices` is.
+    if (input_lock_gave_up())
+        tray_balloon(TX(T_UNLOCKED_TITLE), TX(T_LOCK_GAVE_UP));
 
     nid_init(&nid, NIF_ICON | NIF_TIP);
     nid.hIcon = icon_for_state();

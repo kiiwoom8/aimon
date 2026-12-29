@@ -93,7 +93,8 @@ Windows reports touches of a switched-off touchpad; not while typing, every 15 s
 most). The card never takes the focus or a click, shows in screenshots and recordings
 like any window, appears in full the moment the key is pressed (no fade-in), and a newer one replaces it at once. The first three mouse-mode cards of a run also
 name the move and click keys. `notices = 0` turns them off (the keyboard lock's
-balloon comes back then).
+balloon comes back then). The one card it does not turn off is the keyboard
+lock's, which stays on screen while the keyboard is locked.
 
 CapsLock no longer changes the CapsLock state, so no more accidental
 UPPERCASE text. While vim mouse runs the CapsLock state is kept off
@@ -326,7 +327,11 @@ picked with the hints, and a field the hints clicked into keeps the focus
 pause, lock and quit hotkeys leave nothing. `alt_unfocus = 0` turns it off.
 
 While the keyboard is locked (for cleaning it, or with a cat around; the 키보드 잠금 module, on by default) the tray
-icon turns grey and a notice says how to unlock, again at a key pressed while locked (a balloon with `notices = 0`); the private PC settings’ **Lock
+icon turns grey and a card stays at the top centre of every monitor until you unlock: **Keyboard locked** and the key that unlocks it
+(or, with `lock_hotkey = none`, that 아이몬 메뉴's PC settings do). It is there with `notices = 0` too, while Vim is off or paused, and
+never takes the focus or a click. A key pressed while locked also shows a notice at the bottom (with `notices = 0` a balloon says the
+lock and the unlock instead). If the card cannot be put on any screen for 2 seconds, the keyboard unlocks by itself and a balloon says
+why: it is never locked without saying so. The private PC settings’ **Lock
 keyboard** item also unlocks it with the mouse. Windows still handles
 `Ctrl+Alt+Del` itself, and the mouse keeps working, the touchpad too: with
 `touchpad_off` it comes back on once you let go of `Ctrl+Alt`, and goes off

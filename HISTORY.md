@@ -5067,7 +5067,7 @@ this. along with those, improve it's real usage in a various ways".
   says pause / resume, lock / unlock and the Vim module on / off from any source (hotkey, tray, PC menu, web page), against a
   baseline taken at start. `touchpad.c`: each `Alt+T` (the goal at once; the switch still waits for Alt to come up),
   `NOTICE_TOUCHPAD_NONE` where there is no state to switch (no flip then), `NOTICE_TOUCHPAD_FAIL` when `step` gives up. With
-  notices on, the lock's balloon is not shown.
+  notices on, the lock's balloon is not shown (since 2026-12-29 the lock has its own standing card).
 - **A touch on a touchpad Alt+T turned off** (`raw_follow`): while it is off that way (not `touchpad_off = 1`, where a palm
   is the reason), a message-only window takes the touchpad's raw input (HID page 0x0D, usage 0x05, `RIDEV_INPUTSINK`); a
   touch of 350 ms and 20 reports, no key within 1.5 s (`input_last_key_tick`), at most every 15 s, brings
@@ -6602,6 +6602,21 @@ a section of a song.
 - **Also:** on the PC **Keep으로 보내기** uses the same copy, and when the clipboard is refused it says so and no longer opens Keep. A row's text ends 36 px earlier, before the two buttons.
 - **Checked:** `notes_preview.exe <folder> copy` (button, menu, `Ctrl+C`, an open edit, a running 실행 취소, a clipboard held by another program) on a window station of its own, so the user's clipboard is never touched; `notes_web_test.py`, `NoteSheetTest.copyLeavesTheNoteAlone`.
 - **Rule:** never run two `notes_preview` / `notes_data_test` from one folder at once: they share the `.notes` file beside the exe and, in `copy`, one clipboard, and fail each other's checks. And a redraw of the web list while a note is open replaces its textarea, which breaks a Korean syllable being typed: change only the button.
+
+### 2026-12-29: a locked keyboard always says so on screen (`notice.c`, `input.c`, `tray.c`)
+
+- **Ask:** "when keyboard is locked by aimon vim, always show feedback on the screen for no confusion. always."
+- **Before:** the lock's card was a notice: gone after about 2 s, none with `notices = 0` (only a balloon), and none when the card
+  could not be drawn. A minute later nothing on screen told a locked keyboard from a broken one, only the grey tray icon.
+- **Now:** a card at the top centre of every monitor's work area from the lock to the unlock (`lock_card_sync`), in the notice's
+  look: **Keyboard locked** and the key that unlocks it (`lock_hotkey = none`: 아이몬 메뉴's PC settings). Click-through, never
+  focused, shown with `notices = 0`, the pet hidden and Vim off or paused. While locked it is looked at every 500 ms: monitors,
+  dpi, words, a card another top-most window covers, one that sank under ordinary windows, one cloaked or destroyed. Nothing
+  changed, no window call. The bottom `NOTICE_LOCKED` card is gone; the key-while-locked and unlock notices stay.
+- **Never silent:** the lock is taken on the input thread and drawn on the UI thread, so each lock has a number
+  (`input_lock_gen`) and `notice.c` answers whether its card is up (`input_lock_shown`). `lock_watch` (250 ms, input thread) asks
+  again and after 2 s without a card unlocks; `tray.c` then says why in a balloon (`input_lock_gave_up`). A locked or
+  disconnected Windows session does not count.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -8500,10 +8515,15 @@ cause could not be proven (the row now keeps `act`, `actw`, `actby`). Faults fou
 - **A quiet call counts from its press (`w`).** Taken from the server's arrival time, a 끄기 sent late from an offline phone silences
   the next ring instead of the one it was pressed for.
 
+- **A state that takes the keyboard away is shown for as long as it lasts, and ends if it cannot be shown.** A notice that fades
+  is not feedback for a lock: the card was gone in 2 s and the keyboard then looked broken. The input thread sets the lock, the UI
+  thread draws it, so the lock waits for the UI thread's answer (`lock_watch`) instead of assuming the card (2026-12-29).
+
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
 |---|---|---|
+| While the keyboard is locked a card stays on every monitor, `notices = 0` included; a lock whose card cannot be shown for 2 s is undone, with a balloon that says why | 2026-12-29 (Kim: "always show feedback on the screen for no confusion. always.") | A notice of about 2 s at the bottom, none with `notices = 0` but a balloon |
 | Starting Aimon while it runs shows only the "already running" note; the shortcut list opens from the tray menu and the help key | 2026-12-06 (Kim: "also remove vim shortcuts list when executing aimon") | A second start opened the shortcut list too |
 | The bubble's buttons (and its quick settings row) follow the account's 말풍선 구성: order and shown, the same on every PC and phone; 아이몬 메뉴 and 아이몬 종료 always last and never hidden | 2026-12-05 (Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon") | A fixed set in a fixed order |
 | An open bubble stays open when the account's settings or a reload arrive and draws itself again (`refresh_bubble`); only a change of her size or art closes it | 2026-12-06 (Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed") | Every reload from elsewhere closed it |
@@ -9111,6 +9131,13 @@ repository breaks updates of every copy already installed, so keep
 `vim.exe` at `releases/latest/download/vim.exe`. Test on Windows: an update
 from an older build, "up to date" right after one, a read-only folder (a copy
 under `C:\Program Files`), and no network.
+
+### The keyboard lock
+
+`input.c`: every way in and out is `apply_locked` (hotkey, `input_set_locked`, the module switched off); `lock_watch` undoes
+a lock nothing shows. `notice.c`: `lock_card_sync` draws and keeps the cards, its words are `NOTICE_LOCKED`'s in
+`notice_words`. Checks: `tools/lock_test.c` (`mingw32-make lock-test`, stubs only, never the real keyboard) and
+`tools/lockcard_test.c`.
 
 ### The touchpad switch
 

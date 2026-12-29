@@ -544,6 +544,11 @@ BOOL input_vim_on(void);                // the Vim module is on (any thread)
 // Keyboard lock: every key is swallowed except the lock hotkey, which unlocks.
 void input_set_locked(BOOL locked);
 BOOL input_is_locked(void);
+// The lock is never silent: notice.c keeps a card on every monitor while input_lock_gen() is not 0 and answers with
+// input_lock_shown; without a card for 2 s input.c unlocks, and input_lock_gave_up says so once.
+LONG input_lock_gen(void);                    // this lock's number, 0 = not locked (any thread)
+void input_lock_shown(LONG gen, BOOL shown);  // that lock's card is up, or is not (any thread)
+BOOL input_lock_gave_up(void);                // reads and clears
 // A modifier is physically down by the hook's own key state, which also
 // sees the modifiers the lock (or a hotkey) swallowed from GetAsyncKeyState.
 BOOL input_modifier_held(void);

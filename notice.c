@@ -14,6 +14,10 @@
 // rows and the hotkey parts built here) and drawn as a key cap. The switch at the card's left says on or off; a
 // warning has an amber dot instead.
 //
+// The keyboard lock is the one state with a standing card (Kim: "when keyboard is locked ... always show feedback"):
+// lock_card_sync keeps one at the top of every monitor from the lock to the unlock, whatever `notices` says, and tells
+// input.c whether it is up (input_lock_shown); input.c unlocks a keyboard it gets no card for.
+//
 // Pause, the keyboard lock and the Vim module are noticed here from WM_APP_STATE_CHANGED (notice_state_changed), so
 // the hotkeys, the tray, the PC menu and the web page all say the same; the input thread posts the mouse-mode, drag
 // and reminder notices, touchpad.c the touchpad's. UI thread only, except notice_post.
@@ -36,6 +40,13 @@
 #define PAD          AT_NOTICE_SHADOW_PAD     // room around the card for its shadow
 #define MAX_RUNS     24
 #define CARDS        8      // drawn cards kept (about 150 KB each at 100 %): CapsLock on, off, on again draws nothing
+#define LOCK_CLASS   L"AimonLockCard"
+#define LOCK_CARDS   16     // monitors
+#define LOCK_SYNC_MS 500    // while locked: monitors, words and the z-order looked at again
+#define LOCK_TOP     12     // the lock card's top below the work area's top
+#ifndef DWMWA_CLOAKED
+#define DWMWA_CLOAKED 14
+#endif
 
 enum { LOOK_ON = 1, LOOK_OFF, LOOK_WARN };
 enum { PH_HIDDEN = 0, PH_HOLD, PH_OUT };
@@ -85,6 +96,19 @@ typedef struct {
 static Card g_cards[CARDS];
 static Card *g_card;               // the card drawn or shown last (tools/notice_preview saves it)
 static DWORD g_card_clock;
+
+// The keyboard lock's standing card on one monitor, and what it shows.
+typedef struct {
+    HMONITOR mon;
+    HWND wnd;
+    BOOL drawn;                    // wnd holds the words below, for this dpi and work area
+    UINT dpi;
+    RECT work, face;               // the monitor's work area; the card itself on the screen, without its shadow
+    WCHAR title[128], hint[320];
+} LockCard;
+static LockCard g_lock[LOCK_CARDS];
+static int g_lock_n;
+static UINT_PTR g_lock_timer;
 
 // ---------------------------------------------------------------------------
 // Any thread
@@ -212,8 +236,12 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
     case NOTICE_LOCKED_KEY:
         *look = LOOK_ON;
         t = T_LOCKED_TITLE;
-        hotkey_caps(&g_cfg.lock_hotkey, a, 96);
-        _snwprintf(hint, (size_t)hcch, TX(T_NC_LOCKED_H), a);
+        if (g_cfg.lock_hotkey.vk) {
+            hotkey_caps(&g_cfg.lock_hotkey, a, 96);
+            _snwprintf(hint, (size_t)hcch, TX(T_NC_LOCKED_H), a);
+        } else {
+            _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_LOCKED_MENU_H));
+        }
         break;
     case NOTICE_UNLOCKED:
         *look = LOOK_OFF;
@@ -778,32 +806,232 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-static BOOL ensure_window(void)
+static BOOL gdiplus_start(void)
+{
+    GdiplusStartupInput input = {1, NULL, FALSE, TRUE};
+    if (g_gdiplus_ok) return TRUE;
+    if (GdiplusStartup(&g_gdiplus, &input, NULL) != Ok) {
+        app_log(L"notice: GDI+ did not start");
+        return FALSE;
+    }
+    g_gdiplus_ok = TRUE;
+    return TRUE;
+}
+
+// A card's window: layered, click-through, top-most, never activated, not in the taskbar or Alt+Tab.
+static HWND card_window(const WCHAR *name)
 {
     WNDCLASSW cls;
-    if (g_wnd) return TRUE;
-    if (!g_gdiplus_ok) {
-        GdiplusStartupInput input = {1, NULL, FALSE, TRUE};
-        if (g_gdiplus_tried) return FALSE;
-        g_gdiplus_tried = TRUE;
-        if (GdiplusStartup(&g_gdiplus, &input, NULL) != Ok) {
-            app_log(L"notice: GDI+ did not start");
-            return FALSE;
-        }
-        g_gdiplus_ok = TRUE;
-    }
+    HWND wnd;
     ZeroMemory(&cls, sizeof(cls));
     cls.lpfnWndProc = notice_proc;
     cls.hInstance = g_hinst;
-    cls.lpszClassName = NOTICE_CLASS;
+    cls.lpszClassName = name;
     RegisterClassW(&cls);
-    g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                            NOTICE_CLASS, L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
-    if (!g_wnd) {
+    wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                          name, L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
+    if (!wnd)
         app_log(L"notice: no window (%lu)", GetLastError());
-        return FALSE;
+    return wnd;
+}
+
+static BOOL ensure_window(void)
+{
+    if (g_wnd) return TRUE;
+    if (!g_gdiplus_ok) {
+        if (g_gdiplus_tried) return FALSE;
+        g_gdiplus_tried = TRUE;
+        if (!gdiplus_start()) return FALSE;
     }
+    g_wnd = card_window(NOTICE_CLASS);
+    return g_wnd != NULL;
+}
+
+// ---------------------------------------------------------------------------
+// The keyboard lock's standing card
+
+// Shown to Windows but not on the screen: on another virtual desktop, or held back by the shell.
+static BOOL window_cloaked(HWND wnd)
+{
+    typedef HRESULT (WINAPI *GetAttrFn)(HWND, DWORD, PVOID, DWORD);
+    static GetAttrFn get;
+    static BOOL tried;
+    DWORD cloaked = 0;
+
+    if (!tried) {
+        HMODULE dll = LoadLibraryW(L"dwmapi.dll");
+        if (dll)
+            get = (GetAttrFn)(void *)GetProcAddress(dll, "DwmGetWindowAttribute");
+        tried = TRUE;
+    }
+    return get && get(wnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)) == S_OK && cloaked;
+}
+
+// Another program's top-most window lies over the card (in our own band: a higher one cannot be passed).
+static BOOL card_covered(const LockCard *c)
+{
+    DWORD band = uia_window_band(c->wnd), own = GetCurrentProcessId();
+    HWND w;
+    int n = 0;
+
+    for (w = GetWindow(c->wnd, GW_HWNDPREV); w && n < 4096; w = GetWindow(w, GW_HWNDPREV), ++n) {
+        DWORD pid = 0;
+        RECT rc, hit;
+        if (!(GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOPMOST) || !IsWindowVisible(w))
+            continue;
+        GetWindowThreadProcessId(w, &pid);
+        if (pid == own || !GetWindowRect(w, &rc) || !IntersectRect(&hit, &rc, &c->face))
+            continue;
+        if ((band && uia_window_band(w) != band) || window_cloaked(w))
+            continue;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+// Draws the card into its window at the top centre of the work area.
+static BOOL lock_card_draw(LockCard *c, int look, const WCHAR *title, const WCHAR *hint, UINT dpi, const RECT *work)
+{
+    double k = dpi / 96.0;
+    int pad = (int)(PAD * k);
+    BOOL clipped = g_clipped, ok;
+    POINT at, src = {0, 0};
+    BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+
+    ok = draw_card(look, title, hint, dpi, (int)((work->right - work->left) * 0.86 - 2 * PAD * k));
+    g_clipped = clipped;
+    if (ok) {
+        at.x = (work->left + work->right) / 2 - g_canvas.size.cx / 2;
+        if (at.x < work->left) at.x = work->left;
+        at.y = work->top + (int)(LOCK_TOP * k) - pad;
+        ok = UpdateLayeredWindow(c->wnd, NULL, &at, &g_canvas.size, g_canvas.dc, &src, 0, &blend, ULW_ALPHA);
+        if (ok)
+            SetRect(&c->face, at.x + pad, at.y + pad, at.x + g_canvas.size.cx - pad, at.y + g_canvas.size.cy - pad);
+        else
+            app_log(L"notice: lock card not drawn (%lu)", GetLastError());
+    }
+    canvas_free(&g_canvas);   // the window keeps its own copy
+    return ok;
+}
+
+// Brings one monitor's card up to date and says whether it is on the screen. Nothing changed: no window call.
+static BOOL lock_card_show(LockCard *c, int look, const WCHAR *title, const WCHAR *hint)
+{
+    MONITORINFO mi;
+    UINT dpi = monitor_dpi(c->mon);
+    BOOL raise = FALSE;
+
+    ZeroMemory(&mi, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(c->mon, &mi))
+        return FALSE;
+    if (c->wnd && (!IsWindow(c->wnd) || window_cloaked(c->wnd))) {
+        if (IsWindow(c->wnd))
+            DestroyWindow(c->wnd);   // a new one opens on the desktop in front
+        c->wnd = NULL;
+    }
+    if (!c->wnd) {
+        c->drawn = FALSE;
+        c->wnd = card_window(LOCK_CLASS);
+        if (!c->wnd)
+            return FALSE;
+        raise = TRUE;
+    }
+    if (!c->drawn || c->dpi != dpi || !EqualRect(&c->work, &mi.rcWork) || wcscmp(c->title, title) != 0 ||
+        wcscmp(c->hint, hint) != 0) {
+        c->drawn = FALSE;
+        if (!lock_card_draw(c, look, title, hint, dpi, &mi.rcWork))
+            return FALSE;
+        c->drawn = TRUE;
+        c->dpi = dpi;
+        c->work = mi.rcWork;
+        _snwprintf(c->title, 128, L"%ls", title);
+        c->title[127] = 0;
+        _snwprintf(c->hint, 320, L"%ls", hint);
+        c->hint[319] = 0;
+    }
+    if (!raise)
+        raise = !IsWindowVisible(c->wnd) || !(GetWindowLongW(c->wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) ||
+                uia_window_sunk(c->wnd) || card_covered(c);
+    if (raise)
+        SetWindowPos(c->wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    return IsWindowVisible(c->wnd) && !window_cloaked(c->wnd);
+}
+
+static void lock_card_drop(int i)
+{
+    if (g_lock[i].wnd)
+        DestroyWindow(g_lock[i].wnd);
+    g_lock[i] = g_lock[--g_lock_n];
+    ZeroMemory(&g_lock[g_lock_n], sizeof(g_lock[0]));
+}
+
+static void lock_card_remove(void)
+{
+    if (g_lock_timer) {
+        KillTimer(NULL, g_lock_timer);
+        g_lock_timer = 0;
+    }
+    while (g_lock_n)
+        lock_card_drop(g_lock_n - 1);
+}
+
+typedef struct {
+    HMONITOR mon[LOCK_CARDS];
+    int n;
+} Monitors;
+
+static BOOL CALLBACK add_monitor(HMONITOR mon, HDC dc, LPRECT rc, LPARAM lp)
+{
+    Monitors *m = (Monitors *)lp;
+    (void)dc; (void)rc;
+    if (m->n < LOCK_CARDS)
+        m->mon[m->n++] = mon;
     return TRUE;
+}
+
+static void lock_card_sync(void);
+
+static void CALLBACK lock_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick)
+{
+    (void)hwnd; (void)msg; (void)id; (void)tick;
+    lock_card_sync();
+}
+
+// Locked: a card at the top of every monitor, and input.c told whether one is up. Not locked: none.
+static void lock_card_sync(void)
+{
+    LONG gen = input_lock_gen();
+    WCHAR title[128], hint[320];
+    int look = LOOK_ON, i, j;
+    Monitors m;
+    BOOL up = FALSE;
+
+    if (!gen) {
+        lock_card_remove();
+        return;
+    }
+    if (!g_lock_timer)
+        g_lock_timer = SetTimer(NULL, 0, LOCK_SYNC_MS, lock_timer_proc);
+    if (gdiplus_start() && notice_words(NOTICE_LOCKED, &look, title, 128, hint, 320)) {
+        m.n = 0;
+        EnumDisplayMonitors(NULL, NULL, add_monitor, (LPARAM)&m);
+        for (i = g_lock_n - 1; i >= 0; i--) {   // monitors gone
+            for (j = 0; j < m.n && m.mon[j] != g_lock[i].mon; j++)
+                ;
+            if (j == m.n)
+                lock_card_drop(i);
+        }
+        for (j = 0; j < m.n; j++) {
+            for (i = 0; i < g_lock_n && g_lock[i].mon != m.mon[j]; i++)
+                ;
+            if (i == g_lock_n)
+                g_lock[g_lock_n++].mon = m.mon[j];
+            if (lock_card_show(&g_lock[i], look, title, hint))
+                up = TRUE;
+        }
+    }
+    input_lock_shown(gen, up);
 }
 
 void notice_show(int id)
@@ -874,6 +1102,7 @@ void notice_state_changed(void)
     BOOL slide = g_cfg.module_alarm_slide != 0;
     BOOL mic = g_cfg.record_mic != 0;
 
+    lock_card_sync();   // by the state, not by its change: also at start and at every retry
     if (!g_base_set) {
         g_base_set = TRUE;
         g_was_slide = slide;
@@ -883,9 +1112,12 @@ void notice_state_changed(void)
         g_was_locked = locked;
         return;
     }
-    if (locked != g_was_locked)
-        notice_show(locked ? NOTICE_LOCKED : NOTICE_UNLOCKED);
-    else if (vim != g_was_vim)
+    if (locked != g_was_locked) {
+        if (locked)
+            hide_now();   // the standing card says it; an older card must not say otherwise
+        else
+            notice_show(NOTICE_UNLOCKED);
+    } else if (vim != g_was_vim)
         notice_show(vim ? NOTICE_VIM_ON : NOTICE_VIM_OFF);
     else if (paused != g_was_paused)
         notice_show(paused ? NOTICE_PAUSED : NOTICE_RESUMED);
@@ -912,6 +1144,7 @@ void notice_shutdown(void)
         DestroyWindow(g_wnd);
         g_wnd = NULL;
     }
+    lock_card_remove();
     canvas_free(&g_canvas);
     {
         int i;
